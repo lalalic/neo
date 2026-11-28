@@ -205,11 +205,10 @@ impl Orchestrator {
                             "Orchestrator mapping missing; manual reconciliation required".into(),
                         );
                     }
-                    let mut mapped = tx.create(&[], None, Some(&owner))?;
+                    let mut mapped = tx.create(None, Some(&owner))?;
                     mapped["threadId"] = json!(head);
                     mapped["projectId"] = json!(project);
                     mapped["orchestratorGeneration"] = json!(generation);
-                    mapped["status"] = json!("idle");
                     tx.put_session(&mapped)?;
                 }
                 Some(mut mapped) => {
@@ -419,21 +418,16 @@ impl Orchestrator {
         })?;
         if let Some(id) = v1 {
             let tx = self.store.transaction()?;
-            if let (Some(mut response), Some(mut session)) =
+            if let (Some(mut response), Some(session)) =
                 (tx.response(&id)?, tx.resolve(None, None, Some(&owner))?)
             {
                 if response["sessionId"] == session["id"] {
                     response.as_object_mut().unwrap().remove("reports");
                     response.as_object_mut().unwrap().remove("metadata");
+                    response.as_object_mut().unwrap().remove("inputPreview");
                     response["output"] = json!([]);
                     response["scrubbed"] = json!(true);
                     tx.put_response(&response)?;
-                    // Never scrub a newer turn's diagnostics.
-                    if session["lastResponseId"] == id {
-                        session["lastInput"] = json!([]);
-                        session["history"] = json!([]);
-                        tx.put_session(&session)?;
-                    }
                 }
             }
         }

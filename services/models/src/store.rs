@@ -139,8 +139,14 @@ impl Transaction<'_> {
         )
     }
     pub fn sessions(&self) -> Result<Vec<Value>> {
+        self.records("sessions")
+    }
+    pub fn responses(&self) -> Result<Vec<Value>> {
+        self.records("responses")
+    }
+    fn records(&self, kind: &str) -> Result<Vec<Value>> {
         let mut out = vec![];
-        for entry in fs::read_dir(self.store.base.join("sessions")).map_err(|e| e.to_string())? {
+        for entry in fs::read_dir(self.store.base.join(kind)).map_err(|e| e.to_string())? {
             let path = entry.map_err(|e| e.to_string())?.path();
             if path.extension().is_some_and(|s| s == "json") {
                 if let Some(v) = read(&path)? {
@@ -197,13 +203,19 @@ impl Transaction<'_> {
             Ok(None)
         }
     }
-    pub fn create(
-        &self,
-        messages: &[Value],
-        hint: Option<&str>,
-        codex: Option<&str>,
-    ) -> Result<Value> {
-        let s = json!({"id":format!("sess_{}",key()?),"clientSessionId":hint,"codexThreadId":codex,"threadId":null,"threadUrl":null,"status":"new","history":messages,"lastResponseId":null,"lastInput":messages,"createdAt":now_ms()});
+    pub fn response_for_item(&self, sid: &str, item: &str) -> Result<Option<Value>> {
+        let mut matches = self
+            .responses()?
+            .into_iter()
+            .filter(|r| r["sessionId"] == sid && r["userItemId"] == item);
+        let result = matches.next();
+        if matches.next().is_some() {
+            return Err("duplicate response user item mapping".into());
+        }
+        Ok(result)
+    }
+    pub fn create(&self, hint: Option<&str>, codex: Option<&str>) -> Result<Value> {
+        let s = json!({"id":format!("sess_{}",key()?),"clientSessionId":hint,"codexThreadId":codex,"threadId":null,"threadUrl":null,"createdAt":now_ms()});
         self.put_session(&s)?;
         Ok(s)
     }

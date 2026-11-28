@@ -4,6 +4,9 @@ pub fn public(r: &Value) -> Value {
     if let Some(m) = p.as_object_mut() {
         for k in [
             "sessionId",
+            "userItemId",
+            "inputPreview",
+            "requiresThreadMapping",
             "reports",
             "last_activity_at",
             "heartbeat_count",

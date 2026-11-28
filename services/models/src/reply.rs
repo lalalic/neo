@@ -79,23 +79,5 @@ pub fn apply(store: &Store, subject: &str, prefix: &str, event: &Value) -> Resul
         _ => unreachable!(),
     }
     tx.put_response(&r)?;
-    if matches!(kind, "reply.completed" | "reply.failed") {
-        if let Some(sid) = r["sessionId"].as_str() {
-            if let Some(mut session) = tx.session(sid)? {
-                if session["lastResponseId"] == id {
-                    if kind == "reply.completed" {
-                        let mut history =
-                            session["lastInput"].as_array().cloned().unwrap_or_default();
-                        history.push(json!({"role":"assistant","text":r["output"][0]["content"][0]["text"],"images":[]}));
-                        session["history"] = json!(history);
-                        session["status"] = json!("idle");
-                    } else {
-                        session["status"] = json!("uncertain")
-                    }
-                    tx.put_session(&session)?;
-                }
-            }
-        }
-    }
     Ok(r)
 }

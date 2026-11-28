@@ -16,7 +16,7 @@ use std::{
 pub struct Engine {
     pub store: Store,
     transport: Arc<dyn Transport>,
-    busy: Arc<Mutex<HashSet<String>>>,
+    creating: Arc<Mutex<HashSet<String>>>,
 }
 pub struct Admission {
     pub id: String,
@@ -37,7 +37,7 @@ impl Engine {
         Self {
             store,
             transport,
-            busy: Arc::new(Mutex::new(HashSet::new())),
+            creating: Arc::new(Mutex::new(HashSet::new())),
         }
     }
     pub fn start(
@@ -56,7 +56,6 @@ impl Engine {
             .find(|m| m["role"] == "user")
             .cloned()
             .ok_or("a new user message is required for ChatGPT delivery")?;
-        let condensed = input::compact(&messages);
         let hint = body["metadata"]["session_id"].as_str();
         let declared = body["metadata"]["codex_thread_id"].as_str();
         if let (Some(a), Some(b)) = (header, declared) {
@@ -99,109 +98,93 @@ impl Engine {
         // Validate enforcement before reserving a durable turn.
         let id = format!("resp_{}", key()?);
         input::prompt(&id, &latest, &[], enforcement.as_deref())?;
-        let deadline = Instant::now() + Duration::from_secs(2);
-        loop {
-            let mut busy = self.busy.lock().map_err(|_| "execution lock poisoned")?;
-            let tx = self.store.transaction()?;
-            let mut session =
-                match tx.resolve(body["previous_response_id"].as_str(), hint, owner)? {
-                    Some(s) => s,
-                    None => tx.create(&condensed, hint, owner)?,
-                };
-            let sid = session["id"]
-                .as_str()
-                .ok_or("invalid session ID")?
-                .to_owned();
-            let last = session["lastResponseId"].as_str();
-            if raw_id.is_some() && raw_id == session["lastUserItemId"].as_str() {
-                if let Some(last) = last {
-                    if let Some(r) = tx.response(last)? {
-                        if r["status"] == "completed"
-                            || (!body["stream"].as_bool().unwrap_or(false)
-                                && matches!(
-                                    session["status"].as_str(),
-                                    Some("submitting" | "awaiting")
-                                ))
-                        {
-                            return Ok(Admission {
-                                id: last.to_owned(),
-                                initial: r,
-                            });
-                        }
+        // Serialize only the initial mapping establishment, never known-thread turns.
+        // WebHelm owns browser leases, submission safety and thread concurrency.
+        let mut creating = self.creating.lock().map_err(|_| "mapping lock poisoned")?;
+        let tx = self.store.transaction()?;
+        let session = match tx.resolve(body["previous_response_id"].as_str(), hint, owner)? {
+            Some(s) => s,
+            None => tx.create(hint, owner)?,
+        };
+        let sid = session["id"]
+            .as_str()
+            .ok_or("invalid session ID")?
+            .to_owned();
+        let needs_mapping = session["threadId"].is_null();
+        // An exact user item is the same turn, including terminal failures.
+        // A distinct user turn is never blocked by an old response failure.
+        if let Some(item) = raw_id {
+            if let Some(mut r) = tx.response_for_item(&sid, item)? {
+                if needs_mapping && r["status"] == "completed" {
+                    r["status"] = json!("in_progress");
+                    r["output"][0]["status"] = json!("in_progress");
+                }
+                return Ok(Admission {
+                    id: r["id"].as_str().ok_or("invalid response ID")?.to_owned(),
+                    initial: r,
+                });
+            }
+        }
+        if needs_mapping && creating.contains(&sid) {
+            return Err(
+                "initial ChatGPT thread mapping is being established; retry after receipt".into(),
+            );
+        }
+        if needs_mapping && !attachments.is_empty() {
+            return Err("verified attachment delivery requires an existing ChatGPT thread".into());
+        }
+        let input_preview: String = latest["text"]
+            .as_str()
+            .unwrap_or("")
+            .chars()
+            .take(96)
+            .collect();
+        let response = json!({"inputPreview":input_preview,"id":id,"object":"response","model":"neo","created_at":now_ms()/1000,"status":"in_progress","output":[],"sessionId":sid,"userItemId":raw_id,"requiresThreadMapping":needs_mapping,"usage":null,"metadata":body["metadata"]});
+        let work = Work {
+            sid: sid.clone(),
+            id: id.clone(),
+            latest,
+            thread: session["threadId"].as_str().map(str::to_owned),
+            project: session["projectId"].as_str().map(str::to_owned),
+            enforcement,
+            thinking,
+            attachments,
+        };
+        tx.put_response(&response)?;
+        if needs_mapping {
+            creating.insert(sid.clone());
+        }
+        drop(tx);
+        drop(creating);
+        let engine = self.clone();
+        let error_id = id.clone();
+        let error_sid = sid.clone();
+        if let Err(e) = thread::Builder::new()
+            .name(format!("model-{}", &id[5..13]))
+            .spawn(move || {
+                if let Err(e) = engine.execute(&work) {
+                    let _ = engine.fail(&work.sid, &work.id, &e);
+                }
+                if needs_mapping {
+                    if let Ok(mut c) = engine.creating.lock() {
+                        c.remove(&work.sid);
                     }
                 }
-            }
-            if busy.contains(&sid)
-                && session["status"] == "idle"
-                && last.is_some()
-                && Instant::now() < deadline
-            {
-                drop(tx);
-                drop(busy);
-                thread::sleep(Duration::from_millis(25));
-                continue;
-            }
-            if busy.contains(&sid)
-                || matches!(
-                    session["status"].as_str(),
-                    Some("submitting" | "awaiting" | "uncertain")
-                )
-            {
-                return Err(
-                    "session has an unconfirmed submission; manual reconciliation required".into(),
-                );
-            }
-            if session["threadId"].is_null() && !attachments.is_empty() {
-                return Err(
-                    "verified attachment delivery requires an existing ChatGPT thread".into(),
-                );
-            }
-            let response = json!({"id":id,"object":"response","model":"neo","created_at":now_ms()/1000,"status":"in_progress","output":[],"sessionId":sid,"usage":null,"metadata":body["metadata"]});
-            let work = Work {
-                sid: sid.clone(),
-                id: id.clone(),
-                latest,
-                thread: session["threadId"].as_str().map(str::to_owned),
-                project: session["projectId"].as_str().map(str::to_owned),
-                enforcement,
-                thinking,
-                attachments,
-            };
-            session["status"] = json!("submitting");
-            session["lastInput"] = json!(condensed);
-            session["lastResponseId"] = json!(id);
-            session["lastUserItemId"] = json!(raw_id);
-            tx.put_response(&response)?;
-            tx.put_session(&session)?;
-            busy.insert(sid.clone());
-            drop(tx);
-            drop(busy);
-            let engine = self.clone();
-            let error_id = id.clone();
-            let error_sid = sid.clone();
-            if let Err(e) = thread::Builder::new()
-                .name(format!("model-{}", &id[5..13]))
-                .spawn(move || {
-                    if let Err(e) = engine.execute(&work) {
-                        let _ = engine.fail(&work.sid, &work.id, &e);
-                    }
-                    if let Ok(mut b) = engine.busy.lock() {
-                        b.remove(&work.sid);
-                    }
-                })
-            {
-                self.fail(&error_sid, &error_id, &e.to_string())?;
-                self.busy
+            })
+        {
+            self.fail(&error_sid, &error_id, &e.to_string())?;
+            if needs_mapping {
+                self.creating
                     .lock()
-                    .map_err(|_| "execution lock poisoned")?
+                    .map_err(|_| "mapping lock poisoned")?
                     .remove(&error_sid);
-                return Err("cannot start native model worker".into());
             }
-            return Ok(Admission {
-                id,
-                initial: response,
-            });
+            return Err("cannot start native model worker".into());
         }
+        Ok(Admission {
+            id,
+            initial: response,
+        })
     }
     fn execute(&self, w: &Work) -> Result<()> {
         let files = input::materialize_latest(
@@ -223,28 +206,20 @@ impl Engine {
             &w.id,
             w.thinking.as_deref(),
         )?;
-        {
+        if w.thread.is_none() {
             let tx = self.store.transaction()?;
-            let mut session = tx.session(&w.sid)?.ok_or("session vanished")?;
-            if session["lastResponseId"] != w.id {
-                return Err("session owner changed during submission".into());
+            let mut mapping = tx.session(&w.sid)?.ok_or("thread mapping vanished")?;
+            let r = submission.receipt();
+            if !mapping["threadId"].is_null() {
+                return Err("initial ChatGPT thread mapping changed during submission".into());
             }
-            let status = tx.response(&w.id)?.ok_or("response vanished")?["status"].clone();
-            if w.thread.is_none() {
-                let r = submission.receipt();
-                session["threadId"] = r["thread_id"].clone();
-                session["threadUrl"] = r["thread_url"].clone();
-                session["projectId"] = r["project_id"].clone();
-                if session["threadId"].as_str().is_none() {
-                    return Err("missing verified thread receipt".into());
-                }
+            mapping["threadId"] = r["thread_id"].clone();
+            mapping["threadUrl"] = r["thread_url"].clone();
+            mapping["projectId"] = r["project_id"].clone();
+            if mapping["threadId"].as_str().is_none() {
+                return Err("missing verified thread receipt".into());
             }
-            session["status"] = json!(match status.as_str() {
-                Some("completed") => "idle",
-                Some("failed") => "uncertain",
-                _ => "awaiting",
-            });
-            tx.put_session(&session)?;
+            tx.put_session(&mapping)?;
         }
         let start = now_ms();
         let mut last_heartbeat = Instant::now();
@@ -309,10 +284,9 @@ impl Engine {
     fn fail(&self, sid: &str, id: &str, error: &str) -> Result<()> {
         let tx = self.store.transaction()?;
         let mut r = tx.response(id)?.ok_or("response vanished")?;
-        let mut session = tx.session(sid)?.ok_or("session vanished")?;
-        // A reply that arrived before the first verified browser receipt
-        // cannot establish a successful, resumable thread by itself.
-        if r["status"] == "completed" && session["threadId"].as_str().is_some() {
+        let mapping = tx.session(sid)?.ok_or("thread mapping vanished")?;
+        // An early reply cannot establish the first thread without its receipt.
+        if r["status"] == "completed" && mapping["threadId"].as_str().is_some() {
             return Ok(());
         }
         if r["status"] != "failed" {
@@ -320,21 +294,14 @@ impl Engine {
             r["error"] = json!({"type":"transport_error","message":error});
             tx.put_response(&r)?;
         }
-        if session["lastResponseId"] == id {
-            session["status"] = json!("uncertain");
-            tx.put_session(&session)?;
-        }
         Ok(())
     }
     pub fn snapshot(&self, id: &str) -> Result<Option<Value>> {
-        let busy = self.busy.lock().map_err(|_| "execution lock poisoned")?;
         let tx = self.store.transaction()?;
         let Some(mut r) = tx.response(id)? else {
             return Ok(None);
         };
-        // Don't expose a completed first turn until verified WebHelm thread
-        // identity is persisted, even if the model reported very quickly.
-        if r["status"] == "completed" && r["sessionId"].as_str().is_some_and(|s| busy.contains(s)) {
+        if r["status"] == "completed" && r["requiresThreadMapping"] == true {
             if let Some(s) = r["sessionId"]
                 .as_str()
                 .map(|s| tx.session(s))
@@ -343,7 +310,7 @@ impl Engine {
             {
                 if s["threadId"].is_null() {
                     r["status"] = json!("in_progress");
-                    r["output"][0]["status"] = json!("in_progress")
+                    r["output"][0]["status"] = json!("in_progress");
                 }
             }
         }
@@ -366,30 +333,60 @@ impl Engine {
     }
 }
 
-// Restart cannot prove that an interrupted browser submission was not sent.
-// Close the orphaned API request as failed and retain the uncertain mapping.
+// Recover only interrupted responses, never replay them. Existing thread mappings
+// remain valid, independently of any failed or interrupted turn.
 pub fn recover_interrupted(store: &Store) -> Result<()> {
     let tx = store.transaction()?;
-    for mut session in tx.sessions()? {
-        if !matches!(session["status"].as_str(), Some("submitting" | "awaiting")) {
-            continue;
-        }
-        if let Some(id) = session["lastResponseId"].as_str() {
+    // Migrate the former conversation state machine and preserve legacy exact-item dedup.
+    for mut mapping in tx.sessions()? {
+        if let Some(id) = mapping["lastResponseId"].as_str() {
             if let Some(mut r) = tx.response(id)? {
-                if r["status"] == "completed" && session["threadId"].as_str().is_some() {
-                    session["status"] = json!("idle");
-                    tx.put_session(&session)?;
-                    continue;
-                }
-                if r["status"] == "in_progress" {
-                    r["status"] = json!("failed");
-                    r["error"] = json!({"type":"transport_error","message":"Models service restarted with an interrupted browser submission; manual reconciliation required"});
-                    tx.put_response(&r)?;
+                if r["sessionId"] == mapping["id"] {
+                    let mut changed = false;
+                    if let Some(item) = mapping["lastUserItemId"].as_str() {
+                        if r["userItemId"].is_null() {
+                            r["userItemId"] = json!(item);
+                            changed = true;
+                        }
+                    }
+                    if mapping["threadId"].is_null() && r["requiresThreadMapping"] != true {
+                        r["requiresThreadMapping"] = json!(true);
+                        changed = true;
+                    }
+                    if changed {
+                        tx.put_response(&r)?;
+                    }
                 }
             }
         }
-        session["status"] = json!("uncertain");
-        tx.put_session(&session)?;
+        let fields = mapping.as_object_mut().ok_or("invalid thread mapping")?;
+        let mut changed = false;
+        for key in [
+            "status",
+            "lastResponseId",
+            "lastUserItemId",
+            "lastInput",
+            "history",
+        ] {
+            changed |= fields.remove(key).is_some();
+        }
+        if changed {
+            tx.put_session(&mapping)?;
+        }
+    }
+    for mut r in tx.responses()? {
+        let mapping_missing = r["requiresThreadMapping"] == true
+            && r["sessionId"]
+                .as_str()
+                .map(|s| tx.session(s))
+                .transpose()?
+                .flatten()
+                .is_none_or(|s| s["threadId"].is_null());
+        if r["status"] == "in_progress" || (r["status"] == "completed" && mapping_missing) {
+            r["status"] = json!("failed");
+            r["error"] = json!({"type":"transport_error","message":"Models service restarted before the turn completed; original turn was not replayed"});
+            tx.put_response(&r)?;
+        }
     }
     Ok(())
 }

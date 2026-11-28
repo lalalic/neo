@@ -7,16 +7,8 @@ fn fixture() -> (tempfile::TempDir, Store, Value, String) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().to_path_buf()).unwrap();
     let tx = store.transaction().unwrap();
-    let mut session = tx
-        .create(
-            &[json!({"role":"user","text":"hello","images":[]})],
-            None,
-            Some(CODEX),
-        )
-        .unwrap();
+    let mut session = tx.create(None, Some(CODEX)).unwrap();
     let id = format!("resp_{}", "a".repeat(40));
-    session["lastResponseId"] = json!(id);
-    session["status"] = json!("awaiting");
     session["threadId"] = json!("thread123456");
     session["projectId"] = json!("g-p-example123");
     tx.put_session(&session).unwrap();
@@ -107,12 +99,12 @@ fn exact_event_sequence_terminal_and_sse_contract() {
             .unwrap()
             .session(session["id"].as_str().unwrap())
             .unwrap()
-            .unwrap()["status"],
-        "idle"
+            .unwrap(),
+        session
     );
 }
 #[test]
-fn failed_reply_preserves_partial_and_uncertain_mapping() {
+fn failed_reply_preserves_partial_and_unchanged_mapping() {
     let (_dir, store, session, id) = fixture();
     let subject = format!("relay.events.reply.models.{id}");
     reply::apply(
@@ -141,8 +133,8 @@ fn failed_reply_preserves_partial_and_uncertain_mapping() {
             .unwrap()
             .session(session["id"].as_str().unwrap())
             .unwrap()
-            .unwrap()["status"],
-        "uncertain"
+            .unwrap(),
+        session
     );
 }
 #[test]
@@ -187,6 +179,17 @@ fn latest_input_prompt_omits_history_and_validates_images() {
 #[test]
 fn interrupted_submission_never_replays_and_preserves_mapping() {
     let (_dir, store, session, id) = fixture();
+    // A legacy blocked mapping must migrate, without replaying the turn.
+    {
+        let tx = store.transaction().unwrap();
+        let mut legacy = session.clone();
+        legacy["status"] = json!("uncertain");
+        legacy["lastResponseId"] = json!(id);
+        legacy["lastUserItemId"] = json!("legacy_item_123");
+        legacy["lastInput"] = json!([{"role":"user","text":"old"}]);
+        legacy["history"] = json!([]);
+        tx.put_session(&legacy).unwrap();
+    }
     neo_models::engine::recover_interrupted(&store).unwrap();
     let r = store.response(&id).unwrap().unwrap();
     assert_eq!(r["status"], "failed");
@@ -195,7 +198,13 @@ fn interrupted_submission_never_replays_and_preserves_mapping() {
     let mapped = tx.resolve(None, None, Some(CODEX)).unwrap().unwrap();
     assert_eq!(mapped["id"], session["id"]);
     assert_eq!(mapped["threadId"], session["threadId"]);
-    assert_eq!(mapped["status"], "uncertain");
+    assert_eq!(mapped, session);
+    assert_eq!(
+        tx.response_for_item(session["id"].as_str().unwrap(), "legacy_item_123")
+            .unwrap()
+            .unwrap()["id"],
+        id
+    );
     drop(tx);
     neo_models::engine::recover_interrupted(&store).unwrap();
     assert_eq!(store.response(&id).unwrap().unwrap(), r);

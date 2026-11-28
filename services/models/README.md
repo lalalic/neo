@@ -86,13 +86,12 @@ One client conversation corresponds to one persistent ChatGPT Thread:
    validates the ID and sequence and writes to the existing response store.
    No model reply routes to Neo Mobile. See the canonical
    [channel developer contract](../../docs/reply-protocol.md).
-6. If WebHelm submission/completion is uncertain, preserve the state, refuse
-   an automatic re-submission, and return an explicit failure or pending state. A pending Send receipt can recover the original Thread from its owned browser session URL. Every 60 seconds while awaiting a terminal reply, Models invokes the existing WebHelm `validate_new_turn_ready` in the owned Thread, with the actual continuation prompt. READY permits a single same-response-ID continuation reminder for that check, with a fresh idempotency key. The reminder resumes unfinished task execution before requesting final reply events; missing reply events are not proof that the task is finished. NOT_READY or a validation error skips the check. The ordinary new-turn action owns the final Send readiness check. No message, composer, Stop or assistant DOM inspection is added by recovery. No task replay, synthetic reply, or fixed post-reminder deadline; the existing inactivity and maximum request limits remain. An uncertain send fails closed.
+6. WebHelm owns submission and thread concurrency; the Gateway maintains independent response journals, not a conversation state machine. A failed or interrupted turn terminates only its own response and is never automatically replayed. A distinct next user turn may use the same verified Thread mapping. Every 60 seconds while an accepted turn is awaiting a terminal reply, Models invokes the existing WebHelm readiness check and may send a same-response-ID continuation reminder, subject to the existing inactivity and duration limits. No new conversation-level submission lock, browser queue, or DOM inspection. Only first-thread establishment is serialized until a verified mapping exists.
 
 **Codex Thread identity and resume.** The Codex HTTP Responses client sends its
 stable UUID as `thread-id` (or legacy `thread_id`). This ID is the primary,
 exact match to the persisted Gateway Session `codexThreadId`, whose `threadId`
-contains the verified ChatGPT Thread ID. The full mapping is kept on disk in
+contains the verified ChatGPT Thread ID. The identity mapping is kept on disk in
 `~/.local/share/neo/model-gateway/sessions/` and survives Gateway restarts.
 `codex resume <UUID>` sends the same Codex identity and continues the same
 ChatGPT Thread, including when the request contains only the latest user turn.
@@ -104,13 +103,10 @@ Binding order: `previous_response_id` (with owner ID validation), exact Codex
 `metadata.codex_thread_id` is an explicit alternative for callers not using
 Codex headers. If none are supplied, **each** POST starts a new conversation.
 There is **no message content matching or history-prefix fallback**, even for
-identical `hello` messages. A Codex item `id`, when available, distinguishes an
-exact retried user item for safe idempotency without comparing its text.
-Unconfirmed submissions remain blocked within their owning Codex Thread.
+identical `hello` messages. A Codex item `id`, when available, identifies the same response (including a failed response) without comparing message text. A distinct user item starts a new response. Restart marks interrupted responses failed without replaying or invalidating their Thread mappings.
 
 Only the latest user message is forwarded to ChatGPT. Other incoming roles,
-history and tool results are not used for routing or forwarding. The latest
-incoming transcript is stored for diagnostics, not identity resolution.
+history and tool results are not used for routing or forwarding. Only a bounded latest-user diagnostic prefix is stored on each response for release verification, not routing; no conversation transcript is persisted in the mapping.
 
 The Events Bus MCP `publish` tool is shared with Job lifecycle events; no
 model-specific MCP response tool is needed. The older `mcp.models chat_report` and `report.mjs` are retired. Event transport is enabled by default; `NEO_MODEL_REPLY_EVENTS=0` is a diagnostic opt-out, not a supported production fallback. A publish receipt alone is never model-completion proof.

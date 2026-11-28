@@ -70,6 +70,9 @@ elif args[:2]==["session","exec"]:
 elif args[:3]==["platform","run","chatgpt"]:
  config=json.loads(Path(args[args.index("--config")+1]).read_text())
  with open(os.environ["FIXTURE_ACTIONS"],"a") as f:f.write(json.dumps({"action":args[3],"config":config})+"\\n")
+ if args[3]=="new-turn" and "fail before Send" in config["message"]:
+  print(json.dumps({"ok":False,"error":"ChatGPT prompt.md upload was not observed ready"}))
+  sys.exit(1)
  if args[3]=="new-thread":
   assert config["recover_thread_receipt"] is True
   print(json.dumps({"status":"submitted","thread_id":None,"thread_url":None,"verified_by":"send-clicked","receipt_pending":True}))
@@ -161,10 +164,54 @@ else: sys.exit(2)
             bad=request(port,"/v1/responses",{"model":"neo","input":"wrong owner","previous_response_id":ident},headers={"thread-id":"22222222-2222-4222-8222-222222222222"})
             assert bad.status==400
             print("PASS exact persisted Thread identity and cross-owner rejection",flush=True)
+            # A proven pre-Send failure must terminate only its own response.
+            def turn(item, text):
+                return {"model":"neo","stream":False,"input":[{"role":"user","id":item,"content":text}]}
+            def await_status(ident, status):
+                for _ in range(150):
+                    value=json.load(request(port,"/v1/responses/"+ident))
+                    if value["status"]==status:return value
+                    time.sleep(.03)
+                raise AssertionError(value)
+            failed_body=turn("fixture_item_failed","fail before Send")
+            failed=json.load(request(port,"/v1/responses",failed_body,headers=headers))["id"]
+            error=await_status(failed,"failed")
+            assert "upload was not observed ready" in error["error"]["message"],error
+            assert json.load(request(port,"/v1/responses",failed_body,headers=headers))["id"]==failed
+            assert len(wait_action(3))==3
+            # Two distinct turns are accepted even if another turn is in flight;
+            # WebHelm (synthetic here) owns browser-side concurrency.
+            third_body=turn("fixture_item_three","third turn")
+            third=json.load(request(port,"/v1/responses",third_body,headers=headers))["id"]
+            fourth_body=turn("fixture_item_four","fourth turn")
+            fourth=json.load(request(port,"/v1/responses",fourth_body,headers=headers))["id"]
+            assert len({failed,third,fourth})==3
+            rows=wait_action(5)
+            assert all(row["action"]=="new-turn" and row["config"]["thread_id"]=="fixture_thread_123" for row in rows[2:5])
+            assert json.load(request(port,"/v1/responses",third_body,headers=headers))["id"]==third
+            assert len(wait_action(5))==5
+            publish(nats_port,"test.models.native",third,"reply.failed",{"error":"fixture turn failed"})
+            publish(nats_port,"test.models.native",fourth,"reply.text",{"seq":1,"text":"independent turn succeeds"})
+            publish(nats_port,"test.models.native",fourth,"reply.completed",{})
+            await_status(third,"failed")
+            await_status(fourth,"completed")
+            assert json.load(request(port,"/v1/responses",{**body,"stream":False},headers=headers))["id"]==second
+            print("PASS pre-Send failure, exact-item deduplication, independent turns and isolated reply failure",flush=True)
+            orphan=json.load(request(port,"/v1/responses",turn("fixture_item_orphan","interrupted turn"),headers=headers))["id"]
+            assert len(wait_action(6))==6
             stop(server)
             server=subprocess.Popen([binary],env=env,stdout=slog,stderr=slog);stack.callback(stop,server);wait_port(port)
             assert json.load(request(port,"/v1/responses/"+second))["status"]=="completed"
-            print("PASS persisted response readback after process restart",flush=True)
+            assert json.load(request(port,"/v1/responses/"+orphan))["status"]=="failed"
+            after=json.load(request(port,"/v1/responses",turn("fixture_item_after","after restart"),headers=headers))["id"]
+            rows=wait_action(7)
+            assert rows[6]["action"]=="new-turn" and rows[6]["config"]["thread_id"]=="fixture_thread_123"
+            publish(nats_port,"test.models.native",after,"reply.text",{"seq":1,"text":"resume passed"})
+            publish(nats_port,"test.models.native",after,"reply.completed",{})
+            await_status(after,"completed")
+            mappings=[json.loads(x.read_text()) for x in (state/"sessions").glob("*.json")]
+            assert mappings==sessions and "status" not in mappings[0],mappings
+            print("PASS interrupted response not replayed; same thread reusable after restart",flush=True)
             # Bootstrap only the synthetic project/head, never the production one.
             stop(server)
             (state/"orchestrator"/"bootstrap-head.json").write_text(json.dumps({"projectId":"g-p-fixtureproject","threadId":"fixture_thread_123"}))
@@ -184,8 +231,8 @@ else: sys.exit(2)
             assert request(port,"/orchestrator-chat/messages",msg,headers=hdr).status==202
             assert request(port,"/orchestrator-chat/messages",{**msg,"text":"different"},headers=hdr).status==409
             assert request(port,"/orchestrator-chat/attachments",chunk).status==400
-            rows=wait_action(3)
-            config=rows[2]["config"]
+            rows=wait_action(8)
+            config=rows[7]["config"]
             assert config["thread_id"]=="fixture_thread_123"
             assert len(config["file"])==1 and Path(config["file"][0]).read_bytes()==data,config
             assert "mobile turn" in config["message"]
@@ -199,7 +246,7 @@ else: sys.exit(2)
                 if item["status"]=="completed":break
                 time.sleep(.05)
             assert item["status"]=="completed" and item["message"]["text"]=="mobile report",item
-            assert pending["accepted"] and len(wait_action(3))==3
+            assert pending["accepted"] and len(wait_action(8))==8
             print("PASS native Orchestrator queue, idempotency, verified attachments and private Responses transport",flush=True)
             with request(port,"/orchestrator-chat/events?cursor=0") as stream:
                 names=[]

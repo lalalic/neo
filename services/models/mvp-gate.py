@@ -18,21 +18,19 @@ import pexpect
 
 
 def sessions(state):
-    for file in (state / 'sessions').glob('*.json'):
+    # Each turn owns its response journal; the mapping contains no transcript.
+    for file in (state / 'responses').glob('*.json'):
         try:
-            s = json.loads(file.read_text())
-            user = [m.get('text', '') for m in s.get('lastInput', []) if m.get('role') == 'user']
-            if not user or not s.get('lastResponseId'):
-                continue
-            r = json.loads((state / 'responses' / (s['lastResponseId'] + '.json')).read_text())
-            yield user[-1], s, r
+            r = json.loads(file.read_text())
+            s = json.loads((state / 'sessions' / (r['sessionId'] + '.json')).read_text())
+            yield r.get('inputPreview', ''), s, r
         except (OSError, ValueError, KeyError):
             continue
 
 
 def find_response(state, marker, started_ms):
     matching = [(s, r) for text, s, r in sessions(state)
-                if text.startswith(marker) and s.get('createdAt', 0) >= started_ms]
+                if text.startswith(marker) and r.get('created_at', 0) * 1000 >= started_ms - 1000]
     return matching[-1] if matching else None
 
 
@@ -148,7 +146,7 @@ def native_two_turns(config, state, cwd, folder, started_ms, nonce):
                 second = find_response(state, m2, started_ms) or second
                 if not title_done:
                     title_done = any(text.startswith('Generate a concise, single-line task title')
-                                     and s.get('createdAt', 0) >= started_ms
+                                     and r.get('created_at', 0) * 1000 >= started_ms - 1000
                                      and r.get('status') in ('completed', 'failed')
                                      for text, s, r in sessions(state))
                 if (first and first[1].get('status') == 'completed' and title_done
@@ -173,7 +171,7 @@ def native_two_turns(config, state, cwd, folder, started_ms, nonce):
                     elif time.monotonic() - second_prefilled_at > 20:
                         raise RuntimeError('Native TUI did not echo complete Turn 2 before the only Enter')
                 if sent and second and second[1].get('status') == 'completed' and a2 in output:
-                    s1, r1 = first  # Cached before the Session's lastInput becomes Turn 2.
+                    s1, r1 = first
                     s2, r2 = second
                     validate_native_turn_count(state, s1['id'], started_ms)
                     if r1.get('reports') != [a1] or r2.get('reports') != [a2]:

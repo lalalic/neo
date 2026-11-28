@@ -1,7 +1,6 @@
 use crate::{key, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
-use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::Write,
@@ -96,32 +95,6 @@ pub fn messages(body: &Value) -> Result<Vec<Value>> {
         return Err("no textual message roles".into());
     }
     Ok(out)
-}
-pub fn compact(messages: &[Value]) -> Vec<Value> {
-    messages
-        .iter()
-        .map(|m| {
-            let mut result = m.clone();
-            result["images"] = json!(m["images"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .map(|img| {
-                    let hash = img["sha256"]
-                        .as_str()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| {
-                            format!(
-                                "{:x}",
-                                Sha256::digest(img["base64"].as_str().unwrap_or("").as_bytes())
-                            )
-                        });
-                    json!({"type":img["type"],"sha256":hash})
-                })
-                .collect::<Vec<_>>());
-            result
-        })
-        .collect()
 }
 pub fn materialize_latest(latest: &Value, dir: &Path) -> Result<Vec<PathBuf>> {
     private_dir(dir)?;
