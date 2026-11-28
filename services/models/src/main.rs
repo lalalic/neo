@@ -90,7 +90,7 @@ fn run() -> Result<()> {
             return Err("legacy origin must be loopback".into());
         }
     }
-    neo_models::engine::recover_interrupted(&store)?;
+    neo_models::engine::migrate_thread_mappings(&store)?;
     let transport = Arc::new(WebHelm::from_env(&home, &base)?);
     let engine = Engine::new(store.clone(), transport.clone());
     let ready = if env::var("NEO_MODEL_REPLY_EVENTS").as_deref() == Ok("0") {

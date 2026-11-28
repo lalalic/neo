@@ -4,7 +4,7 @@ This document supersedes the old Phase 1 instructions to manually call
 `mcp.chat-gateway chat_report`, `chat_bind`, and `chat_send` for every Neo Mobile
 turn. **Do not paste those old instructions into the ChatGPT Project.** The
 current Models service supplies the per-turn Orchestrator enforcement context.
-The generic `/v1/responses` model API has a separate reporting contract.
+The generic `/v1/responses` model API has a separate [Model Service design](../services/models/README.md) and reporting contract. Its responses are in memory; only the identity mapping persists. The Orchestrator durable outbox remains separate.
 
 ## Ownership and route
 

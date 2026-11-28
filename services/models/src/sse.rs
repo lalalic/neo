@@ -6,6 +6,7 @@ pub fn public(r: &Value) -> Value {
             "sessionId",
             "userItemId",
             "inputPreview",
+            "mvpRun",
             "requiresThreadMapping",
             "reports",
             "last_activity_at",

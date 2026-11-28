@@ -95,7 +95,7 @@ impl Engine {
                 }
                 .to_owned()
             });
-        // Validate enforcement before reserving a durable turn.
+        // Validate enforcement before reserving a process-local turn.
         let id = format!("resp_{}", key()?);
         input::prompt(&id, &latest, &[], enforcement.as_deref())?;
         // Serialize only the initial mapping establishment, never known-thread turns.
@@ -139,7 +139,7 @@ impl Engine {
             .chars()
             .take(96)
             .collect();
-        let response = json!({"inputPreview":input_preview,"id":id,"object":"response","model":"neo","created_at":now_ms()/1000,"status":"in_progress","output":[],"sessionId":sid,"userItemId":raw_id,"requiresThreadMapping":needs_mapping,"usage":null,"metadata":body["metadata"]});
+        let response = json!({"mvpRun":body["_neoMvpRun"],"inputPreview":if body["_neoMvpRun"].is_string(){Some(input_preview)}else{None},"id":id,"object":"response","model":"neo","created_at":now_ms()/1000,"status":"in_progress","output":[],"sessionId":sid,"userItemId":raw_id,"requiresThreadMapping":needs_mapping,"usage":null,"metadata":body["metadata"]});
         let work = Work {
             sid: sid.clone(),
             id: id.clone(),
@@ -333,32 +333,11 @@ impl Engine {
     }
 }
 
-// Recover only interrupted responses, never replay them. Existing thread mappings
-// remain valid, independently of any failed or interrupted turn.
-pub fn recover_interrupted(store: &Store) -> Result<()> {
+// Migrate only legacy mapping metadata. Responses are process-local and never
+// restored, failed or replayed from the former disk journal.
+pub fn migrate_thread_mappings(store: &Store) -> Result<()> {
     let tx = store.transaction()?;
-    // Migrate the former conversation state machine and preserve legacy exact-item dedup.
     for mut mapping in tx.sessions()? {
-        if let Some(id) = mapping["lastResponseId"].as_str() {
-            if let Some(mut r) = tx.response(id)? {
-                if r["sessionId"] == mapping["id"] {
-                    let mut changed = false;
-                    if let Some(item) = mapping["lastUserItemId"].as_str() {
-                        if r["userItemId"].is_null() {
-                            r["userItemId"] = json!(item);
-                            changed = true;
-                        }
-                    }
-                    if mapping["threadId"].is_null() && r["requiresThreadMapping"] != true {
-                        r["requiresThreadMapping"] = json!(true);
-                        changed = true;
-                    }
-                    if changed {
-                        tx.put_response(&r)?;
-                    }
-                }
-            }
-        }
         let fields = mapping.as_object_mut().ok_or("invalid thread mapping")?;
         let mut changed = false;
         for key in [
@@ -372,20 +351,6 @@ pub fn recover_interrupted(store: &Store) -> Result<()> {
         }
         if changed {
             tx.put_session(&mapping)?;
-        }
-    }
-    for mut r in tx.responses()? {
-        let mapping_missing = r["requiresThreadMapping"] == true
-            && r["sessionId"]
-                .as_str()
-                .map(|s| tx.session(s))
-                .transpose()?
-                .flatten()
-                .is_none_or(|s| s["threadId"].is_null());
-        if r["status"] == "in_progress" || (r["status"] == "completed" && mapping_missing) {
-            r["status"] = json!("failed");
-            r["error"] = json!({"type":"transport_error","message":"Models service restarted before the turn completed; original turn was not replayed"});
-            tx.put_response(&r)?;
         }
     }
     Ok(())

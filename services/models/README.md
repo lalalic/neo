@@ -17,8 +17,8 @@ MCP tools remain available to ChatGPT. Codex tool calls are not forwarded.
   `/models` route is required with a provider base URL ending in `/v1`.
 - `POST /v1/responses` supports Responses text and bounded base64 PNG/JPEG/WebP images.
   With `stream:true` it returns Responses SSE; otherwise it returns a 202
-  `in_progress` response ID. `GET /v1/responses/<id>` returns durable status
-  and actual result, never a fabricated completion.
+  `in_progress` response ID. `GET /v1/responses/<id>` returns the process-local status
+  and actual result while retained, never a fabricated completion.
 - `POST /v1/chat/completions` accepts an OpenAI-style message list and returns
   a Chat Completion (streaming or non-streaming).
 - Existing `/api/v2/rodin`, `/api/v2/status`, `/api/v2/download` and
@@ -73,9 +73,7 @@ One client conversation corresponds to one persistent ChatGPT Thread:
    `TOP_INSTRUCTIONS.md` plus the current `response_id`). The generic WebHelm
    transport wraps enforcement_context in `<top-instructions>...</top-instructions>`
    and presents it before the task.
-   No other Codex messages, history or tools are forwarded. The Gateway still
-   stores the latest caller request as a diagnostic snapshot, while ChatGPT
-   retains its history in the persistent browser Thread. Only the latest user message's images
+   No other Codex messages, history or tools are forwarded. ChatGPT retains its history in the persistent browser Thread. Only the latest user message's images
    are materialized as attachments. WebHelm handles long prompt transport.
 5. ChatGPT calls the **existing Events Bus** MCP `publish` tool with source
    `reply/models/<response_id>`. `reply.text` carries `{seq,text}` and streams
@@ -83,10 +81,10 @@ One client conversation corresponds to one persistent ChatGPT Thread:
    `reply.completed` closes the request with `response.completed` and SSE closure.
    `reply.heartbeat` extends the 9-minute inactivity timeout (30-minute maximum);
    `reply.failed` with `{error}` ends in `response.failed`. The Models listener
-   validates the ID and sequence and writes to the existing response store.
+   validates the ID and sequence and updates the in-memory response.
    No model reply routes to Neo Mobile. See the canonical
    [channel developer contract](../../docs/reply-protocol.md).
-6. WebHelm owns submission and thread concurrency; the Gateway maintains independent response journals, not a conversation state machine. A failed or interrupted turn terminates only its own response and is never automatically replayed. A distinct next user turn may use the same verified Thread mapping. Every 60 seconds while an accepted turn is awaiting a terminal reply, Models invokes the existing WebHelm readiness check and may send a same-response-ID continuation reminder, subject to the existing inactivity and duration limits. No new conversation-level submission lock, browser queue, or DOM inspection. Only first-thread establishment is serialized until a verified mapping exists.
+6. WebHelm owns submission and thread concurrency; the Gateway maintains independent in-memory responses, not a conversation state machine. A failed or interrupted turn terminates only its own response and is never automatically replayed. A distinct next user turn may use the same verified Thread mapping. Every 60 seconds while an accepted turn is awaiting a terminal reply, Models invokes the existing WebHelm readiness check and may send a same-response-ID continuation reminder, subject to the existing inactivity and duration limits. No new conversation-level submission lock, browser queue, or DOM inspection. Only first-thread establishment is serialized until a verified mapping exists.
 
 **Codex Thread identity and resume.** The Codex HTTP Responses client sends its
 stable UUID as `thread-id` (or legacy `thread_id`). This ID is the primary,
@@ -98,19 +96,26 @@ ChatGPT Thread, including when the request contains only the latest user turn.
 Codex's `session-id`/`session_id` header can represent cache affinity rather
 than stable conversation identity; never use it for routing without `thread-id`.
 
-Binding order: `previous_response_id` (with owner ID validation), exact Codex
+Binding order: a retained `previous_response_id` (with owner ID validation), exact Codex
 `thread-id`, then explicit `metadata.session_id` for non-Codex clients.
 `metadata.codex_thread_id` is an explicit alternative for callers not using
 Codex headers. If none are supplied, **each** POST starts a new conversation.
 There is **no message content matching or history-prefix fallback**, even for
-identical `hello` messages. A Codex item `id`, when available, identifies the same response (including a failed response) without comparing message text. A distinct user item starts a new response. Restart marks interrupted responses failed without replaying or invalidating their Thread mappings.
+identical `hello` messages. A Codex item `id`, when available, identifies the same response while it is retained in memory. A distinct user item starts a new response. If a previous response expired or was lost on restart, an exact existing Thread identity may resolve the verified mapping; without that identity, fail rather than silently create a new conversation.
 
 Only the latest user message is forwarded to ChatGPT. Other incoming roles,
-history and tool results are not used for routing or forwarding. Only a bounded latest-user diagnostic prefix is stored on each response for release verification, not routing; no conversation transcript is persisted in the mapping.
+history and tool results are not used for routing or forwarding. No conversation transcript or response status is persisted. For explicit release-test runs only, a bounded user-text prefix and correlation ID are kept in the same memory cache and exposed by authenticated run-scoped read-only evidence.
 
 The Events Bus MCP `publish` tool is shared with Job lifecycle events; no
 model-specific MCP response tool is needed. The older `mcp.models chat_report` and `report.mjs` are retired. Event transport is enabled by default; `NEO_MODEL_REPLY_EVENTS=0` is a diagnostic opt-out, not a supported production fallback. A publish receipt alone is never model-completion proof.
 Neither the input nor the output is size-routed through Gateway-generated files.
+
+## Response lifecycle and persistence boundary
+
+- Persist **only** the conversation identity mapping for generic model transport: Codex Thread ID, verified ChatGPT Thread ID/URL, optional Project/client identity and mapping metadata.
+- Every OpenAI-compatible response, reply fragments, SSE cursor, terminal status and short-lived idempotency entry lives **in memory**. No response JSON files, conversation state machine, or disk replay. Terminal cache entries expire after 15 minutes (or earlier under the bounded cache limit); active turns are retained until they settle.
+- A Codex process exiting or restarting does not invalidate the mapping or block a new turn. A Model Service restart starts with an empty response cache; late events for unknown response IDs are ignored. An old response can no longer be fetched; it must never be recreated from disk. WebHelm owns browser submission safety.
+- The separate Neo Mobile Orchestrator retains its existing durable request/outbox/handoff contract. Its operational records are not a generic model response journal; an interrupted Orchestrator turn with no verified completion remains uncertain, never blindly replayed.
 
 ## Inline top instructions (no ChatGPT Project required)
 
@@ -131,8 +136,7 @@ model context or historical messages.
 
 On Neo Master, the public HTTPS Tunnel still targets `127.0.0.1:8769`.
 The existing Auth Bearer token remains in `~/.config/neo/models/token` (0600).
-The shared service source is `services/models/src/` (Cargo package `neo-models`). The canonical launchd service runs the native executable with `NEO_MODELS_LIVE=1`. Its private request,
-response, image and session journal defaults to `~/.local/share/neo/model-gateway`
+The shared service source is `services/models/src/` (Cargo package `neo-models`). The canonical launchd service runs the native executable with `NEO_MODELS_LIVE=1`. Its private Thread mappings, temporary attachments and separate Orchestrator operational state reside under `~/.local/share/neo/model-gateway`
 (0700 directories, 0600 metadata). A local-only experimental deployment may
 use an explicit isolated `NEO_MODELS_STATE_DIR` and `NEO_MODEL_GATEWAY_PORT=8786` without live mode.
 

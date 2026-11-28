@@ -190,22 +190,34 @@ fn interrupted_submission_never_replays_and_preserves_mapping() {
         legacy["history"] = json!([]);
         tx.put_session(&legacy).unwrap();
     }
-    neo_models::engine::recover_interrupted(&store).unwrap();
-    let r = store.response(&id).unwrap().unwrap();
-    assert_eq!(r["status"], "failed");
-    assert_eq!(r["error"]["type"], "transport_error");
-    let tx = store.transaction().unwrap();
+    let fresh = Store::open(store.base.clone()).unwrap();
+    neo_models::engine::migrate_thread_mappings(&fresh).unwrap();
+    assert!(fresh.response(&id).unwrap().is_none());
+    assert!(!fresh.base.join("responses").exists());
+    let tx = fresh.transaction().unwrap();
     let mapped = tx.resolve(None, None, Some(CODEX)).unwrap().unwrap();
-    assert_eq!(mapped["id"], session["id"]);
-    assert_eq!(mapped["threadId"], session["threadId"]);
     assert_eq!(mapped, session);
     assert_eq!(
-        tx.response_for_item(session["id"].as_str().unwrap(), "legacy_item_123")
-            .unwrap()
-            .unwrap()["id"],
-        id
+        tx.resolve(Some(&id), None, Some(CODEX)).unwrap().unwrap(),
+        session
     );
+    assert!(tx.resolve(Some(&id), None, None).is_err());
+    assert!(tx.resolve(Some(&id), None, Some(OTHER)).is_err());
+    assert!(tx
+        .response_for_item(session["id"].as_str().unwrap(), "legacy_item_123")
+        .unwrap()
+        .is_none());
     drop(tx);
-    neo_models::engine::recover_interrupted(&store).unwrap();
-    assert_eq!(store.response(&id).unwrap().unwrap(), r);
+    // Late events for a prior process cannot resurrect its response.
+    assert_eq!(
+        reply::apply(
+            &fresh,
+            &format!("relay.events.reply.models.{id}"),
+            "relay.events.reply",
+            &event(&id, "reply.text", json!({"seq":1,"text":"late"}))
+        )
+        .unwrap()["ignored"],
+        true
+    );
+    assert!(fresh.response(&id).unwrap().is_none());
 }

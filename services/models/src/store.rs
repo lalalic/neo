@@ -1,11 +1,13 @@
 use crate::{input::private_dir, key, now_ms, Result};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     fs,
     io::Write,
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
 };
 fn valid_key(s: &str) -> bool {
     (8..=80).contains(&s.len())
@@ -41,19 +43,28 @@ pub fn project_id(s: &str) -> bool {
 pub struct Store {
     pub base: PathBuf,
     guard: Arc<Mutex<()>>,
+    responses: Arc<Mutex<HashMap<String, CachedResponse>>>,
 }
+// Process-local responses. Terminal results expire; active turns are not evicted.
+struct CachedResponse {
+    value: Value,
+    terminal_at: Option<Instant>,
+}
+const RESPONSE_TTL: Duration = Duration::from_secs(15 * 60);
+const MAX_RESPONSES: usize = 1024;
 pub struct Transaction<'a> {
     store: &'a Store,
     _lock: MutexGuard<'a, ()>,
 }
 impl Store {
     pub fn open(base: PathBuf) -> Result<Self> {
-        for p in [&base, &base.join("sessions"), &base.join("responses")] {
+        for p in [&base, &base.join("sessions")] {
             private_dir(p)?
         }
         Ok(Self {
             base,
             guard: Arc::new(Mutex::new(())),
+            responses: Arc::new(Mutex::new(HashMap::new())),
         })
     }
     pub fn transaction(&self) -> Result<Transaction<'_>> {
@@ -118,7 +129,11 @@ impl Transaction<'_> {
         read(&self.path("sessions", id)?)
     }
     pub fn response(&self, id: &str) -> Result<Option<Value>> {
-        read(&self.path("responses", id)?)
+        if !response_id(id) {
+            return Err("invalid response ID".into());
+        }
+        let cache = self.cache()?;
+        Ok(cache.get(id).map(|r| r.value.clone()))
     }
     pub fn put_session(&self, item: &Value) -> Result<()> {
         write(
@@ -129,20 +144,54 @@ impl Transaction<'_> {
             item,
         )
     }
+    fn cache(&self) -> Result<MutexGuard<'_, HashMap<String, CachedResponse>>> {
+        let mut cache = self
+            .store
+            .responses
+            .lock()
+            .map_err(|_| "response cache poisoned")?;
+        cache.retain(|_, r| r.terminal_at.is_none_or(|t| t.elapsed() < RESPONSE_TTL));
+        Ok(cache)
+    }
     pub fn put_response(&self, item: &Value) -> Result<()> {
-        write(
-            &self.path(
-                "responses",
-                item["id"].as_str().ok_or("response ID required")?,
-            )?,
-            item,
-        )
+        let id = item["id"]
+            .as_str()
+            .filter(|id| response_id(id))
+            .ok_or("invalid response ID")?;
+        let mut cache = self.cache()?;
+        if !cache.contains_key(id) && cache.len() >= MAX_RESPONSES {
+            let oldest = cache
+                .iter()
+                .filter_map(|(id, r)| r.terminal_at.map(|t| (id.clone(), t)))
+                .min_by_key(|(_, t)| *t);
+            if let Some((id, _)) = oldest {
+                cache.remove(&id);
+            } else {
+                return Err("too many active model responses".into());
+            }
+        }
+        let terminal_at = if matches!(item["status"].as_str(), Some("completed" | "failed")) {
+            cache
+                .get(id)
+                .and_then(|r| r.terminal_at)
+                .or_else(|| Some(Instant::now()))
+        } else {
+            None
+        };
+        cache.insert(
+            id.to_owned(),
+            CachedResponse {
+                value: item.clone(),
+                terminal_at,
+            },
+        );
+        Ok(())
     }
     pub fn sessions(&self) -> Result<Vec<Value>> {
         self.records("sessions")
     }
     pub fn responses(&self) -> Result<Vec<Value>> {
-        self.records("responses")
+        Ok(self.cache()?.values().map(|r| r.value.clone()).collect())
     }
     fn records(&self, kind: &str) -> Result<Vec<Value>> {
         let mut out = vec![];
@@ -169,17 +218,25 @@ impl Transaction<'_> {
             return Err("invalid Codex Thread ID".into());
         }
         if let Some(id) = previous {
-            let p = self.response(id)?.ok_or("unknown previous_response_id")?;
-            let s = self
-                .session(p["sessionId"].as_str().ok_or("missing session ID")?)?
-                .ok_or("missing previous session")?;
-            if s["codexThreadId"].as_str().is_some() && s["codexThreadId"].as_str() != codex {
-                return Err("previous_response_id belongs to a different Codex Thread".into());
+            if let Some(p) = self.response(id)? {
+                let s = self
+                    .session(p["sessionId"].as_str().ok_or("missing session ID")?)?
+                    .ok_or("missing previous session")?;
+                if s["codexThreadId"].as_str().is_some() && s["codexThreadId"].as_str() != codex {
+                    return Err("previous_response_id belongs to a different Codex Thread".into());
+                }
+                if hint.is_some() && s["clientSessionId"].as_str() != hint {
+                    return Err("previous_response_id belongs to a different client session".into());
+                }
+                return Ok(Some(s));
             }
-            if hint.is_some() && s["clientSessionId"].as_str() != hint {
-                return Err("previous_response_id belongs to a different client session".into());
+            // A prior response may have expired or belonged to a previous process.
+            // Only the exact explicit Thread owner can recover a mapping.
+            if codex.is_none() && hint.is_none() {
+                return Err(
+                    "expired previous_response_id; explicit Thread identity required".into(),
+                );
             }
-            return Ok(Some(s));
         }
         let owner = codex
             .map(|s| ("codexThreadId", s))
@@ -197,6 +254,11 @@ impl Transaction<'_> {
                 {
                     return Err("Codex Thread maps to a different client session".into());
                 }
+            }
+            if previous.is_some() && mapped.as_ref().is_none_or(|s| s["threadId"].is_null()) {
+                return Err(
+                    "expired previous_response_id without a verified Thread mapping".into(),
+                );
             }
             Ok(mapped)
         } else {

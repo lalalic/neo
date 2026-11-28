@@ -5,7 +5,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 
-/// Validate exact channel/source/subject and apply one durable journal update.
+/// Validate exact channel/source/subject and apply one in-memory response update.
 /// Text is never a terminal event. Unknown response IDs are ignored.
 pub fn apply(store: &Store, subject: &str, prefix: &str, event: &Value) -> Result<Value> {
     let parsed = neo_reply::validate(subject, prefix, event)?;
@@ -51,6 +51,20 @@ pub fn apply(store: &Store, subject: &str, prefix: &str, event: &Value) -> Resul
         }
         "reply.text" => {
             let mut reports = r["reports"].as_array().cloned().unwrap_or_default();
+            // Bound memory for a single turn; do not leave a permanently pending response.
+            if reports
+                .iter()
+                .filter_map(Value::as_str)
+                .map(str::len)
+                .sum::<usize>()
+                + text.unwrap().len()
+                > 2 * 1024 * 1024
+            {
+                r["status"] = json!("failed");
+                r["error"] = json!({"type":"model_execution_failed","message":"model reply exceeds response memory limit"});
+                tx.put_response(&r)?;
+                return Ok(r);
+            }
             reports.push(json!(text.unwrap()));
             let combined = reports
                 .iter()

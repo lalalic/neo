@@ -14,16 +14,22 @@ import subprocess
 import sys
 import time
 import uuid
+import urllib.request
 import pexpect
 
 
+def response_evidence():
+    # Authenticated, run-scoped, read-only view of process-local test responses.
+    request = urllib.request.Request(EVIDENCE_URL, headers=EVIDENCE_HEADERS)
+    with urllib.request.urlopen(request, timeout=5) as response:
+        return json.load(response)['data']
+
+
 def sessions(state):
-    # Each turn owns its response journal; the mapping contains no transcript.
-    for file in (state / 'responses').glob('*.json'):
+    for r in response_evidence():
         try:
-            r = json.loads(file.read_text())
             s = json.loads((state / 'sessions' / (r['sessionId'] + '.json')).read_text())
-            yield r.get('inputPreview', ''), s, r
+            yield r.get('inputPreview') or '', s, r
         except (OSError, ValueError, KeyError):
             continue
 
@@ -53,7 +59,7 @@ def validate_response(state, marker, started_ms, answer, expected_reports):
 
 
 def codex_exec(label, prompt, expected, config, state, cwd, folder, started_ms, expected_reports):
-    cmd = ['codex', 'exec', '-p', 'neo', '-c', config, '--json',
+    cmd = ['codex', 'exec', '-p', 'neo', '-c', config, '-c', HEADER_CONFIG, '--json',
            '--sandbox', 'read-only', '--skip-git-repo-check', '-C', str(cwd), prompt]
     result = subprocess.run(cmd, stdin=subprocess.DEVNULL, text=True, capture_output=True, cwd=str(cwd), timeout=210)
     (folder / (label + '.jsonl')).write_text(result.stdout)
@@ -76,14 +82,8 @@ def codex_exec(label, prompt, expected, config, state, cwd, folder, started_ms, 
 def validate_native_turn_count(state, session_id, started_ms):
     # A native two-turn CLI run must issue exactly two Gateway Responses.
     # Matching is by the explicit Session ID, never message contents.
-    responses = []
-    for file in (state / 'responses').glob('*.json'):
-        try:
-            r = json.loads(file.read_text())
-        except (OSError, ValueError):
-            continue
-        if (r.get('sessionId') == session_id and r.get('created_at', 0) * 1000 >= started_ms - 1000):
-            responses.append(r['id'])
+    responses = [r['id'] for r in response_evidence()
+                 if r.get('sessionId') == session_id and r.get('created_at', 0) * 1000 >= started_ms - 1000]
     if len(responses) != 2:
         raise RuntimeError(f'Native two-turn CLI submitted {len(responses)} requests; expected exactly 2')
 
@@ -126,7 +126,7 @@ def native_two_turns(config, state, cwd, folder, started_ms, nonce):
           'Use the connected Events Bus publish tool with reply.text seq 1 then separate reply.completed. No chat_report.')
     p2 = (m2 + f'. Second turn in the SAME Codex session. Answer exactly the words EVENT, NATIVE, SECOND, PASS, {nonce} joined by underscores. '
           'Publish reply.text and separate reply.completed. Do not edit files.')
-    argv = ['-p', 'neo', '-c', config, '-s', 'read-only', '-C', str(cwd), p1]
+    argv = ['-p', 'neo', '-c', config, '-c', HEADER_CONFIG, '-s', 'read-only', '-C', str(cwd), p1]
     child = pexpect.spawn('codex', argv, cwd=str(cwd), env={**os.environ,
         'TERM':'xterm-256color', 'COLUMNS':'120', 'LINES':'38'},
         encoding='utf-8', timeout=0.5, dimensions=(38, 120))
@@ -224,7 +224,16 @@ def main():
     (folder / 'all-3-mvps-pass.json').unlink(missing_ok=True)
     cwd = folder / 'codex'
     cwd.mkdir(parents=True, exist_ok=True)
-    nonce = uuid.uuid4().hex[:8].upper()
+    global EVIDENCE_URL, EVIDENCE_HEADERS, HEADER_CONFIG
+    run_id = uuid.uuid4().hex
+    nonce = run_id[:8].upper()
+    EVIDENCE_URL = args.base_url.removesuffix('/v1') + '/internal/models/mvp-evidence'
+    token_file = Path(os.environ.get('NEO_MODELS_TOKEN_FILE', str(Path.home() / '.config/neo/models/token')))
+    EVIDENCE_HEADERS = {'Authorization': 'Bearer ' + token_file.read_text().strip(), 'x-neo-mvp-run': run_id}
+    HEADER_CONFIG = 'model_providers.neo-local.http_headers={"x-neo-mvp-run"="' + run_id + '"}'
+    if response_evidence():
+        raise RuntimeError('Unexpected existing response evidence for unique release run')
+
     config = 'model_providers.neo-local.base_url="' + args.base_url + '"'
     print(json.dumps({'gate':'start','nonce':nonce,'phase':args.phase,'api':args.base_url}), flush=True)
 

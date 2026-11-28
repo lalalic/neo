@@ -36,6 +36,9 @@ fn header<'a>(r: &'a Request, name: &str) -> Option<&'a str> {
         .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
         .map(|h| h.value.as_str())
 }
+fn valid_mvp_run(s: &str) -> bool {
+    s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
 fn equal(a: &[u8], b: &[u8]) -> bool {
     if a.len() != b.len() {
         return false;
@@ -418,6 +421,30 @@ pub fn handle(mut r: Request, app: &App) {
         );
         return;
     }
+    // Read-only release gate evidence scoped to a random, explicit test run.
+    // The ordinary public Responses API never exposes private correlation fields.
+    if r.method() == &Method::Get && path == "/internal/models/mvp-evidence" {
+        let run = header(&r, "x-neo-mvp-run").filter(|s| valid_mvp_run(s));
+        let Some(run) = run.map(str::to_owned) else {
+            error(
+                r,
+                400,
+                "release test run identity required",
+                "invalid_request_error",
+            );
+            return;
+        };
+        let result = app.engine.store.transaction().and_then(|tx| tx.responses());
+        match result {
+            Ok(rows) => send(
+                r,
+                200,
+                json!({"data":rows.into_iter().filter(|row| row["mvpRun"] == run).collect::<Vec<_>>()}),
+            ),
+            Err(e) => error(r, 500, &e, "internal_error"),
+        }
+        return;
+    }
     if r.method() == &Method::Get {
         if let Some(id) = path
             .strip_prefix("/v1/responses/")
@@ -429,7 +456,12 @@ pub fn handle(mut r: Request, app: &App) {
                     if let Some(origin) = &app.legacy_origin {
                         proxy(r, origin, &app.token)
                     } else {
-                        error(r, 503, "configured provider unavailable", "upstream_error")
+                        error(
+                            r,
+                            404,
+                            "response expired or unknown",
+                            "invalid_request_error",
+                        )
                     }
                 }
                 Err(e) => error(r, 500, &e, "internal_error"),
@@ -468,6 +500,10 @@ pub fn handle(mut r: Request, app: &App) {
     };
     if chat_path {
         input["input"] = input["messages"].clone();
+    }
+    input.as_object_mut().map(|m| m.remove("_neoMvpRun"));
+    if let Some(run) = header(&r, "x-neo-mvp-run").filter(|s| valid_mvp_run(s)) {
+        input["_neoMvpRun"] = json!(run);
     }
     let ids = r
         .headers()

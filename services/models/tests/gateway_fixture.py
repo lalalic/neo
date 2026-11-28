@@ -107,7 +107,7 @@ else: sys.exit(2)
             assert catalog["default_reasoning_level"]=="high"
             print("PASS authenticated OpenAI/Codex catalogs",flush=True)
             body={"model":"neo","stream":False,"reasoning":{"effort":"high"},"input":[{"role":"system","content":"DO NOT FORWARD"},{"role":"user","id":"fixture_item_one","content":"first turn"}]}
-            headers={"thread-id":CODEX}
+            headers={"thread-id":CODEX,"x-neo-mvp-run":"a"*32}
             with request(port,"/v1/responses",body,headers=headers) as r:
                 assert r.status==202,r.read()
                 ident=json.load(r)["id"]
@@ -164,6 +164,14 @@ else: sys.exit(2)
             bad=request(port,"/v1/responses",{"model":"neo","input":"wrong owner","previous_response_id":ident},headers={"thread-id":"22222222-2222-4222-8222-222222222222"})
             assert bad.status==400
             print("PASS exact persisted Thread identity and cross-owner rejection",flush=True)
+            evpath="/internal/models/mvp-evidence"
+            assert request(port,evpath,auth=False,headers=headers).status==401
+            assert request(port,evpath).status==400
+            assert json.load(request(port,evpath,headers={"x-neo-mvp-run":"b"*32}))["data"]==[]
+            evidence=json.load(request(port,evpath,headers=headers))["data"]
+            assert {r["id"] for r in evidence}=={ident,second}
+            assert not (state/"responses").exists()
+
             # A proven pre-Send failure must terminate only its own response.
             def turn(item, text):
                 return {"model":"neo","stream":False,"input":[{"role":"user","id":item,"content":text}]}
@@ -201,9 +209,11 @@ else: sys.exit(2)
             assert len(wait_action(6))==6
             stop(server)
             server=subprocess.Popen([binary],env=env,stdout=slog,stderr=slog);stack.callback(stop,server);wait_port(port)
-            assert json.load(request(port,"/v1/responses/"+second))["status"]=="completed"
-            assert json.load(request(port,"/v1/responses/"+orphan))["status"]=="failed"
-            after=json.load(request(port,"/v1/responses",turn("fixture_item_after","after restart"),headers=headers))["id"]
+            assert request(port,"/v1/responses/"+second).status==404
+            assert request(port,"/v1/responses/"+orphan).status==404
+            assert not (state/"responses").exists()
+            # A prior response ID is not required to exist after process restart.
+            after=json.load(request(port,"/v1/responses",{**turn("fixture_item_after","after restart"),"previous_response_id":orphan},headers=headers))["id"]
             rows=wait_action(7)
             assert rows[6]["action"]=="new-turn" and rows[6]["config"]["thread_id"]=="fixture_thread_123"
             publish(nats_port,"test.models.native",after,"reply.text",{"seq":1,"text":"resume passed"})
@@ -211,7 +221,7 @@ else: sys.exit(2)
             await_status(after,"completed")
             mappings=[json.loads(x.read_text()) for x in (state/"sessions").glob("*.json")]
             assert mappings==sessions and "status" not in mappings[0],mappings
-            print("PASS interrupted response not replayed; same thread reusable after restart",flush=True)
+            print("PASS response memory cleared; same thread reusable with expired previous_response_id",flush=True)
             # Bootstrap only the synthetic project/head, never the production one.
             stop(server)
             (state/"orchestrator"/"bootstrap-head.json").write_text(json.dumps({"projectId":"g-p-fixtureproject","threadId":"fixture_thread_123"}))

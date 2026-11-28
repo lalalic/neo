@@ -55,7 +55,7 @@ Test outcomes:
 
 The script never publishes or injects events. A test fails on absent Codex
 completion, absent report, missing persisted Codex/ChatGPT Thread mapping, mismatch or timeout.
-Preserve per-test JSONL and TUI evidence. Do not merge or mark live/verified
+Read run-scoped authenticated response evidence from the in-memory cache and independently verify the persisted Thread mapping. Preserve per-test JSONL and TUI evidence. Do not persist production response journals for testing. Do not merge or mark live/verified
 until all three pass on the candidate. After rollout, repeat on the live
 service and verify live status before cleaning release worktrees.
 
