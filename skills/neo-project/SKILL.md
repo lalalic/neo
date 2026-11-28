@@ -27,7 +27,7 @@ List. It owns `extends`, `contexts`, `required_skills` and mandatory or
 on-demand Contracts; **do not duplicate its definition here**.
 
 This Neo Project Skill owns only project-domain fields (`type`, `inputs`,
-`outputs`, `reviewers`), Graph handoffs and Exit Gates. Ordinary DAG
+`outputs`), Graph handoffs and Exit Gates. Relay owns `reviewers` and Task overrides. Ordinary DAG
 Stage Agents do not load project `AGENTS.md` just because the Project
 has one. Relay Implementation and Planner explicitly declare that
 Context; project variants inherit it through normal `extends`.

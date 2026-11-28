@@ -91,7 +91,7 @@ Skills List locates that Skill. Its fields include `extends`,
 Contracts. **Do not maintain a competing Schema in Neo Project.**
 
 This section adds only project-domain guidance (`type`, `inputs`,
-`outputs`, `reviewers`) and Stage Exit Gates. Ordinary Neo Project
+`outputs`) and Stage Exit Gates. Relay owns `reviewers` and Task overrides. Ordinary Neo Project
 DAG Agents do not auto-load project `AGENTS.md`. Relay
 Implementation and Planner declare that Context explicitly and
 their inheriting project variants retain it.
@@ -108,9 +108,7 @@ inputs:
 outputs:
   - video
   - preview
-reviewers:
-  - creative-reviewer
-  - market
+reviewers: [creative-reviewer, market]
 ---
 ```
 
@@ -124,12 +122,12 @@ reviewers:
 
 - `extends`, `mode`, `sections` may use the current supported inheritance contract.
 - To reuse an external Agency Agent, create a project-local manifest and set `extends` to the selected role SKILL.md absolute path. Relay merges it with the existing `mode` and `sections` machinery; the base name may differ from the project role name. Resolve paths before use and fail if the source is missing.
-- Optional `inputs`, `outputs` list artifact contract names. Optional `reviewers` lists specialist Agent names.
+- Optional `inputs`, `outputs` list artifact contract names. Relay's `reviewers` lists independent reviewer Agent names; Task overrides use the Relay contract.
 - All referenced Agents must be visible in the resolved project/shared catalog. Do not invent names.
 - Dependencies belong in Graph; worker/provider/model and retry belong to Relay, not frontmatter.
-- The I/O and reviewer fields are **declarative guidance**, not currently automatic Relay validation gates. Do not claim otherwise.
+- I/O fields are declarative project guidance. Reviewer selection and the Model Worker review procedure are defined by Relay; do not duplicate them here.
 
-The owning Stage Agent can invoke the existing Relay `review run` Action for specialist reviews, fix the output and request review again before exiting. Specialist reviewers do not automatically become Graph nodes or durable Tasks.
+Follow the Relay Agent Definition and Worker Self-Review Contracts for declared reviewers. They are Agent-owned independent reviews within the same Task, not Graph nodes or durable Review Tasks.
 
 ### Agent-owned outcome presentation
 
