@@ -16,9 +16,10 @@ shared report normalizer.
 
 - **Duration:** Task active time is the sum of distinct attempt start-to-terminal
   intervals. Missing start or terminal timestamps make it UNKNOWN. Job elapsed
-  time is the earliest Task attempt start through the latest Task terminal,
-  including retry gaps and parallel work; it is never the sum of Task durations.
-  Job aggregate duration is N/A; use `job.wallClockMs` for elapsed time.
+  time requires authoritative Job execution start and terminal timestamps.
+  Current Relay Job records and event history do not expose those endpoints, so
+  `job.wallClockMs` is null and the viewer shows N/A; Task attempt, Job creation,
+  and Job update times are not substitutes.
 - **Tool calls:** one per observed invocation, including calls that failed.
   Category counts classify each call by recorded tool name or recognizable
   command. Unrecognized commands remain `execute` or `other`.
@@ -46,3 +47,29 @@ output uses the existing private report directory, HTML escaping, and argument
 redaction. Expandable call details show only recorded tool arguments and
 available result excerpts. Lifecycle inspection remains available separately
 through Relay/JEL.
+
+## Dashboard viewer contract
+
+The private JEL bridge invokes `neo eval report --job-id ID --repo REPO
+--mode generate|latest --format viewer`, with `--task-id ID` for a Task view.
+It validates the JSON receipt's `jobId`, `repository`, `selection.taskId`, null
+`selection.executionId`, and string `html`, then returns `jobId`, `taskId`,
+`capturedAt`, `html`, and `cached`. Keep the receipt structured JSON; do not
+print raw HTML or change the scoped fields without updating that consumer.
+Template version 3 invalidates cached version 2 reports after the Job duration
+semantics change.
+
+## Validation evidence
+
+The final Task result records the command results and timings. The fixture
+viewer covers the dashboard receipt fields for both Job and Task scopes. A
+read-only inspection of historical Relay Job 765 found 11 Tasks and 12
+attempts; Job history contained 39 events, all Task lifecycle/progress events
+or a merge event, with no Job execution start or terminal event. The actual
+Job viewer ran successfully: three Tasks had observed traces and eight had
+partial/UNKNOWN traces, so Job trace/token totals remain UNKNOWN. Its elapsed
+generation time was bounded by process observation to 55–85 seconds; exact
+timing was not retained. Task 2460's actual viewer ran in 1.54 seconds and
+matched its 12 observed calls, 142,437 ms attempt duration, and complete token
+snapshot. Job wall-clock remains N/A because Relay exposes no Job endpoints.
+Historical raw trace contents and paths are not stored in this documentation.

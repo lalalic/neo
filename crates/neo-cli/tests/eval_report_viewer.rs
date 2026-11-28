@@ -151,10 +151,19 @@ fn cli_viewer_generates_job_and_task_reports_from_fixture_trace_and_refreshes_ca
     let job_html = job["html"].as_str().unwrap();
     assert!(job_html.contains("Job performance report"));
     assert!(job_html.contains("Job elapsed"));
+    assert!(job_html.contains("N/A"));
+    assert!(job_html.contains("Job-level execution start and terminal timestamps"));
     assert!(job_html.contains("Input / output / cached tokens"));
+    assert_eq!(job["jobId"], "1");
+    assert_eq!(job["repository"], "fixture");
+    assert!(job["selection"]["taskId"].is_null());
+    assert!(job["selection"]["executionId"].is_null());
+    assert!(job["capturedAt"].is_string());
+    assert!(job["html"].is_string());
     assert_eq!(job["taskCount"], 1);
     let job_data: Value =
         serde_json::from_slice(&fs::read(job["data"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(job_data["reportTemplateVersion"], 3);
     let jm = &job_data["tasks"][0]["metrics"];
     assert_eq!(jm["toolCalls"], 1);
     assert_eq!(jm["reads"], 1);
@@ -172,7 +181,12 @@ fn cli_viewer_generates_job_and_task_reports_from_fixture_trace_and_refreshes_ca
         job_data["tasks"][0]["attempts"].as_array().unwrap().len(),
         1
     );
-    assert_eq!(job_data["job"]["wallClockMs"], 60_000);
+    assert!(job_data["job"]["wallClockMs"].is_null());
+    assert_eq!(
+        job_data["job"]["wallClockCoverage"],
+        "N/A/Relay Job execution timestamps unavailable"
+    );
+    assert!(job_data["job"]["metrics"]["durationMs"].is_null());
     assert_eq!(job_data["job"]["metrics"]["toolCalls"], 1);
     assert_eq!(job_data["job"]["metrics"]["reads"], 1);
     assert_eq!(job_data["job"]["metrics"]["searches"], 1);
@@ -181,6 +195,12 @@ fn cli_viewer_generates_job_and_task_reports_from_fixture_trace_and_refreshes_ca
 
     let (task, task_ms) = fixture.run(true, false);
     let task_html = task["html"].as_str().unwrap();
+    assert_eq!(task["jobId"], "1");
+    assert_eq!(task["repository"], "fixture");
+    assert_eq!(task["selection"]["taskId"], "2");
+    assert!(task["selection"]["executionId"].is_null());
+    assert!(task["capturedAt"].is_string());
+    assert!(task["html"].is_string());
     assert!(task_html.contains("Task performance report"));
     assert!(task_html.contains("Read operations"));
     assert!(task_html.contains("/src/a.rs"));
@@ -191,6 +211,11 @@ fn cli_viewer_generates_job_and_task_reports_from_fixture_trace_and_refreshes_ca
     assert_eq!(&task_data["tasks"][0]["metrics"], jm);
 
     let (latest, _) = fixture.run(true, true);
+    assert_eq!(latest["jobId"], "1");
+    assert_eq!(latest["repository"], "fixture");
+    assert_eq!(latest["selection"]["taskId"], "2");
+    assert!(latest["selection"]["executionId"].is_null());
+    assert!(latest["html"].is_string());
     assert!(
         latest["html"]
             .as_str()

@@ -1,5 +1,5 @@
 //! Deterministic summaries over the already collected lifecycle and trace data.
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn add(map: &mut BTreeMap<String, u64>, key: String, n: u64) {
@@ -304,41 +304,11 @@ pub(super) fn terminal_task_state(state: &str) -> bool {
     )
 }
 
-pub(super) fn job_duration(tasks: &[Value]) -> Value {
-    let mut starts = Vec::new();
-    let mut ends = Vec::new();
-    let mut count = 0usize;
-    for task in tasks {
-        if !terminal_task_state(task["state"].as_str().unwrap_or("")) {
-            return Value::Null;
-        }
-        for attempt in task["attempts"].as_array().into_iter().flatten() {
-            count += 1;
-            let start = attempt["startedAt"]
-                .as_str()
-                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
-            let end = attempt["terminal"]["timestamp"]
-                .as_str()
-                .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok());
-            if let (Some(start), Some(end)) = (start, end) {
-                starts.push(start);
-                ends.push(end);
-            }
-        }
-    }
-    if count == 0 || starts.len() != count {
-        return Value::Null;
-    }
-    let min = starts.into_iter().min().unwrap();
-    let max = ends.into_iter().max().unwrap();
-    json!((max - min).num_milliseconds().max(0))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     #[test]
-    fn counts_invocations_paths_searches_tokens_and_parallel_wall_clock() {
+    fn counts_invocations_paths_searches_and_tokens() {
         let task = |id: &str, start: &str, end: &str, duration: u64, path: &str, usage: Value| {
             json!({"state":"completed","attempts":[{
             "executionId":id,"startedAt":start,"durationMs":duration,"terminal":{"type":"task.completed","timestamp":end},"trace":{"calls":[
@@ -390,7 +360,6 @@ mod tests {
         assert_eq!(job_metrics["uniqueFiles"], 2);
         assert_eq!(job_metrics["searches"], 4);
         assert_eq!(job_metrics["inputTokens"], 130);
-        assert_eq!(job_duration(&[a, b]), 60_000);
     }
     #[test]
     fn absent_trace_is_unknown_and_zero_trace_is_zero() {
@@ -428,13 +397,13 @@ mod tests {
         assert_eq!(metrics["durationMs"], 50_000);
         assert_eq!(metrics["inputTokens"], 30);
         assert_eq!(metrics["cachedInputPercent"], 16.666666666666668);
-        assert_eq!(job_duration(&[task]), 60_000);
-        let cancelled = json!({"state":"cancelled","attempts":[{"executionId":"c","startedAt":"2026-01-01T00:00:10Z","terminal":{"type":"task.cancelled","timestamp":"2026-01-01T00:00:25Z"}}]});
-        assert_eq!(job_duration(&[cancelled]), 15_000);
+        let cancelled = json!({"state":"cancelled","attempts":[{"executionId":"c","durationMs":15_000,"startedAt":"2026-01-01T00:00:10Z","terminal":{"type":"task.cancelled","timestamp":"2026-01-01T00:00:25Z"}}]});
+        assert_eq!(
+            summarize(cancelled["attempts"].as_array().unwrap())["durationMs"],
+            15_000
+        );
         let pending = json!({"state":"pending","attempts":[]});
-        assert!(job_duration(&[pending]).is_null());
-        let retrying = json!({"state":"running","attempts":[{"executionId":"old","startedAt":"2026-01-01T00:00:00Z","terminal":{"type":"task.failed","timestamp":"2026-01-01T00:00:40Z"}}]});
-        assert!(job_duration(&[retrying]).is_null());
+        assert!(summarize(pending["attempts"].as_array().unwrap())["durationMs"].is_null());
     }
 
     #[test]

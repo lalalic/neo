@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 use trace::{excerpt, s};
-const REPORT_TEMPLATE_VERSION: u64 = 2;
+const REPORT_TEMPLATE_VERSION: u64 = 3;
 fn cli(args: &[&str]) -> Result<Value, String> {
     let mut cmd = Command::new(crate::prompt_parts_client::relay_cli()?);
     cmd.args(args);
@@ -304,14 +304,22 @@ fn job_html(report: &Value) -> String {
         .max()
         .unwrap_or(0)
         .max(1);
+    let wall_clock = report["job"]["wallClockMs"]
+        .as_u64()
+        .map(|value| json!(value))
+        .unwrap_or_else(|| json!("N/A"));
     let _ = write!(
         h,
-        "<h1>Job {} · {}</h1><p class=muted>State: {} · Captured {}</p><div class=stats>{}{}{}{}{}{}</div><p class=muted>Job elapsed time is first observed Task start to last terminal event; parallel work is not added together. Unknown means required lifecycle or trace evidence is missing.</p><h2>Tasks</h2><table>{}",
+        "<h1>Job {} · {}</h1><p class=muted>State: {} · Captured {}</p><div class=stats>{}{}{}{}{}{}</div><p class=muted>Job elapsed time is UNKNOWN when Relay does not provide Job-level execution start and terminal timestamps. It is never inferred from Task attempts or metadata timestamps.</p><h2>Tasks</h2><table>{}",
         val(&report["job"]["id"]),
         val(&report["job"]["title"]),
         val(&report["job"]["state"]),
         val(&report["capturedAt"]),
-        stat("Job elapsed (ms)", &report["job"]["wallClockMs"], None),
+        stat(
+            "Job elapsed (ms)",
+            &wall_clock,
+            Some(&report["job"]["wallClockCoverage"]),
+        ),
         stat(
             "Tool calls",
             &report["job"]["metrics"]["toolCalls"],
@@ -718,10 +726,10 @@ pub fn run(args: &[String]) -> Result<i32, String> {
         .flat_map(|t| t["attempts"].as_array().into_iter().flatten().cloned())
         .collect::<Vec<_>>();
     let mut job_metrics = performance::summarize(&all_attempts);
+    let wall_clock_coverage = "N/A/Relay Job execution timestamps unavailable";
     job_metrics["durationMs"] = Value::Null;
-    job_metrics["durationCoverage"] = json!("use Job wallClockMs");
-    let wall_clock = performance::job_duration(&tasks);
-    let report = json!({"schema":"neo.execution-report.v1","reportTemplateVersion":REPORT_TEMPLATE_VERSION,"capturedAt":chrono::Utc::now().to_rfc3339(),"selection":{"taskId":selected,"executionId":opt.get("--execution-id")},"truth":{"behavior":"raw JSONL","lifecycle":"Relay readback","fileInventory":"conservative operand analysis, not filesystem audit","reasons":"inferred; human review required"},"job":{"id":id,"title":excerpt(s(&job,"title"),400),"state":job["state"],"projectRoot":root,"repository":job["repository"],"recordedSpanMs":duration(&job["createdAt"],&job["updatedAt"]),"wallClockMs":wall_clock,"metrics":job_metrics},"tasks":tasks});
+    job_metrics["durationCoverage"] = json!(wall_clock_coverage);
+    let report = json!({"schema":"neo.execution-report.v1","reportTemplateVersion":REPORT_TEMPLATE_VERSION,"capturedAt":chrono::Utc::now().to_rfc3339(),"selection":{"taskId":selected,"executionId":opt.get("--execution-id")},"truth":{"behavior":"raw JSONL","lifecycle":"Relay readback","fileInventory":"conservative operand analysis, not filesystem audit","reasons":"inferred; human review required"},"job":{"id":id,"title":excerpt(s(&job,"title"),400),"state":job["state"],"projectRoot":root,"repository":job["repository"],"recordedSpanMs":duration(&job["createdAt"],&job["updatedAt"]),"wallClockMs":Value::Null,"wallClockCoverage":wall_clock_coverage,"metrics":job_metrics},"tasks":tasks});
     let dir = private_report(&base, &report, &html(&report))?;
     print_receipt(
         &dir,
@@ -782,7 +790,7 @@ mod tests {
         let dir = base.join("execution-legacy");
         std::fs::create_dir(&dir).unwrap();
         std::fs::write(dir.join("report.html"), "old").unwrap();
-        let cached = json!({"schema":"neo.execution-report.v1","job":{"id":"1","repository":"neo","projectRoot":root.path()},"selection":{"taskId":null,"executionId":null}});
+        let cached = json!({"schema":"neo.execution-report.v1","reportTemplateVersion":2,"job":{"id":"1","repository":"neo","projectRoot":root.path()},"selection":{"taskId":null,"executionId":null}});
         std::fs::write(dir.join("report.json"), cached.to_string()).unwrap();
         let job = json!({"id":"1","repository":"neo"});
         assert!(latest_report(&base, root.path(), &job, &BTreeMap::new()).is_err());
