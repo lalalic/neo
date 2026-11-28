@@ -1,5 +1,6 @@
 Usage:
   neo escalation --handoff-file PATH [options]
+  neo escalation notify --request-file PATH  Send a human-action alert via local Neo Mobile APNs
   neo escalation test              Run local-agent tool-use and model-cleanup self-test
   neo escalation learn             Teach the local agent interactively, review and remember a lesson
   neo escalation cases [--search TEXT] [--limit N]  List private deduplicated scenarios

@@ -15,6 +15,7 @@ const DEFAULT_MLX: &str = "mlx-community/Qwen3.5-4B-MLX-4bit";
 pub struct Request {
     pub handoff: String,
     pub on_needs_user: String,
+    pub runtime_notification: bool,
     pub cwd: PathBuf,
     pub correlation_id: Option<String>,
 }
@@ -93,6 +94,7 @@ pub fn prepare(args: &[String], default_policy: Option<&Path>) -> Result<Request
     Ok(Request {
         handoff,
         on_needs_user: policy,
+        runtime_notification: !opts.contains_key("--on-needs-user-file") && default_policy.is_none(),
         cwd,
         correlation_id,
     })

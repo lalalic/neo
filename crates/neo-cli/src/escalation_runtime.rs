@@ -95,7 +95,7 @@ pub fn execute_with_capture<F>(
     req: &Request,
     config: Result<Config, String>,
     paths: &Paths,
-    mut action: F,
+    action: F,
 ) -> Result<Value, String>
 where
     F: FnMut(
@@ -103,6 +103,16 @@ where
         &mut escalation_lock::Guard,
         &mut Progress<'_>,
     ) -> Result<CapturedRun, String>,
+{
+    execute_with_capture_and_finalize(req, config, paths, action, |result| result)
+}
+
+fn execute_with_capture_and_finalize<F,N>(
+    req: &Request, config: Result<Config,String>, paths: &Paths,
+    mut action: F, finalize: N,
+) -> Result<Value,String>
+where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<CapturedRun,String>,
+      N: FnOnce(Value)->Value,
 {
     if !req.cwd.is_dir() {
         return Err("Escalation working directory is not available".into());
@@ -151,7 +161,7 @@ where
             let validated = escalation_contract::normalize(&parsed)?;
             let scrubbed = escalation_contract::redact(&validated, &events)?;
             raw = parsed;
-            Ok(scrubbed)
+            Ok(finalize(scrubbed))
         })(),
         Err(e) => Err(e),
     };
@@ -270,7 +280,8 @@ pub fn run_cli(args: &[String]) -> Result<Value, String> {
     let request = escalation_contract::prepare(args, None)?;
     let config = escalation_contract::config();
     let paths = Paths::current()?;
-    execute_with_capture(&request, config, &paths, |config, guardian, progress| {
+    let default_notify=request.runtime_notification;
+    execute_with_capture_and_finalize(&request, config, &paths, |config, guardian, progress| {
         let root = crate::workspace::harness_root()?;
         let rules = std::fs::read_to_string(root.join("agents/escalation.agent.md"))
             .map_err(|_| "Escalation agent rules are missing from the native Harness bundle")?;
@@ -370,5 +381,18 @@ pub fn run_cli(args: &[String]) -> Result<Value, String> {
             session,
             generated_experience: generated,
         })
+    }, |mut result| {
+        if default_notify && result["status"]=="needs_user" {
+            let id=uuid::Uuid::new_v4().hyphenated().to_string();
+            let request=json!({"jobId":"local","taskId":"escalation","escalationId":id,
+                "idempotencyKey":format!("escalation/{id}")});
+            result["notification"]=match crate::escalation_notify::send(&request) {
+                Ok(receipt)=>json!({"attempted":true,"delivered":true,"channel":"neo-mobile-apns",
+                    "details":format!("APNs accepted submission {}; phone display not verified",receipt["deliveryId"].as_str().unwrap_or(""))}),
+                Err(_)=>json!({"attempted":true,"delivered":false,"channel":"neo-mobile-apns",
+                    "details":"APNs submission not verified; owner action remains pending"}),
+            };
+        }
+        result
     })
 }

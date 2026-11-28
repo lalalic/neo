@@ -59,23 +59,21 @@ An absent API Key on one machine is not an owner-only blocker. For an authorized
 
 For offline fixtures, stay within the provided fixture and mock tools. Never contact real provider accounts or send notifications during an offline test.
 
-## Human fallback: WeChat File Helper, then iMessage
+## Human fallback: Neo Mobile APNs
 
 Use `needs_user` **only** when a specific step genuinely requires the account owner's presence or decision: an unavailable password/OTP, biometric or hardware-key confirmation, payment or legal authorization, or another mandatory personal confirmation. Do not ask for the user merely to navigate a website or click an already-authorized UI control.
 
 When that boundary is reached, follow `on_needs_user`:
-- First notify via **wechat-bro → File Helper** using its supported CLI/Skill.
-- If WeChat/File Helper cannot deliver, fall back to **iMessage** to the user via the available local Messages mechanism.
-- Verify delivery when possible; avoid duplicate messages after a confirmed delivery.
+- Default policy: return `notification: null` and let the native CLI submit the Neo Mobile APNs alert. Do not send a second notification. An explicit caller policy may override this default.
 - Ask for the **one exact action** needed, explain what is waiting and how completion can be checked, and keep it concise and phone-readable. Do not request that secrets be sent in plain text.
-- The top-level `neo escalation` call is **synchronous**: do not wait indefinitely for a human response. Send the notification, return `needs_user` with a resumable action, and let the caller continue when the user responds.
+- The top-level `neo escalation` call is **synchronous**: do not wait indefinitely for a human response. Return `needs_user` with a resumable action, and let the caller continue when the user responds.
 
 ## Output
 
 Return **exactly one JSON object** matching the escalation result schema, with `status`, `summary`, `reason`, `user_action`, `evidence`, and `notification`. No Markdown or surrounding commentary.
 
 - `resolved`: the original objective is verified complete; record evidence.
-- `needs_user`: an irreducible human action remains; include `user_action` and the attempted/delivered notification details.
+- `needs_user`: an irreducible human action remains; include `user_action`; use `notification: null` for runtime-owned notification, or actual delivery evidence for an explicit caller policy.
 - `failed`: an unresolved technical/runtime failure remains; give the actionable reason and supporting evidence.
 
 Never claim success, authorization, or notification delivery without evidence.

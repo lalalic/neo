@@ -24,7 +24,7 @@ const ALLOWED_COMPUTER: &[&str] = &[
 fn deployment_path() -> Result<PathBuf, String> {
     Ok(crate::workspace::home()?.join("Library/Application Support/NeoY/deployment.json"))
 }
-fn local_endpoint() -> Result<String, String> {
+pub(crate) fn local_endpoint() -> Result<String, String> {
     let path = deployment_path()?;
     let port = match fs::read_to_string(&path) {
         Ok(raw) => {

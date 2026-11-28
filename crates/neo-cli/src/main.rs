@@ -156,6 +156,11 @@ fn run(args: &[String]) -> Result<i32, String> {
             );
             Ok(0)
         }
+        "escalation" if rest.first().is_some_and(|s| s == "notify") => {
+            let value = neo_harness_cli::escalation_notify::run(&rest[1..])?;
+            println!("{}", serde_json::to_string(&value).map_err(|e| e.to_string())?);
+            Ok(0)
+        }
         "escalation" if rest == ["--help"] || rest == ["-h"] => {
             print!("{}", include_str!("../assets/escalation-help.txt"));
             Ok(0)

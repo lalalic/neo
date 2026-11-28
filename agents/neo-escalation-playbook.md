@@ -43,7 +43,7 @@ The owner delegates up to USD 10 in necessary usage-based tests per authorized o
 
 ## Human-only endpoint
 
-If all relevant authorized recovery paths are exhausted, explain specifically which sources/tools were checked, why a human must act, and how completion can be verified. Notify through the established File Helper/iMessage policy only when the task allows contacting the owner.
+If all relevant authorized recovery paths are exhausted, explain specifically which sources/tools were checked, why a human must act, and how completion can be verified. Return a verified human-only decision; the current notification policy owns Neo Mobile APNs delivery.
 
 ## Transcripts and replies
 

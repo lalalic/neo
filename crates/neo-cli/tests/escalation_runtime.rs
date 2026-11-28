@@ -33,6 +33,7 @@ impl Fixture {
             handoff: "Goal: Check synthetic local marker\nBlocker: mock tool not run yet".into(),
             on_needs_user: "Do not send messages during tests".into(),
             cwd: work,
+            runtime_notification: false,
             correlation_id: Some("fixture/test/task-101".into()),
         };
         let config = Config {

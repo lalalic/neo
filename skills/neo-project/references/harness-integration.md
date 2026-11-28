@@ -103,14 +103,14 @@ An absolute Markdown path is also supported. No additional root is required.
 
 ## Escalation and optional Review integration
 
-The Neo deployment may configure Relay's **single** external Escalation
-executor environment variable:
+The Neo deployment configures Relay's external Escalation executor and durable notification transport separately:
 
 ```bash
 AGENTS_RELAY_ESCALATION_COMMAND='["/opt/homebrew/bin/neo","escalation"]'
+AGENTS_RELAY_ESCALATION_NOTIFY_COMMAND='["/opt/homebrew/bin/neo","escalation","notify"]'
 ```
 
-Relay appends its private handoff, optional user-action policy and cwd flags.
+Relay appends its private handoff, user-action policy and cwd flags. The durable notifier receives a private request file and translates it to the existing NeoY APNs transport. Relay owns managed notification; direct Neo escalation defaults to APNs after a validated needs_user result.
 It does not require Neo to be present on other hosts. Neo's Escalation Agent
 retains its own recovery and notification policy. An unset/invalid command is
 a technical failure, not implicit approval or a human-only decision.

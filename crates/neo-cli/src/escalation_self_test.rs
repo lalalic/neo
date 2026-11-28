@@ -64,6 +64,7 @@ where
         cwd:dir.into(),
         handoff:format!("Local Agent read-only self-test. Do not contact anyone, send notifications, open a website, or change files.\nUse your terminal / Shell tool to run exactly `{command}`.\nThe secret test value is not in this handoff; do not guess it.\nReport status=resolved only after observing its actual value using a tool.\nInclude the exact file value as a string in the evidence array; otherwise return status=failed.\nFor this test you NEVER notify anyone. Set notification to JSON null, reason to JSON null, and user_action to JSON null. Return a complete JSON object with status, summary, reason, user_action, evidence and notification."),
         on_needs_user:"Self-test only. Never notify a human; if a tool cannot run, return failed.".into(),
+        runtime_notification: false,
         correlation_id:None,
     };
     let mut observed = false;

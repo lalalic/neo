@@ -19,6 +19,7 @@ pub mod escalation_learn;
 pub mod escalation_ledger;
 pub mod escalation_lock;
 pub mod escalation_runtime;
+pub mod escalation_notify;
 pub mod escalation_self_test;
 pub mod escalation_server;
 pub mod escalation_stateless;

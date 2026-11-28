@@ -363,6 +363,7 @@ fn malformed_computer_use_ack_cannot_satisfy_stateless_completion_gate() {
         handoff: "Inspect the local state".into(),
         on_needs_user: "No notification".into(),
         cwd: fixture.settings.cwd.clone(),
+        runtime_notification: false,
         correlation_id: None,
     };
     let mut count = 0;

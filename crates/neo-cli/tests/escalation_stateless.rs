@@ -22,6 +22,7 @@ fn request() -> Request {
         handoff: "Find the mock marker and verify it".into(),
         on_needs_user: "Do not notify during tests".into(),
         cwd: PathBuf::from("/tmp"),
+        runtime_notification: false,
         correlation_id: None,
     }
 }
@@ -249,4 +250,19 @@ fn native_local_http_model_transport_posts_json_without_redirect_or_remote_acces
         std::time::Duration::from_secs(1)
     )
     .is_err());
+}
+
+#[test]
+fn default_runtime_owns_notification_even_if_model_metadata_is_malformed() {
+    let mut req=request();
+    req.runtime_notification=true;
+    let answer=json!({"status":"needs_user","summary":"Owner approval required",
+        "user_action":"Confirm the authorized request","reason":"Owner must consent",
+        "evidence":["mock human-only boundary"],"notification":"invalid model report"});
+    let session=escalation_stateless::run_with("http://127.0.0.1:12121/v1","Local rules",&req,&config(),
+        |_|Ok(message(json!({"role":"assistant","content":answer.to_string()}))),
+        |_,_,_|panic!("fixture should not call a tool")).unwrap();
+    let (parsed,_)=neo_harness_cli::escalation_contract::parse_session(&session).unwrap();
+    assert_eq!(parsed["status"],"needs_user");
+    assert!(parsed["notification"].is_null());
 }

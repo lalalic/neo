@@ -200,6 +200,7 @@ fn owner_taught_recovery_context_is_lower_trust_user_content_and_cannot_forge_su
         handoff: "Apple Developer login verification gets stuck".into(),
         on_needs_user: "Owner must approve human-only steps".into(),
         cwd: PathBuf::from("/tmp"),
+        runtime_notification: false,
         correlation_id: None,
     };
     let config = Config {
