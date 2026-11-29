@@ -12,7 +12,7 @@ A Neo Project owns its **domain goal, independent Git repository, Agent Graph, p
 | Intent | Source of truth (in this Skill) |
 | --- | --- |
 | Create/refactor a project, Graph, Agent, output contract, approval, revision or service lifecycle | [Project contract](references/project-contract.md) |
-| Discover projects; choose `NEO_ROOT`; manage shared Workspace configuration with `neo config --help`; inspect Neo-owned storage with `neo paths show`; understand shared/project Agent and Git boundaries | [Harness integration](references/harness-integration.md) |
+| Discover projects; choose `NEO_ROOT`; manage shared Workspace configuration with `neo config --help`; inspect Neo-owned storage with `neo config paths`; understand shared/project Agent and Git boundaries | [Harness integration](references/harness-integration.md) |
 | Run, resume, validate `project.run.json`, select a DAG, manage private Run Git and remote permissions | [Run contract](references/run-contract.md) |
 | Audit/author Worker prompts, decision cases or executable Project quality checks | [Worker evals](references/worker-evals.md); load global `skill-builder` for Skill/Agent-eval refactors |
 | Design the DAG, Agent Exit Gates, user-facing Markcut presentations, scripts/Shortcuts, JEL and Evals | [DAG → Agent → Script → Shortcut](recipes/dag-agent-evolution.md) |

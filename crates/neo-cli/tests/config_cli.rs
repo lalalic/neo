@@ -353,6 +353,7 @@ fn config_help_is_read_only_and_lists_all_supported_commands() {
         let help = f.ok(args);
         for command in [
             "neo config path",
+            "neo config paths",
             "neo config validate",
             "neo config get workspace.neoRoot",
             "neo config set workspace.neoRoot",

@@ -74,28 +74,35 @@ Relay, independent Projects and third-party stores remain outside this layout.
 The existing version package layout is preserved inside `versions/harness`;
 the legacy absolute launcher paths remain valid through directory aliases.
 
-### Explicit offline migration
+### Installer-owned offline migration
 
 ```sh
-neo paths --help
-neo paths show
-neo paths plan
-# Only after backing up and stopping ALL affected writers:
-neo config migrate
-neo paths migrate --offline
-neo paths show
+neo config --help
+neo config paths
 ```
 
-`plan` is read-only. `--offline` is an operator assertion, not an automatic
-service-stop operation. The cutover must be coordinated with installation of
-compatible App/Harness binaries and launchd service definitions. Do not run
-the migration against a live node with open databases, audit writers,
-background Core jobs, package publishers, or model/compute services.
+`neo config paths` is read-only, including interrupted migration diagnostics.
+There is no standalone public storage migration command. The native Neo.app
+installer checks the matching installed Harness, runs internal preflight,
+imports Workspace configuration, and performs the one-time migration before
+installing the signed app. On a fresh host the matching native Harness must
+be provisioned first.
+
+The first cutover requires offline maintenance with ALL affected writers and
+their supervisors stopped, including background Core jobs, package
+publishers and model/compute services. The installer checks known launchd
+jobs and Core/App processes and refuses migration when open files are
+detected. It does not kill arbitrary jobs or guarantee that external
+writers cannot restart. Run the installer outside the App/Core process
+tree, with a verified backup. A pending migration is resumed by rerunning
+the native installer, not a separate CLI. The first-cutover watchdog retains
+the pre-layout app backup and will not automatically launch an incompatible
+older binary. It records successful app readiness only after the health gate.
 
 The migrator uses same-filesystem renames, refuses pre-existing destination
 collisions or unsafe log entries, records an owner-private plan and cursor in
 `state/layout-migration*`, and verifies the moved objects before publishing the
-layout marker. An interrupted migration can be resumed with the same command;
+layout marker. An interrupted migration can be resumed through the native installer;
 the new native consumers reject an unfinished migration instead of writing
 to legacy roots. Legacy directory aliases and selected log-file aliases
 preserve absolute references, not duplicate copies. Nested archived log

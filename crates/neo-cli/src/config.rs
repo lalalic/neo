@@ -199,11 +199,14 @@ fn update(
     Ok(config)
 }
 
-pub const HELP: &str = "Neo configuration (workspace-only staged migration)\n\n  neo config path\n  neo config validate\n  neo config get workspace.neoRoot\n  neo config set workspace.neoRoot ABSOLUTE_PATH\n  neo config workspace                 # saved workspace JSON receipt\n  neo config migrate                   # explicit legacy workspace import\n\nDefault: ~/.neo/config.toml; NEO_HOME selects an absolute directory.\nNEO_ROOT overrides the effective project root for an invocation.\nMigration retains legacy JSON and requires a coordinated app cutover.\nOther configuration modules and Relay are unchanged.";
+pub const HELP: &str = "Neo configuration (workspace-only staged migration)\n\n  neo config path\n  neo config paths                     # read-only storage diagnostics\n  neo config validate\n  neo config get workspace.neoRoot\n  neo config set workspace.neoRoot ABSOLUTE_PATH\n  neo config workspace                 # saved workspace JSON receipt\n  neo config migrate                   # explicit legacy workspace import\n\nDefault: ~/.neo/config.toml; NEO_HOME selects an absolute directory.\nNEO_ROOT overrides the effective project root for an invocation.\nStorage migration is owned by the installer; workspace import retains legacy JSON.\nOther configuration modules and Relay are unchanged.";
 
 pub fn run(args: &[String]) -> Result<String, String> {
     if matches!(args, []) || args == ["--help"] || args == ["-h"] || args == ["help"] {
         return Ok(HELP.into());
+    }
+    if args == ["paths"] {
+        return crate::path_migration::diagnostics();
     }
     let paths = NeoPaths::resolve()?;
     match args

@@ -13,10 +13,7 @@ neo config get workspace.neoRoot
 neo config set workspace.neoRoot ABSOLUTE_PATH
 neo config workspace
 neo config migrate
-neo paths --help
-neo paths show
-neo paths plan
-neo paths migrate --offline
+neo config paths
 neo project list
 neo project resolve NAME
 neo skill list [--project PATH]
@@ -30,7 +27,7 @@ neo service start|stop|restart NAME --apply
 `neo` is the sole agent-facing entry point for project binding, skill discovery/packaging and escalation. Internal helper scripts are packaged as implementation details, not published as separate CLI commands. The skill resolver uses its bundled catalog instead of depending on `~/Workspace/neo`; `NEO_SKILLS_ROOT` is reserved for isolated tests.
 
 
-The configuration commands currently cover the shared Workspace section. Storage migration consolidates Neo-owned data/state/versions and flat logs under `NEO_HOME`. See [migration and release gates](neo-config.md) before any offline cutover. The migration does not stop services automatically.
+The configuration commands currently cover the shared Workspace section. Storage migration consolidates Neo-owned data/state/versions and flat logs under `NEO_HOME`. See [migration and release gates](neo-config.md). The native installer owns the one-time migration after affected writers are stopped; the public diagnostic does not mutate files.
 
 ## Service manager contract
 

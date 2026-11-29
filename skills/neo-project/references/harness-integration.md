@@ -50,8 +50,9 @@ neoRoot = "/absolute/path/to/projects-parent"
 ```
 
 The staged migration is described in [Neo configuration and storage](../../../docs/neo-config.md).
-Use `neo paths show` to resolve Neo-owned storage; `neo paths plan` is read-only.
-Do not migrate active writers or infer a Project root from `NEO_HOME`.
+Use `neo config paths` for read-only Neo-owned storage diagnostics.
+The native installer owns migration; do not migrate active writers or infer
+a Project root from `NEO_HOME`.
 Other configuration sections are not yet migrated.
 
 Existing local selections are preserved during migration. Use

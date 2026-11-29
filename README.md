@@ -12,8 +12,8 @@ The native Rust Harness uses the independently installed Agents Relay CLI (`agen
 
 The staged Workspace and unified storage hotfix introduces `$NEO_HOME/config.toml` (default
 `~/.neo/config.toml`) and a native manager shared by the Harness and Neo.app.
-Use `neo config --help` for the Workspace commands and `neo paths --help`
-for path discovery and explicit offline migration. See [Neo configuration
+Use `neo config --help` for the Workspace commands and `neo config paths`
+for read-only path diagnostics. Native installation owns the offline storage migration. See [Neo configuration
 and storage](docs/neo-config.md) for the flat log directory, migration
 requirements and remaining release gates. Other configuration schemas and
 independent Agents Relay are unchanged.

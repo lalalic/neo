@@ -84,13 +84,13 @@ fn migrates_all_owned_roots_and_flattens_logs_without_copying_or_moving_relay() 
         "Library/Logs/Neo/com.neo.models.provider.stdout.log",
         b"project-provider",
     );
-    let before = f.ok(&["paths", "show"]);
+    let before = f.ok(&["config", "paths"]);
     assert_eq!(before["migrated"], false);
-    let plan = f.ok(&["paths", "plan"]);
+    let plan = f.ok(&["package", "_install-layout", "--prepare"]);
     assert!(plan["moves"].as_array().unwrap().len() > 10);
     assert!(!f.neo.join("layout-v1").exists());
     assert!(!f.neo.join("state").exists());
-    let out = f.ok(&["paths", "migrate", "--offline"]);
+    let out = f.ok(&["package", "_install-layout", "--offline"]);
     assert_eq!(out["migrated"], true);
     assert_content(&f.neo.join("data/app/core-token"), b"private");
     assert_eq!(
@@ -146,7 +146,7 @@ fn migrates_all_owned_roots_and_flattens_logs_without_copying_or_moving_relay() 
         .file_type()
         .unwrap()
         .is_file()));
-    assert_eq!(f.ok(&["paths", "migrate", "--offline"]), out);
+    assert_eq!(f.ok(&["package", "_install-layout", "--offline"]), out);
 }
 
 #[test]
@@ -154,14 +154,23 @@ fn collision_and_unsafe_log_tree_fail_before_any_data_move() {
     let f = Fixture::new();
     let old = f.file("Library/Logs/NeoY/tunnel.log", b"old");
     let new = f.file(".neo/logs/tunnel.log", b"new");
-    assert!(!f.cmd(&["paths", "plan"]).status.success());
-    assert!(!f.cmd(&["paths", "migrate", "--offline"]).status.success());
+    assert!(!f
+        .cmd(&["package", "_install-layout", "--prepare"])
+        .status
+        .success());
+    assert!(!f
+        .cmd(&["package", "_install-layout", "--offline"])
+        .status
+        .success());
     assert_content(&old, b"old");
     assert_content(&new, b"new");
     assert!(!f.neo.join("layout-v1").exists());
     fs::remove_file(new).unwrap();
     fs::create_dir(f.neo.join("logs/nested")).unwrap();
-    assert!(!f.cmd(&["paths", "migrate", "--offline"]).status.success());
+    assert!(!f
+        .cmd(&["package", "_install-layout", "--offline"])
+        .status
+        .success());
     assert_content(&old, b"old");
 }
 
@@ -169,7 +178,7 @@ fn collision_and_unsafe_log_tree_fail_before_any_data_move() {
 fn resume_after_rename_before_cursor_update() {
     let f = Fixture::new();
     let old = f.file("Library/Logs/NeoY/tool-calls.jsonl", b"audit");
-    let plan = f.ok(&["paths", "plan"]);
+    let plan = f.ok(&["package", "_install-layout", "--prepare"]);
     let target = f.neo.join("logs/tool-calls.jsonl");
     fs::create_dir_all(target.parent().unwrap()).unwrap();
     fs::rename(&old, &target).unwrap();
@@ -178,9 +187,9 @@ fn resume_after_rename_before_cursor_update() {
         &serde_json::to_vec(&plan).unwrap(),
     );
     assert!(journal.exists());
-    assert_eq!(f.ok(&["paths", "show"])["migrationPending"], true);
+    assert_eq!(f.ok(&["config", "paths"])["migrationPending"], true);
     assert!(!f.cmd(&["config", "path"]).status.success());
-    let out = f.ok(&["paths", "migrate", "--offline"]);
+    let out = f.ok(&["package", "_install-layout", "--offline"]);
     assert_eq!(out["migrated"], true);
     assert_content(&target, b"audit");
     assert_content(&old, b"audit");
@@ -189,11 +198,31 @@ fn resume_after_rename_before_cursor_update() {
 #[test]
 fn clean_install_and_invalid_marker() {
     let f = Fixture::new();
-    assert!(!f.cmd(&["paths", "migrate"]).status.success());
+    assert!(!f.cmd(&["package", "_install-layout"]).status.success());
     assert!(!f.neo.exists());
-    let out = f.ok(&["paths", "migrate", "--offline"]);
+    let out = f.ok(&["package", "_install-layout", "--offline"]);
     assert_eq!(out["migrated"], true);
     assert!(f.neo.join("logs").is_dir());
     fs::write(f.neo.join("layout-v1"), "bad").unwrap();
+    assert!(!f.cmd(&["config", "paths"]).status.success());
+}
+
+#[test]
+fn installer_refuses_open_files_before_mutation_and_public_paths_cli_is_gone() {
+    let f = Fixture::new();
+    let old = f.file("Library/Logs/NeoY/tunnel.log", b"running");
     assert!(!f.cmd(&["paths", "show"]).status.success());
+    let holder = fs::File::open(&old).unwrap();
+    let prepared = f.cmd(&["package", "_install-layout", "--prepare"]);
+    assert!(!prepared.status.success(), "preflight allowed an open log");
+    assert!(String::from_utf8_lossy(&prepared.stderr).contains("still in use"));
+    let applied = f.cmd(&["package", "_install-layout", "--offline"]);
+    assert!(!applied.status.success());
+    assert_content(&old, b"running");
+    assert!(!f.neo.exists());
+    drop(holder);
+    assert_eq!(
+        f.ok(&["package", "_install-layout", "--offline"])["migrated"],
+        true
+    );
 }

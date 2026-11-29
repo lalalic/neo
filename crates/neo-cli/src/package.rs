@@ -190,6 +190,11 @@ pub fn stage(target: &Path) -> Result<Value, String> {
     written
 }
 pub fn run(args: &[String]) -> Result<Value, String> {
+    // Private protocol used by the coordinated native app installer. It is
+    // deliberately not a public storage management command or package stage.
+    if args.first().is_some_and(|arg| arg == "_install-layout") {
+        return crate::path_migration::installer_hook(&args[1..]);
+    }
     if args.len() != 2 || args[0] != "stage" {
         return Err("usage: neo-rs package stage ABSOLUTE_EMPTY_OUTPUT_DIR".into());
     }

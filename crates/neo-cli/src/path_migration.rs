@@ -455,6 +455,35 @@ fn same(m: &fs::Metadata, op: &Move) -> bool {
         }
 }
 
+#[cfg(target_os = "macos")]
+fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let from = CString::new(source.as_os_str().as_bytes())?;
+    let to = CString::new(destination.as_os_str().as_bytes())?;
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_exclusive(source: &Path, destination: &Path) -> io::Result<()> {
+    if fs::symlink_metadata(destination).is_ok() {
+        return Err(io::Error::new(
+            io::ErrorKind::AlreadyExists,
+            "destination exists",
+        ));
+    }
+    // Neo.app's coordinated migrator is macOS-only; do not pretend this
+    // check plus rename is an atomic no-clobber operation on other platforms.
+    let _ = source;
+    Err(io::Error::new(
+        io::ErrorKind::Unsupported,
+        "native migration requires macOS",
+    ))
+}
+
 fn apply_move(op: &Move) -> Result<(), String> {
     let src = metadata(&op.source)?;
     let dst = metadata(&op.destination)?;
@@ -465,7 +494,7 @@ fn apply_move(op: &Move) -> Result<(), String> {
                 .parent()
                 .ok_or("Missing destination parent")?;
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-            fs::rename(&op.source, &op.destination)
+            rename_exclusive(&op.source, &op.destination)
                 .map_err(|e| format!("Move {} failed: {e}", op.source.display()))?;
             sync_dir(parent)?;
             sync_dir(op.source.parent().ok_or("Missing source parent")?)?;
@@ -608,36 +637,122 @@ fn migrate(user: &Path, paths: &NeoPaths) -> Result<Value, String> {
                 op.destination.display()
             ));
         }
+        if let Some(alias) = &op.alias {
+            if fs::read_link(&op.source).ok().as_ref() != Some(alias) {
+                return Err(format!(
+                    "Migration alias read-back mismatch: {}",
+                    op.source.display()
+                ));
+            }
+        }
     }
     atomic_new(&paths.home.join(MARKER), b"1\n")?;
     Ok(show(&NeoPaths::with_home(user, &paths.home)?))
 }
 
-pub fn run(args: &[String]) -> Result<String, String> {
-    if args.is_empty() || args == ["--help"] || args == ["-h"] {
-        return Ok("neo paths show | plan | migrate --offline\nMigration requires all Neo writers stopped; run plan first. Legacy data aliases remain; logs are flat. No Relay/Project migration.".into());
-    }
+/// Public read-only diagnostics, including pending recovery state.
+pub fn diagnostics() -> Result<String, String> {
     let user = crate::workspace::home()?;
     let paths = NeoPaths::migration_view(&user)?;
-    let value = match args
+    let value = if paths.pending {
+        json!({"neoHome":paths.home,"migrated":false,"migrationPending":true,
+               "recovery":"Resume the coordinated Neo installer with all writers stopped"})
+    } else {
+        show(&paths)
+    };
+    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
+}
+
+// The offline installer owns quiescence. Check actual open files as a second
+// fence; this is not a replacement for unloading supervising services.
+fn ensure_no_open_files(user: &Path, home: &Path) -> Result<(), String> {
+    use std::process::Command;
+    let mut roots = vec![home.to_path_buf()];
+    for suffix in [
+        "Library/Application Support/NeoY",
+        "Library/Logs/NeoY",
+        ".neoy",
+        ".neo",
+        ".config/neo",
+        ".local/share/neo",
+        ".local/state/neo",
+        ".local/share/neo-rust",
+    ] {
+        roots.push(user.join(suffix));
+    }
+    // Do not reject unrelated Project provider logs in Library/Logs/Neo.
+    for stem in [
+        "com.neo.models.gateway",
+        "com.neo.models.tunnel",
+        "compute-web-gateway",
+        "gpu-web-gateway",
+        "gpu-web-tunnel",
+    ] {
+        for stream in ["stdout", "stderr"] {
+            roots.push(
+                user.join("Library/Logs/Neo")
+                    .join(format!("{stem}.{stream}.log")),
+            );
+        }
+    }
+    let canonical = roots
+        .iter()
+        .map(|p| physical_path(p))
+        .collect::<Result<Vec<_>, _>>()?;
+    let output = Command::new("/usr/sbin/lsof")
+        .args(["-nP", "-w", "-Fpn", "-a", "-u"])
+        .arg(unsafe { libc::geteuid() }.to_string())
+        .output()
+        .map_err(|_| "Cannot inspect open Neo files; migration refused")?;
+    if !output.status.success() {
+        return Err("Cannot verify Neo file quiescence; migration refused".into());
+    }
+    let self_pid = std::process::id();
+    let mut pid = None;
+    for line in String::from_utf8_lossy(&output.stdout).lines() {
+        if let Some(value) = line.strip_prefix('p') {
+            pid = value.parse::<u32>().ok();
+        } else if let Some(name) = line.strip_prefix('n') {
+            if pid == Some(self_pid) {
+                continue;
+            }
+            let path = Path::new(name);
+            if path.is_absolute()
+                && (roots.iter().any(|root| path.starts_with(root))
+                    || canonical.iter().any(|root| path.starts_with(root)))
+            {
+                return Err(format!("Neo storage is still in use (PID {}); stop affected writers before installation", pid.unwrap_or(0)));
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn installer_hook(args: &[String]) -> Result<Value, String> {
+    let user = crate::workspace::home()?;
+    let paths = NeoPaths::migration_view(&user)?;
+    match args
         .iter()
         .map(String::as_str)
         .collect::<Vec<_>>()
         .as_slice()
     {
-        ["show"] if paths.pending => {
-            json!({"neoHome":paths.home,"migrated":false,"migrationPending":true,"resume":"neo paths migrate --offline"})
+        ["--prepare"] => {
+            if paths.migrated {
+                return Ok(show(&paths));
+            }
+            ensure_no_open_files(&user, &paths.home)?;
+            if paths.pending {
+                return Ok(json!({"migrationPending":true}));
+            }
+            serde_json::to_value(build_plan(&user, &paths.home)?).map_err(|e| e.to_string())
         }
-        ["show"] => show(&paths),
-        ["plan"] if paths.migrated => show(&paths),
-        ["plan"] if metadata(&paths.home.join(PLAN))?.is_some() => {
-            json!({"migrationPending":true,"journal":paths.home.join(PLAN),"resume":"neo paths migrate --offline"})
+        ["--offline"] => {
+            if !paths.migrated {
+                ensure_no_open_files(&user, &paths.home)?;
+            }
+            migrate(&user, &paths)
         }
-        ["plan"] => {
-            serde_json::to_value(build_plan(&user, &paths.home)?).map_err(|e| e.to_string())?
-        }
-        ["migrate", "--offline"] => migrate(&user, &paths)?,
-        _ => return Err("See neo paths --help; migration requires --offline".into()),
-    };
-    serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
+        _ => Err("Invalid native installer layout hook".into()),
+    }
 }

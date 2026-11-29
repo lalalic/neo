@@ -25,7 +25,7 @@ impl NeoPaths {
     pub fn for_home(user_home: &Path) -> Result<Self, String> {
         let paths = Self::migration_view(user_home)?;
         if paths.pending {
-            return Err("Neo path migration is pending; keep services stopped and resume neo paths migrate --offline".into());
+            return Err("Neo path migration is pending; keep services stopped and resume the native installer".into());
         }
         Ok(paths)
     }
