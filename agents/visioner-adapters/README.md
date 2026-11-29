@@ -52,9 +52,9 @@ local resources. Direct CLI template flags override the selected file.
 
 Visioner defaults to product-bailian for fresh inference; explicit product remains supported. Previously verified metadata is reused when no profile is explicitly selected, without submitting another cloud request. The specialized `product-elevenlabs.json` profile extends product and changes only STT to ElevenLabs Scribe v3. It is selected directly by authorized project callers (see the [Scribe Skill](../../skills/elevenlabs-stt/SKILL.md)); it must not be selected before source-specific cloud and cost authorization. Prototype
 is for Editor/draft work, not Visioner. Project Shortcuts need not pass a profile;
-explicit `profile: 'product'` is accepted; `product-bailian` requires both `externalTransferAuthorized: true` and `bailianTransferAuthorized: true`.
-A complete pair of explicit local adapter overrides selects the legacy product template base, not a fallback. Bailian never silently falls back to another provider. Valid metadata reuse and normalize-only need no new cloud authorization.
-Fresh routed inference requires project authorization for external transfer.
+explicit `profile: 'product'` is accepted. Visioner executes the selected profile without transfer-authorization flags. Projects own the selection of permitted inputs. Set `allowInference: false` to prevent fresh inference (local normalization and metadata reuse remain available).
+A complete pair of explicit local adapter overrides selects the legacy product template base, not a fallback. Bailian never silently falls back to another provider. Valid metadata reuse and normalize-only do not invoke cloud inference.
+Projects must check applicable source rights before passing material to a cloud profile.
 
 Full Markcut Vision prepares authorized independent working copies in place,
 including semantic orientation correction and refreshed proxies. There is no

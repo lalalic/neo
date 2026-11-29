@@ -5,7 +5,7 @@ description: Use authorized Bailian CLI image/video understanding and Fun-ASR wi
 
 # Bailian Vision and ASR
 
-Use Markcut Vision for media perception. The shared Visioner defaults to this profile for fresh inference. It extends product:
+Use Markcut Vision for media perception. The shared Visioner defaults to this profile for fresh inference without transfer-authorization flags. Use allowInference: false when fresh inference must be disabled. Ordinary owner-authorized Vlog inputs need no repeated approval; restricted sources remain subject to their project rights and transfer rules. It extends product:
 Qwen VL for images, Qwen Omni for audio/video, Fun-ASR for timestamped speech,
 and the existing Relay text-only semantic segmentation Agent. No hidden
 provider fallback. Select only when the owner has approved this source,

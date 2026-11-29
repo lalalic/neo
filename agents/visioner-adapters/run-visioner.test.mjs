@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {runVisioner,resolveMarkcutProfile} from './run-visioner.mjs';
 
-test('fresh inference defaults to Bailian, preserves exact context and fails closed without consent',async t=>{
+test('fresh inference defaults to Bailian, preserves exact context and honors inference disabled',async t=>{
  const folder=mkdtempSync(join(tmpdir(),'shared-visioner-'));t.after(()=>rmSync(folder,{recursive:true,force:true}));
  writeFileSync(join(folder,'a.mov'),'fixture');
  const calls=[];const execute=async args=>{
@@ -13,11 +13,9 @@ test('fresh inference defaults to Bailian, preserves exact context and fails clo
    writeFileSync(join(folder,'metadata.json'),JSON.stringify({'a.mov':{normalized:null,_visionProfile:'product-bailian',orientation:{status:'upright'},perception:{desc:'test',speechStatus:'no-audio',subtitle:null,segments:{'0to1000':{description:'test'}}}}}));
  };
  const base={folder,execute,contextText:'context with ` and $()'};
- await assert.rejects(runVisioner(base),/authorized external transfer/);
+ await assert.rejects(runVisioner({...base,allowInference:false}),/inference was disabled/);
  assert.equal(calls.length,0);
- await assert.rejects(runVisioner({...base,externalTransferAuthorized:true}),/explicit source-specific/);
- assert.equal(calls.length,0);
- const r=await runVisioner({...base,externalTransferAuthorized:true,bailianTransferAuthorized:true});
+ const r=await runVisioner(base);
  assert.deepEqual(calls[0],['markcut','vision',folder,'--instruct',base.contextText,'--profile',resolveMarkcutProfile('product-bailian')]);
  assert.equal(r.markcut.invoked,true);
  assert.equal((await runVisioner(base)).markcut.reused,true);
@@ -38,7 +36,7 @@ test('Visioner rejects prototype; product profile preserves authorized direct ov
  assert.equal(prototype.extends,'prototype');
  assert.equal(prototype.itt,config.itt); assert.equal(prototype.agent,config.agent);
  for(const inherited of ['tts','vtt','tti','ttv','editCli'])assert.equal(Object.hasOwn(config,inherited),false);
- await assert.rejects(runVisioner({folder,execute,profile:'prototype',externalTransferAuthorized:true}),/requires the product/);
+ await assert.rejects(runVisioner({folder,execute,profile:'prototype'}),/requires the product/);
  assert.equal(calls.length,0);
  const options={adapterCommand:['local-vision'],agentCommand:'local-agent {prompt}'};
  await runVisioner({folder,execute,...options});
@@ -51,6 +49,6 @@ test('implicit default reuses previously prepared legacy metadata, explicit Bail
  writeFileSync(join(folder,'metadata.json'),JSON.stringify({'a.png':{normalized:null,orientation:{status:'upright'},perception:{desc:'legacy evidence'}}}));
  const calls=[];const execute=async args=>{calls.push(args);};
  assert.equal((await runVisioner({folder,execute})).markcut.reused,true);
- await assert.rejects(runVisioner({folder,execute,profile:'product-bailian'}),/authorized external transfer/);
+ await assert.rejects(runVisioner({folder,execute,profile:'product-bailian',allowInference:false}),/inference was disabled/);
  assert.equal(calls.length,0);
 });

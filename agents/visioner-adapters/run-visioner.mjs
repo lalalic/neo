@@ -32,7 +32,7 @@ function customInferenceArgs({adapterCommand, agentCommand}) {
 }
 
 export async function runVisioner({folder, execute, cli=['markcut'], contextText='', allowInference=true,
-  adapterCommand, agentCommand, profile, externalTransferAuthorized=false, bailianTransferAuthorized=false}) {
+  adapterCommand, agentCommand, profile}) {
   // Explicit local adapters remain a deliberate offline route, not a cloud fallback.
   const implicitProfile = profile === undefined;
   if (implicitProfile) profile = adapterCommand!==undefined && agentCommand!==undefined ? 'product' : 'product-bailian';
@@ -73,10 +73,6 @@ export async function runVisioner({folder, execute, cli=['markcut'], contextText
   let metadata=await read(), invoked=false, inferred=false;
   if(!complete(metadata)||!prepared(metadata)){
     if(!allowInference)throw Error('Vision metadata requires perception and inference was disabled');
-    if(profile==='product-bailian' && (bailianTransferAuthorized!==true || externalTransferAuthorized!==true))
-      throw Error('Bailian requires explicit source-specific authorized external transfer and paid processing approval');
-    if(!externalTransferAuthorized && (adapterCommand===undefined || agentCommand===undefined))
-      throw Error('Codex inference requires project-authorized external transfer or explicit local adapters');
     const args=[...cli,'vision',folder];
     if(contextText)args.push('--instruct',contextText);
     await execute([...args,...profileArgs,...customInferenceArgs({adapterCommand,agentCommand})]);

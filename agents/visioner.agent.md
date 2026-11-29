@@ -39,7 +39,7 @@ Use **Markcut Vision** as the canonical media-understanding interface:
 
 `npx @lalalic/markcut vision <folder>`
 
-Visioner defaults to the Harness [product-bailian Markcut profile](visioner-adapters/README.md#markcut-execution-profiles) for fresh source understanding. The shared helper owns that selection; explicit product remains supported. Require provider-specific source and paid-transfer authorization before fresh Bailian inference; follow the bailian-vision Skill. Reuse already verified metadata without new cloud transfer; do not substitute prototype or silently fall back to other providers.
+Visioner defaults to the Harness [product-bailian Markcut profile](visioner-adapters/README.md#markcut-execution-profiles) for fresh source understanding. The shared helper owns that selection; explicit product remains supported. No transfer-authorization flags are required by the shared helper. Projects own source selection and applicable source restrictions; set allowInference: false to disable fresh inference. Preserve source rights and any project-specific restrictions; follow the bailian-vision Skill. Reuse already verified metadata without new cloud transfer; do not substitute prototype or silently fall back to other providers.
 
 The current CLI owns media extraction, normalization, perception, segmentation, speech-to-text integration, VTT frame sampling, prompt handling, and generated vision metadata/artifacts. Load the discovered **markcut** skill before calling this interface. Read the existing `metadata.json` and reuse each source's `perception.desc` before requesting any missing inference. Use supported options such as `--instruct`, `--pick`, prompt overrides, VTT sampling, or STT control only when the task requires them.
 

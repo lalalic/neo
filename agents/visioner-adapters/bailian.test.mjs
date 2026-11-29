@@ -33,16 +33,16 @@ test('compressed chunks cover original timeline, preserve audio and respect uplo
  }
  assert.throws(()=>main(['vtt','--input',src,'--prompt','test']),/authorization/);
 });
-test('Bailian profile requires separate consent and cannot accept product cache as Bailian evidence',async t=>{
+test('Bailian honors inference disabled and cannot accept product cache as explicit Bailian evidence',async t=>{
  const folder=mkdtempSync(join(tmpdir(),'bailian-profile-'));t.after(()=>rmSync(folder,{recursive:true,force:true}));
  writeFileSync(join(folder,'a.mov'),'test');
  const path=join(folder,'metadata.json'),mk=profile=>({'a.mov':{_visionProfile:profile,normalized:null,orientation:{status:'upright'},perception:{desc:'facts',speechStatus:'no-audio',subtitle:null,segments:{'0to1000':{vision:'facts'}}}}});
  writeFileSync(path,JSON.stringify(mk('product')));
  const calls=[],execute=async args=>{calls.push(args);writeFileSync(path,JSON.stringify(mk('product-bailian')))};
- const input={folder,execute,profile:'product-bailian',externalTransferAuthorized:true};
- await assert.rejects(runVisioner(input),/explicit source-specific/);
- const result=await runVisioner({...input,bailianTransferAuthorized:true});
+ const input={folder,execute,profile:'product-bailian'};
+ await assert.rejects(runVisioner({...input,allowInference:false}),/inference was disabled/);
+ const result=await runVisioner(input);
  assert.equal(result.markcut.invoked,true);assert.equal(calls[0].at(-1),resolveMarkcutProfile('product-bailian'));
- assert.equal((await runVisioner({...input,bailianTransferAuthorized:true})).markcut.reused,true);
+ assert.equal((await runVisioner(input)).markcut.reused,true);
  assert.equal(calls.length,1);
 });
