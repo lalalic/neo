@@ -8,6 +8,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+
 #[derive(Debug, Clone)]
 pub struct NeoPaths {
     pub home: PathBuf,
@@ -51,7 +53,6 @@ impl NeoConfig {
     fn read(path: &Path) -> Result<Option<(Self, String)>, String> {
         // Reject symlinks, FIFOs, devices and overlarge files before parsing.
         // O_NONBLOCK prevents an unexpected FIFO from hanging the CLI.
-        const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
         let file = match fs::OpenOptions::new()
             .read(true)
             .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -168,12 +169,21 @@ fn update(
             .neo_root
             .to_str()
             .ok_or("NEO_ROOT is not UTF-8")?;
-        document["workspace"]["neoRoot"] = toml_edit::value(root);
+        let current = document["workspace"]["neoRoot"]
+            .as_value_mut()
+            .ok_or("Invalid Neo workspace value")?;
+        let decor = current.decor().clone();
+        *current = toml_edit::Value::from(root);
+        *current.decor_mut() = decor;
         document.to_string()
     } else {
         toml::to_string_pretty(&config)
             .map_err(|_| "Cannot encode Neo configuration".to_string())?
     };
+    // A successful write must remain readable under the same limit.
+    if data.len() as u64 > MAX_CONFIG_BYTES {
+        return Err("Updated Neo configuration exceeds size limit".into());
+    }
     let mut temporary = tempfile::NamedTempFile::new_in(&paths.home).map_err(|e| e.to_string())?;
     temporary
         .as_file()

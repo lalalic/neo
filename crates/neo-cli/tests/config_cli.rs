@@ -258,3 +258,54 @@ fn oversized_and_nonregular_configuration_is_rejected() {
     fs::create_dir(f.config()).unwrap();
     assert!(!f.run(&["workspace", "show"]).status.success());
 }
+
+#[test]
+fn edit_preserves_workspace_value_comment_and_inline_table() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    for original in [
+        format!(
+            "schemaVersion = 1\n[workspace]\nneoRoot = {:?} # root note\n",
+            f.first.to_str().unwrap()
+        ),
+        format!(
+            "schemaVersion = 1\nworkspace = {{ neoRoot = {:?} }} # root note\n",
+            f.first.to_str().unwrap()
+        ),
+    ] {
+        fs::write(f.config(), &original).unwrap();
+        f.ok(&[
+            "config",
+            "set",
+            "workspace.neoRoot",
+            f.second.to_str().unwrap(),
+        ]);
+        assert_eq!(
+            fs::read_to_string(f.config()).unwrap(),
+            original.replace(f.first.to_str().unwrap(), f.second.to_str().unwrap())
+        );
+        f.ok(&["config", "validate"]);
+    }
+}
+
+#[test]
+fn oversized_result_is_rejected_without_replacing_readable_config() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    let long = f.home.join("longer-workspace-directory");
+    fs::create_dir(&long).unwrap();
+    let long = long.canonicalize().unwrap();
+    let mut original = format!(
+        "schemaVersion = 1\n[workspace]\nneoRoot = {:?}\n#",
+        f.first.to_str().unwrap()
+    );
+    original.push_str(&"x".repeat(1024 * 1024 - original.len()));
+    fs::write(f.config(), &original).unwrap();
+    f.ok(&["config", "validate"]);
+    assert!(!f
+        .run(&["config", "set", "workspace.neoRoot", long.to_str().unwrap()])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(f.config()).unwrap(), original);
+    f.ok(&["config", "validate"]);
+}
