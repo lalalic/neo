@@ -7,6 +7,12 @@ Scope: Source implementation in `lalalic/neo`, product identity owned by the exi
 ```
 neo status
 neo doctor
+neo config --help
+neo config path|validate
+neo config get workspace.neoRoot
+neo config set workspace.neoRoot ABSOLUTE_PATH
+neo config workspace
+neo config migrate
 neo project list
 neo project resolve NAME
 neo skill list [--project PATH]
@@ -19,6 +25,8 @@ neo service start|stop|restart NAME --apply
 
 `neo` is the sole agent-facing entry point for project binding, skill discovery/packaging and escalation. Internal helper scripts are packaged as implementation details, not published as separate CLI commands. The skill resolver uses its bundled catalog instead of depending on `~/Workspace/neo`; `NEO_SKILLS_ROOT` is reserved for isolated tests.
 
+
+The configuration commands currently cover only the shared Workspace section; see [migration and release gates](neo-config.md) before activating it.
 
 ## Service manager contract
 

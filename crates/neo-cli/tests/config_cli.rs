@@ -340,3 +340,33 @@ fn busy_writer_times_out_without_mutating_configuration() {
         f.second.to_str().unwrap(),
     ]);
 }
+
+#[test]
+fn config_help_is_read_only_and_lists_all_supported_commands() {
+    let f = Fixture::new();
+    for args in [
+        &["config"][..],
+        &["config", "--help"][..],
+        &["config", "-h"][..],
+        &["config", "help"][..],
+    ] {
+        let help = f.ok(args);
+        for command in [
+            "neo config path",
+            "neo config validate",
+            "neo config get workspace.neoRoot",
+            "neo config set workspace.neoRoot",
+            "neo config workspace",
+            "neo config migrate",
+            "NEO_HOME",
+            "NEO_ROOT",
+        ] {
+            assert!(help.contains(command), "missing help: {command}");
+        }
+        assert!(help.contains("workspace-only"));
+    }
+    assert!(!f.neo_home.exists());
+    assert!(f.ok(&["--help"]).contains("neo config --help"));
+    assert!(!f.run(&["config", "unknown"]).status.success());
+    assert!(!f.neo_home.exists());
+}

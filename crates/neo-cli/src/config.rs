@@ -219,12 +219,23 @@ fn update(
     Ok(config)
 }
 
+pub const HELP: &str = "Neo configuration (workspace-only staged migration)\n\n  neo config path\n  neo config validate\n  neo config get workspace.neoRoot\n  neo config set workspace.neoRoot ABSOLUTE_PATH\n  neo config workspace                 # saved workspace JSON receipt\n  neo config migrate                   # explicit legacy workspace import\n\nDefault: ~/.neo/config.toml; NEO_HOME selects an absolute directory.\nNEO_ROOT overrides the effective project root for an invocation.\nMigration retains legacy JSON and requires a coordinated app cutover.\nOther configuration modules and Relay are unchanged.";
+
 pub fn run(args: &[String]) -> Result<String, String> {
+    if matches!(args, []) || args == ["--help"] || args == ["-h"] || args == ["help"] {
+        return Ok(HELP.into());
+    }
     let paths = NeoPaths::resolve()?;
-    match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
+    match args
+        .iter()
+        .map(String::as_str)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
         ["path"] => Ok(paths.config.display().to_string()),
         ["validate"] => {
-            let config = NeoConfig::parse(&paths.config)?.ok_or("Neo configuration does not exist; run neo config migrate")?;
+            let config = NeoConfig::parse(&paths.config)?
+                .ok_or("Neo configuration does not exist; run neo config migrate")?;
             validate_root(&config.workspace.neo_root)?;
             Ok("valid".into())
         }
@@ -239,19 +250,22 @@ pub fn run(args: &[String]) -> Result<String, String> {
         ["migrate"] => {
             let config = update(&paths, |current| match current {
                 Some(config) => Ok(config),
-                None => Ok(NeoConfig::new(validate_root(&crate::workspace::legacy_configured_root()?)?)),
+                None => Ok(NeoConfig::new(validate_root(
+                    &crate::workspace::legacy_configured_root()?,
+                )?)),
             })?;
             Ok(serde_json::json!({"schemaVersion":config.schema_version,"neoRoot":config.workspace.neo_root}).to_string())
         }
         ["set", "workspace.neoRoot", root] => {
             let root = validate_root(Path::new(root))?;
             let config = update(&paths, |current| {
-                let mut config = current.ok_or("Neo configuration does not exist; run neo config migrate")?;
+                let mut config =
+                    current.ok_or("Neo configuration does not exist; run neo config migrate")?;
                 config.workspace.neo_root = root;
                 Ok(config)
             })?;
             Ok(serde_json::json!({"schemaVersion":config.schema_version,"neoRoot":config.workspace.neo_root}).to_string())
         }
-        _ => Err("usage: neo config path|validate|migrate|get workspace.neoRoot|set workspace.neoRoot PATH".into()),
+        _ => Err("Invalid neo config command; see neo config --help".into()),
     }
 }

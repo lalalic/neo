@@ -8,6 +8,14 @@ This repository is the public **Neo Harness source**: CLI, bootstrap/discovery t
 
 The native Rust Harness uses the independently installed Agents Relay CLI (`agents-relay` on PATH) for Prompt Parts and Eval. Neo validates the JSON interface, not a matching binary revision; `NEO_RELAY_EXECUTABLE` is an optional absolute executable override for integration tests or explicit installations. Bootstrap and Eval fail clearly if Relay is absent or incompatible. Build and stage Neo independently with `cargo build --release --locked -p neo-harness-cli --bin neo-rs` followed by `NEO_HARNESS_ROOT="$PWD" target/release/neo-rs package stage /absolute/new/version-directory`. The Neo package does not contain Relay binaries or resources. Rust is the only Harness implementation in this repository. Rollback uses a previous versioned Rust bundle. JavaScript remains only for independent workloads, container internals, Skills and test drivers; it is not a second CLI. Neo.app installer migration from its historical npm distribution is owned by the separate neox repository. See the [live-trial contract](specs/003-neo-harness-rust-port/contracts/cli-live-trial.md).
 
+## Shared Neo configuration
+
+The staged Workspace hotfix introduces `$NEO_HOME/config.toml` (default
+`~/.neo/config.toml`) and a native manager shared by the Harness and Neo.app.
+Use `neo config --help` for commands, and see [Neo configuration](docs/neo-config.md)
+for migration requirements and the remaining release gates. Other modules
+and independent Agents Relay configuration are unchanged.
+
 ## Repository
 
 - `MISSION.md` — canonical Neo identity and mission context for agents and projects.
@@ -43,6 +51,6 @@ release gates and historical Job migration work.
 
 ## Repository model
 
-Neo Harness owns shared tooling. `neo project list|resolve|run` recognizes only direct children of `NEO_ROOT` whose Git root is **that project**. Legacy source-folders tracked by the Harness Git repository are not runnable Neo Projects. The default `NEO_ROOT` is `~/Workspace`; on Neo Master, `~/.config/neo/workspace.json` explicitly selects `~/Workspace/neo`, allowing `vlog/` and `content-distribution/` to keep their existing canonical Run paths. The `NEO_ROOT` environment variable overrides the saved `neoRoot` setting.
+Neo Harness owns shared tooling. `neo project list|resolve|run` recognizes only direct children of `NEO_ROOT` whose Git root is **that project**. Legacy source-folders tracked by the Harness Git repository are not runnable Neo Projects. The default `NEO_ROOT` is `~/Workspace`. Before explicit migration the legacy workspace JSON remains the saved source; afterwards `workspace.neoRoot` in the shared TOML is authoritative. `NEO_ROOT` overrides the effective root for an invocation. Migration preserves the selected directory and does not move Projects or Runs.
 
 Every runnable project owns its own `.git`, `AGENTS.md`, `README.md`, `graph.mmd` DAG, and private `runs/`. Each project excludes `runs/` from source Git, while nested Run Git histories remain local and private. No GitHub remote is required. Unmigrated historic project directories may still be present in this source checkout but are not discovered by `neo project`. See [Neo Project Run Contract](skills/neo-project/references/run-contract.md) for execution details.

@@ -52,10 +52,9 @@ neoRoot = "/absolute/path/to/projects-parent"
 The staged migration is described in [Neo configuration](../../../docs/neo-config.md).
 Other configuration sections are not yet migrated.
 
-On **Neo Master**, the saved `neoRoot` is `~/Workspace/neo` so the migrated
-`vlog/` and `content-distribution/` projects keep their existing directory
-and private Run paths. Do **not** interpret that local choice as a global
-convention. `workspaceRoot` and `projectsRoot` are no longer valid saved
+Existing local selections are preserved during migration. Use
+`neo workspace show` to inspect the effective directory rather than assuming
+a node-specific path. `workspaceRoot` and `projectsRoot` are no longer valid saved
 configuration keys. The Neo.app upgrade path converts an existing saved
 configuration once, preserving the previously selected project root. A
 malformed saved file must not silently trigger a fallback or move files.

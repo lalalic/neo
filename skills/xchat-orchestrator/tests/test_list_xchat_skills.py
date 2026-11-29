@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
+import subprocess
 
 
 SCRIPT = Path(__file__).parents[1] / "scripts" / "list-xchat-skills"
@@ -106,6 +108,42 @@ class ListXchatSkillsTests(unittest.TestCase):
             self.assertEqual(result["neoRoot"], root.resolve())
             self.assertEqual(result["harnessRoot"], Path(__file__).resolve().parents[3])
             self.assertNotEqual(result["neoRoot"], result["harnessRoot"])
+
+    def test_canonical_workspace_uses_native_manager_and_ignores_legacy(self) -> None:
+        from workspace_config import load_workspace_config
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            canonical = base / "config.toml"
+            canonical.write_text("schemaVersion = 1")
+            chosen = base / "chosen"
+            chosen.mkdir()
+            legacy = base / "workspace.json"
+            legacy.write_text('{"schemaVersion":1,"neoRoot":"/tmp"}')
+            receipt = json.dumps({"schemaVersion": 1, "neoRoot": str(chosen)})
+            env = {"NEO_HOME": str(base), "NEO_WORKSPACE_CONFIG": str(legacy)}
+            with patch.dict(os.environ, env, clear=True), \
+                 patch("workspace_config.shutil.which", return_value="/test/neo"), \
+                 patch("workspace_config.subprocess.run",
+                       return_value=subprocess.CompletedProcess([], 0, receipt, "")) as run:
+                result = load_workspace_config()
+                self.assertEqual(result["neoRoot"], chosen.resolve())
+                self.assertEqual(run.call_args.args[0][1:], ["config", "workspace"])
+                self.assertEqual(run.call_args.kwargs["timeout"], 30)
+
+    def test_canonical_workspace_failure_never_falls_back(self) -> None:
+        from workspace_config import load_workspace_config
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            (base / "config.toml").symlink_to(base / "missing.toml")
+            legacy = base / "workspace.json"
+            legacy.write_text('{"schemaVersion":1,"neoRoot":"/tmp"}')
+            with patch.dict(os.environ, {"NEO_HOME": str(base),
+                                         "NEO_WORKSPACE_CONFIG": str(legacy)}, clear=True), \
+                 patch("workspace_config.shutil.which", return_value="/test/neo"), \
+                 patch("workspace_config.subprocess.run",
+                       side_effect=subprocess.TimeoutExpired(["neo"], 30)):
+                with self.assertRaises(ValueError):
+                    load_workspace_config()
 
     def test_bad_workspace_configuration_fails_closed(self) -> None:
         from workspace_config import load_workspace_config

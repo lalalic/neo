@@ -14,12 +14,15 @@ schemaVersion = 1
 neoRoot = "/absolute/path/to/projects"
 ```
 
+`neo config --help` lists the commands.
 `neo config path`, `neo config validate`, `neo config get workspace.neoRoot`
 and `neo config set workspace.neoRoot ABSOLUTE_PATH` operate on this document.
 `neo config workspace` emits the typed workspace JSON receipt consumed by
 the Swift/Python adapters. Writes hold a stable inter-process lock, preserve
 other tables and comments, and replace the file atomically with mode 0600.
-Read-only discovery never creates config. An invalid canonical document
+The lock wait is bounded to five seconds; configuration reads and writes
+reject unsafe file types and documents larger than 1 MiB.
+Read-only discovery and help never create config. An invalid canonical document
 fails rather than falling back to the old workspace settings.
 
 `neo config migrate` is currently an explicit **workspace-only** migration.
