@@ -50,9 +50,9 @@ interface, not semantic inference. Provider credentials and source transfer
 permission remain prerequisites; product FLUX generation requires compatible
 local resources. Direct CLI template flags override the selected file.
 
-Visioner always uses the product profile for source understanding. The specialized `product-elevenlabs.json` profile extends product and changes only STT to ElevenLabs Scribe v3. It is selected directly by authorized project callers (see the [Scribe Skill](../../skills/elevenlabs-stt/SKILL.md)); it must not be selected before source-specific cloud and cost authorization. Prototype
+Visioner defaults to product; explicit, source-authorized product-bailian is also supported. The specialized `product-elevenlabs.json` profile extends product and changes only STT to ElevenLabs Scribe v3. It is selected directly by authorized project callers (see the [Scribe Skill](../../skills/elevenlabs-stt/SKILL.md)); it must not be selected before source-specific cloud and cost authorization. Prototype
 is for Editor/draft work, not Visioner. Project Shortcuts need not pass a profile;
-explicit `profile: 'product'` is accepted and other profiles are rejected.
+explicit `profile: 'product'` is accepted; `product-bailian` requires both `externalTransferAuthorized: true` and `bailianTransferAuthorized: true`.
 Authorized direct adapter overrides and valid metadata reuse remain supported.
 Fresh routed inference requires project authorization for external transfer.
 
@@ -63,3 +63,5 @@ Markcut preparation result must pass through full Vision once; normalization
 alone does not establish that result. Keep external capture archives separate.
 
 Tests: `node --test agents/visioner-adapters/*.test.mjs`.
+
+The [Bailian Vision Skill](../../skills/bailian-vision/SKILL.md) describes the optional product-bailian profile, model-specific prompts, upload limits and private ASR evidence. Use Markcut with prompt override support.

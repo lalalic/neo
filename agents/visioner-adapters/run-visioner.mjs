@@ -11,7 +11,7 @@ import { IMAGE_EXTS, VIDEO_EXTS } from './media-types.mjs';
 const quote = s => "'" + String(s).replaceAll("'", "'\\''") + "'";
 const modulePath = name => fileURLToPath(new URL(name, import.meta.url));
 export function resolveMarkcutProfile(name) {
-  if (!['prototype','product'].includes(name)) throw Error('Unknown Neo Markcut profile: '+name);
+  if (!['prototype','product','product-bailian','product-elevenlabs'].includes(name)) throw Error('Unknown Neo Markcut profile: '+name);
   return modulePath('./profiles/'+name+'.json');
 }
 
@@ -32,19 +32,27 @@ function customInferenceArgs({adapterCommand, agentCommand}) {
 }
 
 export async function runVisioner({folder, execute, cli=['markcut'], contextText='', allowInference=true,
-  adapterCommand, agentCommand, profile='product', externalTransferAuthorized=false}) {
-  if(profile!=='product')throw Error('Visioner requires the product Markcut profile');
-  const profileArgs=['--profile',resolveMarkcutProfile('product')];
+  adapterCommand, agentCommand, profile='product', externalTransferAuthorized=false, bailianTransferAuthorized=false}) {
+  if(!['product','product-bailian'].includes(profile))throw Error('Visioner requires the product or product-bailian Markcut profile');
+  if(profile==='product-bailian' && (bailianTransferAuthorized!==true || externalTransferAuthorized!==true || adapterCommand!==undefined || agentCommand!==undefined))
+    throw Error('Bailian requires explicit source-specific transfer authorization and unmodified adapters');
+  const profileArgs=['--profile',resolveMarkcutProfile(profile)];
   const files = readdirSync(folder).filter(file=>
     [...IMAGE_EXTS,...VIDEO_EXTS].includes(extname(file).toLowerCase()) && statSync(join(folder,file)).isFile()).sort();
   if (!files.length) throw Error('Media folder has no images or videos');
   const path = join(folder,'metadata.json');
   const read = async () => {try{return JSON.parse(await readFile(path,'utf8'))}catch{return {}}};
+  const validSpeech = perception => {
+    if (profile!=='product-bailian') return true;
+    if (perception.speechStatus==='no-audio') return perception.subtitle===null;
+    if (!['supplied','transcribed'].includes(perception.speechStatus) || typeof perception.subtitle!=='string') return false;
+    return /^(?:\.normalized\/)?[^/]+\.vtt$/.test(perception.subtitle) && existsSync(join(folder,perception.subtitle));
+  };
   const complete = metadata => files.every(file=>{
     const item=metadata[file];
-    return typeof item?.perception?.desc==='string' && !!item.perception.desc.trim() &&
+    return (profile==='product-bailian' ? item?._visionProfile === profile : item?._visionProfile !== 'product-bailian') && typeof item?.perception?.desc==='string' && !!item.perception.desc.trim() &&
       (!VIDEO_EXTS.has(extname(file).toLowerCase()) || (item.perception.segments &&
-        typeof item.perception.segments==='object'&&!Array.isArray(item.perception.segments)));
+        typeof item.perception.segments==='object'&&!Array.isArray(item.perception.segments)&& validSpeech(item.perception)));
   });
   // A legacy perception cache without the full Vision preparation receipt
   // must go through Markcut once; never reimplement preparation here.

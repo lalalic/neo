@@ -1,0 +1,10 @@
+{
+  "extends": "./product.json",
+  "itt": "node \"$(neo workspace show | node -p 'JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")).harnessRoot')/agents/visioner-adapters/bailian.mjs\" itt --input {input} --prompt {prompt_quoted} --confirm-cloud-upload",
+  "vtt": "node \"$(neo workspace show | node -p 'JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")).harnessRoot')/agents/visioner-adapters/bailian.mjs\" vtt --input {input} --prompt {prompt_quoted} --confirm-cloud-upload",
+  "stt": "node \"$(neo workspace show | node -p 'JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")).harnessRoot')/agents/visioner-adapters/bailian.mjs\" stt --input {input_quoted} --output-dir {output_quoted} --confirm-cloud-upload",
+  "prompts": {
+    "image-perception": "Describe the observable visual evidence: setting, people, objects, visible actions, gaze, expressions, readable text, and relevant spatial relationships. Separate observations from uncertain inferences. Do not choose a hook, story, or edit.",
+    "video-perception": "Analyze the actual video and available audio as time-aligned source evidence. Describe chronological events with approximate clip-relative timestamps: concrete visible human actions, changes in expression and gaze, interactions, camera/scene changes, audible speech or utterances (mark approximate quotations), tone, pauses, environmental sounds and their relationship to visible events. Distinguish observed facts from uncertain interpretation; if a modality is unavailable say so. Do not infer identity, intention, emotion or causality as fact. Do not choose hooks, score clips, or propose edits. Preserve meaningful changes even without speech. Use concise but complete evidence, not a generic scene summary."
+  }
+}

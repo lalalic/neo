@@ -39,7 +39,7 @@ Use **Markcut Vision** as the canonical media-understanding interface:
 
 `npx @lalalic/markcut vision <folder>`
 
-Visioner always uses the Harness [product Markcut profile](visioner-adapters/README.md#markcut-execution-profiles) for source understanding. The shared helper owns that selection; do not substitute the prototype profile or explore providers.
+Visioner defaults to the Harness [product Markcut profile](visioner-adapters/README.md#markcut-execution-profiles) for source understanding. The shared helper owns that selection; do not substitute the prototype profile or explore providers. Select product-bailian only with explicit provider-specific source and paid-transfer authorization; follow the bailian-vision Skill.
 
 The current CLI owns media extraction, normalization, perception, segmentation, speech-to-text integration, VTT frame sampling, prompt handling, and generated vision metadata/artifacts. Load the discovered **markcut** skill before calling this interface. Read the existing `metadata.json` and reuse each source's `perception.desc` before requesting any missing inference. Use supported options such as `--instruct`, `--pick`, prompt overrides, VTT sampling, or STT control only when the task requires them.
 
