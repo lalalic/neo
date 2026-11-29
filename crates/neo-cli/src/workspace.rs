@@ -43,7 +43,7 @@ pub fn harness_root() -> Result<PathBuf, String> {
 
 /// Preserve strict v1 config validation and existing, real Project root. No
 /// migration or creation is allowed during read-only CLI commands.
-pub fn load() -> Result<Workspace, String> {
+pub(crate) fn legacy_configured_root() -> Result<PathBuf, String> {
     let home = home()?;
     let config_path = env::var_os("NEO_WORKSPACE_CONFIG")
         .map(PathBuf::from)
@@ -73,24 +73,26 @@ pub fn load() -> Result<Workspace, String> {
         .get("neoRoot")
         .and_then(Value::as_str)
         .ok_or_else(|| "NEO_ROOT must be an absolute path".to_string())?;
-    let requested = env::var("NEO_ROOT").unwrap_or_else(|_| configured_root.to_string());
-    let root = PathBuf::from(&requested);
-    if !root.is_absolute() {
-        return Err("NEO_ROOT must be an absolute path".into());
-    }
-    if !root.is_dir() {
-        return Err(format!(
-            "NEO_ROOT is not an accessible directory: {}",
-            root.display()
-        ));
-    }
+    Ok(PathBuf::from(configured_root))
+}
+
+pub fn load() -> Result<Workspace, String> {
+    // Explicit legacy fixture/installation override remains valid during the
+    // coordinated app migration. A present canonical config is otherwise authoritative.
+    let configured = if env::var_os("NEO_WORKSPACE_CONFIG").is_some() {
+        legacy_configured_root()?
+    } else {
+        match crate::config::configured_workspace()? {
+            Some(root) => root,
+            None => legacy_configured_root()?,
+        }
+    };
+    let root = env::var_os("NEO_ROOT")
+        .map(PathBuf::from)
+        .unwrap_or(configured);
+    let root = crate::config::validate_root(&root)?;
     Ok(Workspace {
-        neo_root: root.canonicalize().map_err(|_| {
-            format!(
-                "NEO_ROOT is not an accessible directory: {}",
-                root.display()
-            )
-        })?,
+        neo_root: root,
         harness_root: harness_root()?,
     })
 }

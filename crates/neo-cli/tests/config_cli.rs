@@ -1,0 +1,153 @@
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::PathBuf,
+    process::{Command, Output},
+};
+
+struct Fixture {
+    tmp: tempfile::TempDir,
+    home: PathBuf,
+    neo_home: PathBuf,
+    first: PathBuf,
+    second: PathBuf,
+}
+impl Fixture {
+    fn new() -> Self {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().join("home");
+        let neo_home = tmp.path().join("isolated");
+        let first = home.join("first");
+        let second = home.join("second");
+        fs::create_dir_all(home.join(".config/neo")).unwrap();
+        fs::create_dir_all(&first).unwrap();
+        fs::create_dir_all(&second).unwrap();
+        let first = first.canonicalize().unwrap();
+        let second = second.canonicalize().unwrap();
+        fs::write(
+            home.join(".config/neo/workspace.json"),
+            serde_json::json!({"schemaVersion":1,"neoRoot":first}).to_string(),
+        )
+        .unwrap();
+        Self {
+            tmp,
+            home,
+            neo_home,
+            first,
+            second,
+        }
+    }
+    fn cmd(&self) -> Command {
+        let mut c = Command::new(env!("CARGO_BIN_EXE_neo-rs"));
+        c.env("HOME", &self.home)
+            .env("NEO_HOME", &self.neo_home)
+            .env("NEO_HARNESS_ROOT", self.tmp.path())
+            .env_remove("NEO_ROOT")
+            .env_remove("NEO_WORKSPACE_CONFIG");
+        c
+    }
+    fn run(&self, args: &[&str]) -> Output {
+        self.cmd().args(args).output().unwrap()
+    }
+    fn ok(&self, args: &[&str]) -> String {
+        let o = self.run(args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        String::from_utf8(o.stdout).unwrap()
+    }
+    fn config(&self) -> PathBuf {
+        self.neo_home.join("config.toml")
+    }
+}
+
+#[test]
+fn migration_is_explicit_atomic_idempotent_and_canonical() {
+    let f = Fixture::new();
+    let show: Value = serde_json::from_str(&f.ok(&["workspace", "show"])).unwrap();
+    assert_eq!(show["neoRoot"], f.first.to_str().unwrap());
+    assert!(
+        !f.neo_home.exists(),
+        "read-only command created configuration"
+    );
+    f.ok(&["config", "migrate"]);
+    assert_eq!(
+        fs::metadata(f.config()).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let original = fs::read_to_string(f.config()).unwrap();
+    let decorated =
+        format!("# owner comment\n{original}\n[deployment]\nmcpPort = 6767 # preserve\n");
+    fs::write(f.config(), &decorated).unwrap();
+    f.ok(&["config", "migrate"]);
+    assert_eq!(fs::read_to_string(f.config()).unwrap(), decorated);
+    let saved: Value = serde_json::from_str(&f.ok(&[
+        "config",
+        "set",
+        "workspace.neoRoot",
+        f.second.to_str().unwrap(),
+    ]))
+    .unwrap();
+    assert_eq!(saved["neoRoot"], f.second.to_str().unwrap());
+    let actual = fs::read_to_string(f.config()).unwrap();
+    assert!(actual.contains("# owner comment") && actual.contains("mcpPort = 6767 # preserve"));
+    let show: Value = serde_json::from_str(&f.ok(&["workspace", "show"])).unwrap();
+    assert_eq!(show["neoRoot"], f.second.to_str().unwrap());
+    assert!(
+        fs::read_to_string(f.home.join(".config/neo/workspace.json"))
+            .unwrap()
+            .contains(f.first.to_str().unwrap())
+    );
+    f.ok(&["config", "validate"]);
+}
+
+#[test]
+fn invalid_canonical_config_fails_closed_without_overwriting() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    let malformed = "schemaVersion = 99\n[workspace]\nneoRoot = \"/unknown\"\n";
+    fs::write(f.config(), malformed).unwrap();
+    for args in [
+        &["workspace", "show"][..],
+        &["config", "migrate"][..],
+        &["config", "validate"][..],
+        &[
+            "config",
+            "set",
+            "workspace.neoRoot",
+            f.second.to_str().unwrap(),
+        ][..],
+    ] {
+        assert!(!f.run(args).status.success());
+        assert_eq!(fs::read_to_string(f.config()).unwrap(), malformed);
+    }
+}
+
+#[test]
+fn simultaneous_processes_cannot_truncate_config_or_other_sections() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    let existing = fs::read_to_string(f.config()).unwrap();
+    fs::write(
+        f.config(),
+        format!("{existing}\n[models]\nenabled = true\n"),
+    )
+    .unwrap();
+    let mut children = Vec::new();
+    for i in 0..12 {
+        let root = if i % 2 == 0 { &f.first } else { &f.second };
+        children.push(
+            f.cmd()
+                .args(["config", "set", "workspace.neoRoot", root.to_str().unwrap()])
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap(),
+        );
+    }
+    for mut child in children {
+        assert!(child.wait().unwrap().success());
+    }
+    f.ok(&["config", "validate"]);
+    assert!(fs::read_to_string(f.config())
+        .unwrap()
+        .contains("enabled = true"));
+}

@@ -3,7 +3,7 @@ mod bootstrap;
 mod diagnostics;
 mod project;
 mod skill;
-mod workspace;
+use neo_harness_cli::workspace;
 mod xchat_builder;
 
 use std::env;
@@ -42,6 +42,10 @@ fn run(args: &[String]) -> Result<i32, String> {
             let root = workspace::harness_root()?;
             workspace::validate_workspace_config()?;
             print!("{}", bootstrap::run(rest, &root)?);
+            Ok(0)
+        }
+        "config" => {
+            println!("{}", neo_harness_cli::config::run(rest)?);
             Ok(0)
         }
         "workspace" => {
@@ -200,7 +204,7 @@ fn run(args: &[String]) -> Result<i32, String> {
             Ok(status)
         }
         "--help" | "-h" => {
-            println!("Neo Harness — native Rust CLI\n\n  neo agent list [--project PATH] [--source project|global|shared|agency]\n  neo agent search QUERY [--project PATH] [--source ...] [--limit N]\n  neo skill list [--project PATH] | package SKILL_DIR OUTPUT.zip\n  neo bootstrap [--json] [--project PATH]\n  neo workspace show\n  neo project list | resolve NAME | setup-agent NAME\n  neo project run --project NAME [--url URL | --path PATH | --source SOURCE] [--dag NAME] [--dry-run] [--foreground] [--review | --no-review]\n  neo mcp tools | call TOOL --args-file PATH\n  neo token login|access|refresh|status|logout|issue|revoke ...\n  neo computer-use help | call COMMAND [--args-file PATH]\n  neo escalation --handoff-file PATH [--cwd DIR] [--on-needs-user-file PATH] [--correlation-id ID]\n  neo eval run|list|audit (native Rust Eval using canonical Relay PromptBuilder)\n  neo compute build|run|web|services|doctor|cleanup (native Rust; paid actions require explicit authorization)\n  neo package stage ABSOLUTE_NEW_DIR\n  neo service list | status NAME | start NAME | stop NAME | restart NAME\n  neo escalation cases | challenges | test | learn\n  neo project tts --help\n  neo status | doctor\n\nNative Run create/resume, project-declared review, optional project-owned JS preflight and Relay foreground attach are supported. ");
+            println!("Neo Harness — native Rust CLI\n\n  neo agent list [--project PATH] [--source project|global|shared|agency]\n  neo agent search QUERY [--project PATH] [--source ...] [--limit N]\n  neo skill list [--project PATH] | package SKILL_DIR OUTPUT.zip\n  neo bootstrap [--json] [--project PATH]\n  neo workspace show\n  neo config path|validate|migrate|get|set\n  neo project list | resolve NAME | setup-agent NAME\n  neo project run --project NAME [--url URL | --path PATH | --source SOURCE] [--dag NAME] [--dry-run] [--foreground] [--review | --no-review]\n  neo mcp tools | call TOOL --args-file PATH\n  neo token login|access|refresh|status|logout|issue|revoke ...\n  neo computer-use help | call COMMAND [--args-file PATH]\n  neo escalation --handoff-file PATH [--cwd DIR] [--on-needs-user-file PATH] [--correlation-id ID]\n  neo eval run|list|audit (native Rust Eval using canonical Relay PromptBuilder)\n  neo compute build|run|web|services|doctor|cleanup (native Rust; paid actions require explicit authorization)\n  neo package stage ABSOLUTE_NEW_DIR\n  neo service list | status NAME | start NAME | stop NAME | restart NAME\n  neo escalation cases | challenges | test | learn\n  neo project tts --help\n  neo status | doctor\n\nNative Run create/resume, project-declared review, optional project-owned JS preflight and Relay foreground attach are supported. ");
             Ok(0)
         }
         _ => Err(format!("command '{}' not yet supported by neo", command)),
