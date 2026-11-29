@@ -4,6 +4,7 @@ pub mod run_dry;
 pub mod run_validation;
 
 pub mod config;
+pub mod path_migration;
 pub mod run_files;
 pub mod run_git;
 pub mod run_live;

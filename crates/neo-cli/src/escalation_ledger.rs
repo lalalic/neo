@@ -217,11 +217,7 @@ fn correlation_valid(s: &str) -> bool {
 pub fn directory() -> Result<PathBuf, String> {
     let path = env::var_os("NEO_ESCALATION_CHALLENGES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            crate::workspace::home()
-                .unwrap_or_default()
-                .join(".local/share/neo/escalation/challenges")
-        });
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_data().join("escalation/challenges"));
     if !path.is_absolute() {
         return Err("NEO_ESCALATION_CHALLENGES_DIR must be an absolute path".into());
     }

@@ -23,11 +23,7 @@ pub struct Config {
 pub fn config() -> Result<Config, String> {
     let dir = env::var_os("NEO_ESCALATION_LOCK_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            crate::workspace::home()
-                .unwrap_or_default()
-                .join(".local/state/neo/escalation")
-        });
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_state().join("escalation"));
     if !dir.is_absolute() {
         return Err("NEO_ESCALATION_LOCK_DIR must be an absolute path".into());
     }

@@ -300,7 +300,7 @@ impl Submission for Held {
 }
 impl WebHelm {
     pub fn from_env(home: &Path, base: &Path) -> Result<Self> {
-        let cfg = home.join(".config/neo/models/chatgpt-project.json");
+        let cfg = neo_paths::NeoPaths::for_home(home)?.service_config().join("models/chatgpt-project.json");
         let project = match crate::store::read(&cfg)? {
             None => None,
             Some(v) => {

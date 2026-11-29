@@ -32,7 +32,7 @@ fn sanitize(s: &str, max: usize, fallback: &str) -> String {
 }
 impl NeoNotifier {
     pub fn from_env(home: &Path) -> Result<Self> {
-        let dir = home.join("Library/Application Support/NeoY");
+        let dir = neo_paths::NeoPaths::for_home(home)?.app_data();
         let endpoint = match env::var("NEO_MODELS_MCP_URL") {
             Ok(s) => s,
             Err(_) => {

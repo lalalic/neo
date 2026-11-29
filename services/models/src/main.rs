@@ -22,11 +22,18 @@ use std::{
 fn run() -> Result<()> {
     let home = PathBuf::from(env::var_os("HOME").ok_or("HOME unavailable")?);
     let live = env::var("NEO_MODELS_LIVE").as_deref() == Ok("1");
-    let prod = home.join(".local/share/neo/model-gateway");
-    let base = env::var_os("NEO_MODELS_STATE_DIR")
+    let paths = neo_paths::NeoPaths::for_home(&home)?;
+    let prod = paths.harness_data().join("model-gateway");
+    let mut base = env::var_os("NEO_MODELS_STATE_DIR")
         .map(PathBuf::from)
         .or_else(|| live.then(|| prod.clone()))
         .ok_or("candidate requires explicit NEO_MODELS_STATE_DIR")?;
+    // An existing legacy service environment may still name the compatibility
+    // alias. Only accept it if it resolves to the exact canonical state root.
+    if live && base != prod && base.is_absolute() &&
+        base.canonicalize().ok().zip(prod.canonicalize().ok()).is_some_and(|(a,b)| a == b) {
+        base = prod.clone();
+    }
     let port = env::var("NEO_MODEL_GATEWAY_PORT")
         .unwrap_or(if live { "8769" } else { "8786" }.into())
         .parse::<u16>()
@@ -41,7 +48,7 @@ fn run() -> Result<()> {
     let server = tiny_http::Server::http(("127.0.0.1", port)).map_err(|e| e.to_string())?;
     let token_path = env::var_os("NEO_MODELS_TOKEN_FILE")
         .map(PathBuf::from)
-        .unwrap_or(home.join(".config/neo/models/token"));
+        .unwrap_or(paths.service_config().join("models/token"));
     let meta = fs::symlink_metadata(&token_path).map_err(|e| e.to_string())?;
     if !meta.is_file() || meta.file_type().is_symlink() || meta.permissions().mode() & 0o077 != 0 {
         return Err("model token file permissions must be 0600".into());

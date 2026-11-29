@@ -2,7 +2,7 @@
 //! part of this store. Read-only commands never create or migrate files.
 use serde::{Deserialize, Serialize};
 use std::{
-    env, fs,
+    fs,
     io::{self, Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
@@ -12,27 +12,7 @@ use std::{
 
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 
-#[derive(Debug, Clone)]
-pub struct NeoPaths {
-    pub home: PathBuf,
-    pub config: PathBuf,
-}
-
-impl NeoPaths {
-    pub fn resolve() -> Result<Self, String> {
-        let user_home = crate::workspace::home()?;
-        let home = env::var_os("NEO_HOME")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| user_home.join(".neo"));
-        if !home.is_absolute() {
-            return Err("NEO_HOME must be an absolute path".into());
-        }
-        Ok(Self {
-            config: home.join("config.toml"),
-            home,
-        })
-    }
-}
+pub use neo_paths::NeoPaths;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

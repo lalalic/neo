@@ -47,7 +47,11 @@ pub(crate) fn legacy_configured_root() -> Result<PathBuf, String> {
     let home = home()?;
     let config_path = env::var_os("NEO_WORKSPACE_CONFIG")
         .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".config/neo/workspace.json"));
+        .unwrap_or(
+            neo_paths::NeoPaths::resolve()?
+                .service_config()
+                .join("workspace.json"),
+        );
 
     let config: Value = match fs::read_to_string(&config_path) {
         Ok(data) => serde_json::from_str(&data)

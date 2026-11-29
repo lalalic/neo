@@ -46,12 +46,12 @@ pub(crate) fn home() -> Result<PathBuf, String> {
 pub(crate) fn registry() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_REGISTRY_FILE")
         .map(PathBuf::from)
-        .unwrap_or(home()?.join(".config/neo/compute/services.json")))
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.service_config().join("compute/services.json")))
 }
 pub(crate) fn state_dir() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_STATE_DIR")
         .map(PathBuf::from)
-        .unwrap_or(home()?.join(".local/state/neo/compute")))
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_state().join("compute")))
 }
 pub(crate) fn read_json(path: &Path, default: Value) -> Result<Value, String> {
     if !path.exists() {

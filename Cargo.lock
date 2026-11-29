@@ -552,6 +552,7 @@ dependencies = [
  "flate2",
  "getrandom 0.4.3",
  "libc",
+ "neo-paths",
  "regex",
  "rustls",
  "serde",
@@ -574,6 +575,7 @@ dependencies = [
  "chrono",
  "getrandom 0.4.3",
  "libc",
+ "neo-paths",
  "neo-reply",
  "regex",
  "serde_json",
@@ -583,6 +585,10 @@ dependencies = [
  "ureq",
  "url",
 ]
+
+[[package]]
+name = "neo-paths"
+version = "0.1.0"
 
 [[package]]
 name = "neo-reply"

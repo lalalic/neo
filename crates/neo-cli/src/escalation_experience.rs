@@ -452,11 +452,7 @@ pub fn store(record: &Value, dir: &Path) -> Result<Value, String> {
 pub fn directory() -> Result<PathBuf, String> {
     let path = env::var_os("NEO_ESCALATION_CASES_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            crate::workspace::home()
-                .unwrap_or_default()
-                .join(".local/share/neo/escalation/cases")
-        });
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_data().join("escalation/cases"));
     if !path.is_absolute() {
         return Err("NEO_ESCALATION_CASES_DIR must be an absolute local path".into());
     }

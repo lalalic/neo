@@ -10,11 +10,7 @@ use std::{
 };
 
 fn private_root(env_var: &str, category: &str) -> Result<PathBuf, String> {
-    let raw = env::var_os(env_var).map(PathBuf::from).unwrap_or_else(|| {
-        crate::workspace::home()
-            .unwrap_or_default()
-            .join(format!(".local/share/neo/escalation/{category}"))
-    });
+    let raw = env::var_os(env_var).map(PathBuf::from).unwrap_or(neo_paths::NeoPaths::resolve()?.harness_data().join(format!("escalation/{category}")));
     if !raw.is_absolute() {
         return Err(format!("{env_var} must be an absolute path"));
     }

@@ -1,4 +1,4 @@
-# Neo configuration consolidation (staged migration)
+# Neo configuration and storage consolidation (staged migration)
 
 Target: one Neo-owned configuration at `$NEO_HOME/config.toml` (default
 `~/.neo/config.toml`), shared by native Harness and macOS Neo.app through the
@@ -33,17 +33,96 @@ read is still present for staged compatibility. `NEO_ROOT` remains an effective 
 selects legacy input only before migration. A missing saved directory can be
 repaired with `neo config set workspace.neoRoot ABSOLUTE_PATH`.
 
+## Unified storage layout
+
+The native `neo-paths` crate owns the CLI and Models Gateway storage
+resolver. Neo.app's startup-time Swift resolver and its native Core and
+installer adapters implement the same layout marker and `NEO_HOME` contract.
+The app does not require a running Harness to determine its paths.
+
+```text
+$NEO_HOME/                   # default ~/.neo
+  config.toml
+  layout-v1                  # atomic migration completion marker
+  data/
+    app/                     # former NeoY Application Support, intact
+    harness/                 # former ~/.local/share/neo, intact
+    service-config/          # remaining Neo-owned service files, intact
+  state/
+    harness/
+    app-handoff/
+    execution-queue/
+    package-service-updater/
+  versions/harness/          # existing versioned bundle and activation record
+  cache/
+  logs/                      # flat; no subdirectories
+    tool-calls.jsonl
+    tool-calls-<timestamp>-<uuid>.jsonl
+    tunnel.log
+    launchd.out.log
+    launchd.err.log
+    ...
+```
+
+Operational logs, archived audit files, historical nested log trees and the
+known Neo-owned Models, Compute and Shortcuts service log files are flattened
+into `logs/` with distinct names. Job-specific stdout/stderr and traces that
+are part of a durable job or private record keep their original artifact
+hierarchy under the migrated data/state roots. They are not global logs.
+macOS system-managed logging, LaunchAgent definitions, TCC, Keychain,
+Relay, independent Projects and third-party stores remain outside this layout.
+The existing version package layout is preserved inside `versions/harness`;
+the legacy absolute launcher paths remain valid through directory aliases.
+
+### Explicit offline migration
+
+```sh
+neo paths --help
+neo paths show
+neo paths plan
+# Only after backing up and stopping ALL affected writers:
+neo config migrate
+neo paths migrate --offline
+neo paths show
+```
+
+`plan` is read-only. `--offline` is an operator assertion, not an automatic
+service-stop operation. The cutover must be coordinated with installation of
+compatible App/Harness binaries and launchd service definitions. Do not run
+the migration against a live node with open databases, audit writers,
+background Core jobs, package publishers, or model/compute services.
+
+The migrator uses same-filesystem renames, refuses pre-existing destination
+collisions or unsafe log entries, records an owner-private plan and cursor in
+`state/layout-migration*`, and verifies the moved objects before publishing the
+layout marker. An interrupted migration can be resumed with the same command;
+the new native consumers reject an unfinished migration instead of writing
+to legacy roots. Legacy directory aliases and selected log-file aliases
+preserve absolute references, not duplicate copies. Nested archived log
+filenames are recorded in the plan; some historical paths change. The
+migration does not automatically reverse completed moves. Back up and verify
+recovery before production cutover. An old App rollback is not a supported
+configuration rollback by itself: it could write legacy Workspace JSON or
+recreate historical log subdirectories.
+
+Before cutover, path resolution remains compatible with the old layout.
+After cutover, all updated consumers use the new root; independent legacy
+consumers must use the retained aliases or be upgraded. Remaining module
+settings are still JSON/YAML where owned by their existing service, not
+silently combined into the Workspace TOML.
+
 ## Remaining release gates
 
 - Move the typed deployment, control-plane, project preferences, user feature
   selection, file-mount policy and Neo-owned service settings into the same
   document; separate state and credentials before migration.
-- Ensure the app has an independent version-compatible config helper before
+- Verify the app has an independent version-compatible config helper before
   startup, including on fresh installations; avoid dual writes.
-- Inventory external direct readers and generated third-party config.
+- Verify external direct readers, generated third-party config, launchd/PM2
+  log consumers and absolute-path activation receipts during live cutover.
 - Verify live reload, backup/rollback, full app build and fresh-install behavior;
   perform a coordinated cutover and retire legacy sources only after E2E checks.
 - Verify the three nodes and Relay integration without changing Relay's schema,
   routing policy or SQLite data.
 
-The workspace slice does not authorize a production migration on its own.
+The staged Workspace and path slices do not authorize a production migration on their own.

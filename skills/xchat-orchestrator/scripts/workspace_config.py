@@ -14,6 +14,20 @@ def load_workspace_config() -> dict[str, object]:
     neo_home = Path(os.environ.get('NEO_HOME', Path.home() / '.neo'))
     if not neo_home.is_absolute():
         raise ValueError('NEO_HOME must be an absolute path')
+    marker = neo_home / "layout-v1"
+    try:
+        marker.lstat()
+        if marker.is_symlink() or not marker.is_file() or marker.stat().st_size != 2 or marker.read_bytes() != b"1\n":
+            raise ValueError("Invalid Neo layout marker")
+        migrated = True
+    except FileNotFoundError:
+        migrated = False
+        try:
+            (neo_home / "state/layout-migration.json").lstat()
+        except FileNotFoundError:
+            pass
+        else:
+            raise ValueError("Neo path migration is pending")
     try:
         (neo_home / 'config.toml').lstat()
         canonical_present = True
@@ -32,7 +46,7 @@ def load_workspace_config() -> dict[str, object]:
         except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
             raise ValueError('Shared Neo config manager could not read workspace') from exc
     else:
-        path = Path(os.environ.get('NEO_WORKSPACE_CONFIG', Path.home() / '.config/neo/workspace.json')).expanduser()
+        path = Path(os.environ.get('NEO_WORKSPACE_CONFIG', neo_home / 'data/service-config/workspace.json' if migrated else Path.home() / '.config/neo/workspace.json')).expanduser()
         try:
             config = json.loads(path.read_text(encoding='utf-8'))
         except FileNotFoundError:
