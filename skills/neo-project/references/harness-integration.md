@@ -35,17 +35,22 @@ have `~/Workspace/neo` without making it a required installed path.
 **optional environment-variable override**. Selection order:
 
 1. `NEO_ROOT` environment variable, when present;
-2. `neoRoot` in `~/.config/neo/workspace.json`;
-3. `~/Workspace` for a new/default installation.
+2. `workspace.neoRoot` in `$NEO_HOME/config.toml` (default `~/.neo/config.toml`);
+3. Before explicit migration only, `neoRoot` in the legacy
+   `~/.config/neo/workspace.json` (or `NEO_WORKSPACE_CONFIG`);
+4. `~/Workspace` for a new/default installation.
 
-Saved configuration has exactly these fields:
+The shared Rust configuration manager owns the workspace section:
 
-```json
-{
-  "schemaVersion": 1,
-  "neoRoot": "/absolute/path/to/projects-parent"
-}
+```toml
+schemaVersion = 1
+
+[workspace]
+neoRoot = "/absolute/path/to/projects-parent"
 ```
+
+The staged migration is described in [Neo configuration](../../../docs/neo-config.md).
+Other configuration sections are not yet migrated.
 
 On **Neo Master**, the saved `neoRoot` is `~/Workspace/neo` so the migrated
 `vlog/` and `content-distribution/` projects keep their existing directory

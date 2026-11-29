@@ -309,3 +309,34 @@ fn oversized_result_is_rejected_without_replacing_readable_config() {
     assert_eq!(fs::read_to_string(f.config()).unwrap(), original);
     f.ok(&["config", "validate"]);
 }
+
+#[test]
+fn busy_writer_times_out_without_mutating_configuration() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    let original = fs::read_to_string(f.config()).unwrap();
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(f.neo_home.join("config.lock"))
+        .unwrap();
+    lock.lock().unwrap();
+    let start = std::time::Instant::now();
+    let output = f.run(&[
+        "config",
+        "set",
+        "workspace.neoRoot",
+        f.second.to_str().unwrap(),
+    ]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("configuration is busy"));
+    assert!(start.elapsed() < std::time::Duration::from_secs(15));
+    assert_eq!(fs::read_to_string(f.config()).unwrap(), original);
+    drop(lock);
+    f.ok(&[
+        "config",
+        "set",
+        "workspace.neoRoot",
+        f.second.to_str().unwrap(),
+    ]);
+}

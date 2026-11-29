@@ -6,6 +6,8 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
+    thread,
+    time::{Duration, Instant},
 };
 
 const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
@@ -148,8 +150,23 @@ fn update(
     if !lock.metadata().map_err(|e| e.to_string())?.is_file() {
         return Err("Invalid Neo configuration lock file".into());
     }
-    lock.lock()
-        .map_err(|e| format!("Cannot lock Neo configuration: {e}"))?;
+    // Configuration writes are also called synchronously from the app.
+    // A stalled writer must not freeze its settings UI indefinitely.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        match lock.try_lock() {
+            Ok(()) => break,
+            Err(fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                thread::sleep(Duration::from_millis(25));
+            }
+            Err(fs::TryLockError::WouldBlock) => {
+                return Err("Neo configuration is busy; retry the operation".into());
+            }
+            Err(fs::TryLockError::Error(e)) => {
+                return Err(format!("Cannot lock Neo configuration: {e}"));
+            }
+        }
+    }
     // Read and update while holding a separate stable lock file, not the
     // replaceable config inode. All writes are full atomic replacements.
     let before = NeoConfig::read(&paths.config)?;
