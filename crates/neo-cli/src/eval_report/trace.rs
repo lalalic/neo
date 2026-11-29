@@ -254,6 +254,25 @@ fn shell_reads(cmd: &str, cwd: &str) -> (Vec<String>, bool) {
     paths.dedup();
     (paths, unknown)
 }
+fn searches(cmd: &str) -> Option<Vec<String>> {
+    let rows = segments(cmd)?;
+    Some(
+        rows.into_iter()
+            .filter_map(|row| {
+                let first = row
+                    .first()?
+                    .rsplit('/')
+                    .next()
+                    .unwrap_or(row.first()?.as_str());
+                let matched = matches!(
+                    first,
+                    "rg" | "grep" | "egrep" | "fgrep" | "find" | "fd" | "ast-grep"
+                ) || (first == "git" && row.get(1).is_some_and(|v| v == "grep"));
+                matched.then(|| excerpt(&row.join(" "), 1200))
+            })
+            .collect(),
+    )
+}
 pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value, String> {
     if !regular(file) {
         return Err("trace is not a regular file".into());
@@ -378,17 +397,22 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
                         } else {
                             (vec![], tool != "view_image")
                         };
-                        let mut files=reads.into_iter().map(|p|json!({"path":p,"category":category(&p),"operation":"direct-read operand"})).collect::<Vec<_>>();
+                        let mut files=reads.into_iter().map(|p|json!({"path":excerpt(&p,2048),"category":category(&p),"operation":"direct-read operand"})).collect::<Vec<_>>();
                         if tool == "view_image" {
                             if let Some(p) = path(s(&a, "path"), workdir) {
-                                files.push(json!({"path":p,"category":category(&p),"operation":"image view"}))
+                                files.push(json!({"path":excerpt(&p,2048),"category":category(&p),"operation":"image view"}))
                             } else {
                                 unknown = true;
                             }
                         }
                         let output = pending.remove(id).unwrap_or(Value::Null);
                         index.insert(id.into(), calls.len());
-                        calls.push(json!({"line":line,"id":id,"time":ts,"window":window,"tool":tool,"arguments":excerpt(arg,2200),"files":files,"unclassified":unknown,"priorPublicMessage":prior,"result":output}));
+                        let search_commands = if tool == "exec_command" {
+                            searches(s(&a, "cmd")).unwrap_or_default()
+                        } else {
+                            vec![]
+                        };
+                        calls.push(json!({"line":line,"id":id,"time":ts,"window":window,"tool":tool,"arguments":excerpt(arg,2200),"searchCommands":search_commands,"files":files,"unclassified":unknown,"priorPublicMessage":prior,"result":output}));
                     }
                     "function_call_output" | "custom_tool_call_output" => {
                         let id = s(y, "call_id");
@@ -442,7 +466,7 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
     Ok(
         json!({"source":file,"sourceBytes":len,"sha256":format!("{:x}",hash.finalize()),"records":line,"malformed":malformed,
         "metadata":meta,"binding":binding,"firstTimestamp":start,"lastTimestamp":end,
-        "toolCoverage":if calls.is_empty(){"UNKNOWN"}else{"observed local records only"},"toolCalls":if calls.is_empty(){Value::Null}else{json!(calls.len())},
+        "toolCoverage":if malformed>0{"partial: malformed trace records"}else if calls.is_empty(){"observed trace; zero calls"}else{"observed local records only"},"toolCalls":json!(calls.len()),
         "byTool":tools,"unmatchedCalls":calls.iter().filter(|c|c["result"].is_null()).count(),"unmatchedOutputs":pending.len(),"duplicates":duplicates,
         "unclassifiedCalls":calls.iter().filter(|c|c["unclassified"]==true).count(),
         "compactions":compactions,"tokenUsage":usage,"startup":context,"publicMessages":messages,"files":files,"calls":calls}),
@@ -489,6 +513,8 @@ mod tests {
             json!({"type":"response_item","payload":{"type":"reasoning","summary":[{"text":"must not be exported"}]}}),
             json!({"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c1","arguments":"{\"cmd\":\"cat /tmp/contract.md\"}"}}),
             json!({"type":"response_item","payload":{"type":"function_call_output","call_id":"c1","output":"Chunk ID: x\nProcess exited with code 0\nOutput:\nhello"}}),
+            json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":50,"output_tokens":8,"cached_input_tokens":10}}}}),
+            json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":100,"output_tokens":20,"cached_input_tokens":30}}}}),
             json!({"type":"compacted","payload":{}}),
             json!({"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c2","arguments":"{\"cmd\":\"cat /tmp/contract.md\"}"}}),
         ];
@@ -502,7 +528,41 @@ mod tests {
         assert_eq!(r["files"][0]["callCount"], 2);
         assert_eq!(r["files"][0]["repeatedAcrossCompaction"], true);
         assert_eq!(r["calls"][0]["result"]["line"], 5);
+        assert_eq!(r["tokenUsage"]["input_tokens"], 100);
         assert!(!r.to_string().contains("must not be exported"));
         assert!(analyze(&path, thread, "job/1/task/3/execution/abc").is_err());
+    }
+
+    #[test]
+    fn search_counts_survive_argument_redaction() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trace.jsonl");
+        let mut file = std::fs::File::create(&path).unwrap();
+        let thread = "11111111-1111-4111-8111-111111111111";
+        let binding = "job/1/task/2/execution/abc";
+        let records = [
+            json!({"type":"session_meta","payload":{"id":thread,"cwd":"/tmp"}}),
+            json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":binding}]}}),
+            json!({"type":"response_item","payload":{"type":"function_call","name":"exec_command","call_id":"c1","arguments":"{\"cmd\":\"rg api_key=supersecretvalue src/file.rs\"}"}}),
+        ];
+        for row in records {
+            writeln!(file, "{}", row).unwrap();
+        }
+        drop(file);
+        let report = analyze(&path, thread, binding).unwrap();
+        assert_eq!(
+            report["calls"][0]["searchCommands"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(!report.to_string().contains("supersecretvalue"));
+        assert!(
+            report
+                .to_string()
+                .contains("credential-like evidence withheld")
+        );
     }
 }

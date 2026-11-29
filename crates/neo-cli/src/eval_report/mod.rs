@@ -2,6 +2,7 @@
 //! supplies durable lifecycle state; raw harness JSONL supplies observed behavior.
 mod builders;
 pub mod compare;
+mod performance;
 mod trace;
 use crate::{process_guard, workspace};
 use serde_json::{json, Value};
@@ -14,6 +15,7 @@ use std::{
     time::Duration,
 };
 use trace::{excerpt, s};
+const REPORT_TEMPLATE_VERSION: u64 = 3;
 fn cli(args: &[&str]) -> Result<Value, String> {
     let mut cmd = Command::new(crate::prompt_parts_client::relay_cli()?);
     cmd.args(args);
@@ -157,9 +159,17 @@ fn task_report(
             return Err("execution not recorded for selected Task".into());
         }
     }
-    let total = histories.len();
+    let mut unique_histories = Vec::with_capacity(histories.len());
+    let mut seen_attempts = std::collections::HashSet::new();
+    for history in histories {
+        let eid = s(&history, "id");
+        if eid.is_empty() || seen_attempts.insert(eid.to_owned()) {
+            unique_histories.push(history);
+        }
+    }
+    let total = unique_histories.len();
     let mut attempts = Vec::new();
-    for (idx, h) in histories.into_iter().enumerate() {
+    for (idx, h) in unique_histories.into_iter().enumerate() {
         let eid = s(&h, "id");
         if execution.is_some_and(|e| e != eid) {
             continue;
@@ -186,12 +196,25 @@ fn task_report(
         let terminal = rows
             .iter()
             .rev()
-            .find(|e| matches!(s(e, "type"), "task.completed" | "task.failed"))
+            .find(|e| {
+                matches!(
+                    s(e, "type"),
+                    "task.completed" | "task.failed" | "task.cancelled" | "task.canceled"
+                )
+            })
             .cloned()
             .unwrap_or(Value::Null);
         let trace = builders::build(t, &h, last, thread, &binding, home);
         attempts.push(json!({"executionId":eid,"attempt":h["attempt"],"startedAt":h["startedAt"],"terminal":terminal,
             "durationMs":duration(&h["startedAt"],&terminal["timestamp"]),"threadId":thread,"events":rows,"trace":trace}));
+    }
+    let mut metrics = performance::summarize(&attempts);
+    let selected_finished_attempt = execution.is_some()
+        && attempts.len() == 1
+        && attempts[0]["durationMs"].as_u64().is_some();
+    if !performance::terminal_task_state(s(t, "state")) && !selected_finished_attempt {
+        metrics["durationMs"] = Value::Null;
+        metrics["durationCoverage"] = json!("partial/UNKNOWN");
     }
     let proof = &t["result"]["data"]["dag_result_proof"];
     let artifacts = proof["artifacts"]
@@ -201,8 +224,15 @@ fn task_report(
         .map(|a| json!({"path":a["path"],"sha256":a["sha256"]}))
         .collect::<Vec<_>>();
     let input_sha = format!("{:x}", Sha256::digest(t["input"].to_string().as_bytes()));
+    let objective = t["input"].as_str().map(str::to_owned).unwrap_or_else(|| {
+        if t["input"].is_null() {
+            String::new()
+        } else {
+            t["input"].to_string()
+        }
+    });
     Ok(
-        json!({"id":id,"inputSha256":input_sha,"agent":t["agentName"],"title":excerpt(s(t,"title"),400),"state":t["state"],"adapter":t["adapter"],"reportKind":builders::task_kind(t,&attempts),
+        json!({"id":id,"inputSha256":input_sha,"objective":excerpt(&objective,8000),"agent":t["agentName"],"title":excerpt(s(t,"title"),400),"state":t["state"],"adapter":t["adapter"],"reportKind":builders::task_kind(t,&attempts),"metrics":metrics,
         "dependencies":t["dependencies"],"createdAt":t["createdAt"],"updatedAt":t["updatedAt"],"recordedTaskSpanMs":duration(&t["createdAt"],&t["updatedAt"]),
         "route":{"provider":t["routing"]["provider"],"profile":t["routing"]["profile"],"model":t["routing"]["model"],"reasoning":t["routing"]["reasoning"]},
         "resultSummary":excerpt(s(&t["result"],"summary"),1000),"recordedArtifacts":artifacts,"recordedOutputProof":proof["resultSha256"],
@@ -226,54 +256,256 @@ fn val(v: &Value) -> String {
     }
 }
 fn html(report: &Value) -> String {
-    use std::fmt::Write;
-    let mut h=String::from("<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width, initial-scale=1'><title>Agent execution report</title><style>body{font:15px system-ui;max-width:1200px;margin:24px auto;padding:0 16px;color:#222}table{border-collapse:collapse;width:100%;table-layout:auto}td,th{border-bottom:1px solid #ddd;padding:8px;text-align:left;vertical-align:top;overflow-wrap:anywhere}th{background:#eee}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#f5f5f5;padding:8px}summary{cursor:pointer}details{margin:12px 0}small{color:#555}input{padding:8px;width:90%}textarea{width:95%;min-height:80px}section{border-top:1px solid #bbb;padding:15px 0}.path{font-family:monospace;font-size:12px}</style>");
-    let _=write!(h,"<h1>Job {} · {}</h1><p>State: {} · Capture: {} · Recorded job span (ms): {}</p><p>Raw JSONL is the source of observed Agent behavior. Relay records identify execution and durable lifecycle. File operands are inferred from recorded commands, not filesystem audit. Unknown coverage is not zero. Reasons are hypotheses for human review.</p><input id=filter placeholder='Filter file inventory by path or category'><h2>Tasks</h2><table><tr><th>Task / Agent</th><th>State / report kind</th><th>Dependencies</th><th>Recorded span ms</th><th>Attempts</th></tr>",val(&report["job"]["id"]),val(&report["job"]["title"]),val(&report["job"]["state"]),val(&report["capturedAt"]),val(&report["job"]["recordedSpanMs"]));
-    for t in report["tasks"].as_array().into_iter().flatten() {
-        let _=write!(h,"<tr><td><a href='#task-{}'>{} {}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",val(&t["id"]),val(&t["id"]),val(&t["agent"]),format!("{} / {}",val(&t["state"]),val(&t["reportKind"])),val(&t["dependencies"]),val(&t["recordedTaskSpanMs"]),t["attempts"].as_array().map_or(0,Vec::len));
+    if report["selection"]["taskId"].is_string() {
+        task_html(report)
+    } else {
+        job_html(report)
     }
-    h.push_str("</table>");
-    for t in report["tasks"].as_array().into_iter().flatten() {
-        let _=write!(h,"<section id='task-{}'><h2>Task {} · {}</h2><p>{} · {} · {}</p><p>Recorded result: {}</p><details><summary>Recorded artifact proof (historical; not revalidated)</summary><pre>{}</pre></details>",val(&t["id"]),val(&t["id"]),val(&t["agent"]),val(&t["state"]),val(&t["route"]),val(&t["eventCoverage"]),val(&t["resultSummary"]),val(&t["recordedArtifacts"]));
-        for a in t["attempts"].as_array().into_iter().flatten() {
-            let tr = &a["trace"];
-            let prefix = format!("{}-{}", s(t, "id"), s(a, "executionId"));
-            let _=write!(h,"<h3>Attempt {} · {}</h3><p>Builder: {} · harness: {} · provenance: {}<br>Duration from recorded start to terminal (ms): {} · coverage: {} · tool calls: {} · compactions: {} · unclassified: {} · unmatched calls: {}</p><p>{}</p><details><summary>Relay lifecycle events</summary><pre>{}</pre></details>",val(&a["attempt"]),val(&a["executionId"]),val(&tr["reportBuilder"]),val(&tr["harness"]),val(&tr["harnessProvenance"]),val(&a["durationMs"]),val(&tr["toolCoverage"]),val(&tr["toolCalls"]),tr["compactions"].as_array().map(|v|v.len().to_string()).unwrap_or("UNKNOWN".into()),val(&tr["unclassifiedCalls"]),val(&tr["unmatchedCalls"]),val(&tr["reason"]),val(&a["events"]));
-            if !tr["calls"].is_array() {
-                continue;
-            }
-            let _=write!(h,"<p>Raw trace: <span class=path>{}</span><br>SHA256: {} · captured bytes: {} · lines: {} · malformed: {}<br>Tools: {}<br>Reported cumulative tokens: {}</p><details><summary>Observed startup messages</summary>",val(&tr["source"]),val(&tr["sha256"]),val(&tr["sourceBytes"]),val(&tr["records"]),val(&tr["malformed"]),val(&tr["byTool"]),val(&tr["tokenUsage"]));
-            for c in tr["startup"].as_array().into_iter().flatten() {
-                let _=write!(h,"<details><summary>Line {} · {} · {} · {} characters</summary><pre>{}</pre></details>",val(&c["line"]),val(&c["role"]),val(&c["kind"]),val(&c["characters"]),val(&c["excerpt"]));
-            }
-            h.push_str("</details><h4>File inventory · observed operands, not confirmed reads</h4><table class=files><tr><th>Path</th><th>Kind / operation</th><th>Calls</th><th>Across compaction</th><th>Inferred cause</th><th>Evidence</th></tr>");
-            for f in tr["files"].as_array().into_iter().flatten() {
-                let links = f["evidence"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .map(|e| {
-                        format!(
-                            "<a href='#call-{}-{}'>L{}</a>",
-                            esc(&prefix),
-                            val(&e["line"]),
-                            val(&e["line"])
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let _=write!(h,"<tr class=file><td class=path>{}</td><td>{} / {}</td><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",val(&f["path"]),val(&f["category"]),val(&f["operation"]),val(&f["callCount"]),val(&f["repeatedAcrossCompaction"]),val(&f["inferredReason"]),links);
-            }
-            h.push_str("</table><details open><summary>Observed tool timeline · expand individual calls</summary>");
-            for c in tr["calls"].as_array().into_iter().flatten() {
-                let _=write!(h,"<details id='call-{}-{}'><summary>L{} · {} · {} · window {} · {}</summary><p>Call ID: {} · result line {} · bytes {}</p><p>Preceding public message (not proof of motive):</p><pre>{}</pre><p>Arguments:</p><pre>{}</pre><p>Recorded result:</p><pre>{}</pre></details>",esc(&prefix),val(&c["line"]),val(&c["line"]),val(&c["time"]),val(&c["tool"]),val(&c["window"]),val(&c["result"]["status"]),val(&c["id"]),val(&c["result"]["line"]),val(&c["result"]["returnedBytes"]),val(&c["priorPublicMessage"]["text"]),val(&c["arguments"]),val(&c["result"]["excerpt"]));
-            }
-            h.push_str("</details>");
-        }
-        h.push_str("</section>");
+}
+
+fn stat(label: &str, value: &Value, coverage: Option<&Value>) -> String {
+    format!(
+        "<div class=stat><small>{}</small><br><b>{}</b>{}</div>",
+        esc(label),
+        val(value),
+        coverage
+            .map(|v| format!("<br><span class=coverage>{}</span>", val(v)))
+            .unwrap_or_default()
+    )
+}
+
+fn table_header(labels: &[&str]) -> String {
+    let mut h = String::from("<thead><tr>");
+    for label in labels {
+        h.push_str(&format!("<th data-sort>{}</th>", esc(label)));
     }
-    h.push_str(r##"<h2>Human findings</h2><p>Record evidence line / Task, issue, proposed owner and decision. Download separate private review JSON; the source report remains unchanged.</p><textarea id=notes placeholder='Evidence / finding / proposed change'></textarea><select id=verdict><option>NOT_REVIEWED</option><option>PASS</option><option>CHANGE_REQUIRED</option><option>UNKNOWN</option></select><button id=save>Save review JSON</button><script>document.querySelector('#filter').oninput=e=>document.querySelectorAll('tr.file').forEach(r=>r.hidden=!r.textContent.toLowerCase().includes(e.target.value.toLowerCase()));document.querySelectorAll('a[href^="#call-"]').forEach(a=>a.onclick=()=>{let d=document.getElementById(a.hash.slice(1));if(d){d.open=true;let p=d.parentElement;if(p.tagName==='DETAILS')p.open=true}});document.querySelector('#save').onclick=()=>{let data={source:location.pathname,reviewedAt:new Date().toISOString(),verdict:document.querySelector('#verdict').value,findings:document.querySelector('#notes').value};let a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download='agent-review.json';a.click();URL.revokeObjectURL(a.href)};</script>"##);
+    h.push_str("</tr></thead><tbody>");
     h
+}
+
+fn cache_percent(metrics: &Value) -> String {
+    metrics["cachedInputPercent"]
+        .as_f64()
+        .map(|n| format!("{n:.1}%"))
+        .unwrap_or_else(|| "UNKNOWN".into())
+}
+
+fn job_html(report: &Value) -> String {
+    use std::fmt::Write;
+    let mut h = String::new();
+    let tasks = report["tasks"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    let max = tasks
+        .iter()
+        .map(|t| t["metrics"]["toolCalls"].as_u64().unwrap_or(0))
+        .max()
+        .unwrap_or(0)
+        .max(1);
+    let wall_clock = report["job"]["wallClockMs"]
+        .as_u64()
+        .map(|value| json!(value))
+        .unwrap_or_else(|| json!("N/A"));
+    let _ = write!(
+        h,
+        "<h1>Job {} · {}</h1><p class=muted>State: {} · Captured {}</p><div class=stats>{}{}{}{}{}{}</div><p class=muted>Job elapsed time is UNKNOWN when Relay does not provide Job-level execution start and terminal timestamps. It is never inferred from Task attempts or metadata timestamps.</p><h2>Tasks</h2><table>{}",
+        val(&report["job"]["id"]),
+        val(&report["job"]["title"]),
+        val(&report["job"]["state"]),
+        val(&report["capturedAt"]),
+        stat(
+            "Job elapsed (ms)",
+            &wall_clock,
+            Some(&report["job"]["wallClockCoverage"]),
+        ),
+        stat(
+            "Tool calls",
+            &report["job"]["metrics"]["toolCalls"],
+            Some(&report["job"]["metrics"]["traceCoverage"])
+        ),
+        stat("Read operations", &report["job"]["metrics"]["reads"], Some(&report["job"]["metrics"]["fileCoverage"])),
+        stat(
+            "Distinct files",
+            &report["job"]["metrics"]["uniqueFiles"],
+            Some(&report["job"]["metrics"]["fileCoverage"])
+        ),
+        stat("Searches", &report["job"]["metrics"]["searches"], Some(&report["job"]["metrics"]["searchCoverage"])),
+        stat(
+            "Input / output / cached tokens",
+            &json!(format!(
+                "{} / {} / {} (cache {})",
+                val(&report["job"]["metrics"]["inputTokens"]),
+                val(&report["job"]["metrics"]["outputTokens"]),
+                val(&report["job"]["metrics"]["cachedInputTokens"]),
+                cache_percent(&report["job"]["metrics"])
+            )),
+            Some(&report["job"]["metrics"]["tokenCoverage"])
+        ),
+        table_header(&[
+            "Task / Worker",
+            "State",
+            "Task time (ms)",
+            "Calls",
+            "Reads",
+            "Files",
+            "Searches",
+            "Input / output / cached (%)",
+            "Call volume"
+        ])
+    );
+    for t in tasks {
+        let m = &t["metrics"];
+        let calls = m["toolCalls"].as_u64().unwrap_or(0);
+        let bar = if m["toolCalls"].as_u64().is_some() {
+            format!(
+                "<div class=bar><i style='width:{}%'></i></div>",
+                calls.saturating_mul(100) / max
+            )
+        } else {
+            "UNKNOWN".into()
+        };
+        let _ = write!(
+            h,
+            "<tr><td>{} · {}</td><td>{}</td><td data-value='{}'>{}</td><td data-value='{}'>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{} / {} / {} (cache {})</td><td>{}</td></tr>",
+            val(&t["id"]),
+            val(&t["agent"]),
+            val(&t["state"]),
+            val(&m["durationMs"]),
+            val(&m["durationMs"]),
+            val(&m["toolCalls"]),
+            val(&m["toolCalls"]),
+            val(&m["reads"]),
+            val(&m["uniqueFiles"]),
+            val(&m["searches"]),
+            val(&m["inputTokens"]),
+            val(&m["outputTokens"]),
+            val(&m["cachedInputTokens"]),
+            cache_percent(m),
+            bar
+        );
+    }
+    h.push_str("</tbody></table><p class=muted>Read paths are conservative command operands; they are not a filesystem audit. Tool calls count observed invocations, including failed calls. Cached input is a subset of input.</p>");
+    include_str!("templates/job.html").replace("<!--REPORT-->", &h)
+}
+
+fn task_html(report: &Value) -> String {
+    use std::fmt::Write;
+    let Some(task) = report["tasks"].as_array().into_iter().flatten().next() else {
+        return String::new();
+    };
+    let m = &task["metrics"];
+    let mut h = String::new();
+    let _ = write!(
+        h,
+        "<h1>Task {} · {}</h1><p class=muted>Job {} · {} · State {}</p><h2>Objective</h2><pre class=objective>{}</pre><div class=stats>{}{}{}{}{}{}</div><p class=muted>Attempt durations are summed excluding retry gaps. File operands are inferred from recorded commands. Missing traces and endpoints are UNKNOWN, not zero.</p><h2>Files · observed operands</h2><table>{}",
+        val(&task["id"]),
+        val(&task["title"]),
+        val(&report["job"]["id"]),
+        val(&report["job"]["title"]),
+        val(&task["state"]),
+        val(&task["objective"]),
+        stat(
+            "Active attempt time (ms)",
+            &m["durationMs"],
+            Some(&m["durationCoverage"])
+        ),
+        stat("Tool calls", &m["toolCalls"], Some(&m["traceCoverage"])),
+        stat("Read operations", &m["reads"], Some(&m["fileCoverage"])),
+        stat("Distinct paths", &m["uniqueFiles"], Some(&m["fileCoverage"])),
+        stat("Searches", &m["searches"], Some(&m["searchCoverage"])),
+        stat(
+            "Input / output / cached",
+            &json!(format!(
+                "{} / {} / {} (cache {})",
+                val(&m["inputTokens"]),
+                val(&m["outputTokens"]),
+                val(&m["cachedInputTokens"]),
+                cache_percent(m)
+            )),
+            Some(&m["tokenCoverage"])
+        ),
+        table_header(&["Full path", "Read operations"])
+    );
+    for f in m["files"].as_array().into_iter().flatten() {
+        let _ = write!(
+            h,
+            "<tr><td class=path>{}</td><td data-value='{}'>{}</td></tr>",
+            val(&f["name"]),
+            val(&f["count"]),
+            val(&f["count"])
+        );
+    }
+    h.push_str("</tbody></table><h2>Search commands</h2><table>");
+    h.push_str(&table_header(&["Observed command", "Count"]));
+    for q in m["searchQueries"].as_array().into_iter().flatten() {
+        let _ = write!(
+            h,
+            "<tr><td><pre>{}</pre></td><td data-value='{}'>{}</td></tr>",
+            val(&q["name"]),
+            val(&q["count"]),
+            val(&q["count"])
+        );
+    }
+    h.push_str("</tbody></table><h2>Calls by category</h2><table>");
+    h.push_str(&table_header(&["Category", "Calls"]));
+    for c in m["categories"].as_array().into_iter().flatten() {
+        let _ = write!(
+            h,
+            "<tr><td>{}</td><td data-value='{}'>{}</td></tr>",
+            val(&c["name"]),
+            val(&c["count"]),
+            val(&c["count"])
+        );
+    }
+    h.push_str("</tbody></table><h2>Attempts and observed calls</h2>");
+    for a in task["attempts"].as_array().into_iter().flatten() {
+        let tr = &a["trace"];
+        let _ = write!(
+            h,
+            "<details><summary>Attempt {} · {} · {} ms · {}</summary><p>Builder: {} · harness: {} · result: {}</p><p>Trace: {} · {} records · {} malformed · cumulative tokens {}</p>",
+            val(&a["attempt"]),
+            val(&a["executionId"]),
+            val(&a["durationMs"]),
+            val(&tr["toolCoverage"]),
+            val(&tr["reportBuilder"]),
+            val(&tr["harness"]),
+            val(&a["terminal"]["type"]),
+            val(&tr["source"]),
+            val(&tr["records"]),
+            val(&tr["malformed"]),
+            val(&tr["tokenUsage"])
+        );
+        let Some(calls) = tr["calls"].as_array() else {
+            h.push_str("<p>Call details unavailable.</p></details>");
+            continue;
+        };
+        let mut groups: BTreeMap<&str, Vec<&Value>> = BTreeMap::new();
+        for c in calls {
+            let kind = performance::call_category(c);
+            groups.entry(kind).or_default().push(c);
+        }
+        for (kind, rows) in groups {
+            let _ = write!(h, "<h3>{} · {}</h3>", esc(kind), rows.len());
+            for c in rows {
+                let _ = write!(
+                    h,
+                    "<details><summary>{} · {} · {}</summary><p>Result: {} · output bytes {}</p><p>Arguments:</p><pre>{}</pre><p>Recorded result:</p><pre>{}</pre><p>Observed file operands: {}</p></details>",
+                    val(&c["tool"]),
+                    val(&c["line"]),
+                    val(&c["result"]["status"]),
+                    val(&c["result"]["status"]),
+                    val(&c["result"]["returnedBytes"]),
+                    val(&c["arguments"]),
+                    val(&c["result"]["excerpt"]),
+                    val(&c["files"])
+                );
+            }
+        }
+        h.push_str("</details>");
+    }
+    include_str!("templates/task.html").replace("<!--REPORT-->", &h)
 }
 fn private_report(base: &Path, report: &Value, rendered: &str) -> Result<PathBuf, String> {
     // Refuse redirected report roots. Non-Neo repository reports live outside
@@ -369,6 +601,7 @@ fn latest_report(
             continue;
         };
         if v["schema"] == "neo.execution-report.v1"
+            && v["reportTemplateVersion"] == REPORT_TEMPLATE_VERSION
             && v["job"]["id"] == job["id"]
             && v["job"]["repository"] == job["repository"]
             && v["job"]["projectRoot"] == json!(root)
@@ -488,7 +721,15 @@ pub fn run(args: &[String]) -> Result<i32, String> {
     if tasks.is_empty() {
         return Err("no matching Task".into());
     }
-    let report = json!({"schema":"neo.execution-report.v1","capturedAt":chrono::Utc::now().to_rfc3339(),"selection":{"taskId":selected,"executionId":opt.get("--execution-id")},"truth":{"behavior":"raw JSONL","lifecycle":"Relay readback","fileInventory":"conservative operand analysis, not filesystem audit","reasons":"inferred; human review required"},"job":{"id":id,"title":excerpt(s(&job,"title"),400),"state":job["state"],"projectRoot":root,"repository":job["repository"],"recordedSpanMs":duration(&job["createdAt"],&job["updatedAt"])},"tasks":tasks});
+    let all_attempts = tasks
+        .iter()
+        .flat_map(|t| t["attempts"].as_array().into_iter().flatten().cloned())
+        .collect::<Vec<_>>();
+    let mut job_metrics = performance::summarize(&all_attempts);
+    let wall_clock_coverage = "N/A/Relay Job execution timestamps unavailable";
+    job_metrics["durationMs"] = Value::Null;
+    job_metrics["durationCoverage"] = json!(wall_clock_coverage);
+    let report = json!({"schema":"neo.execution-report.v1","reportTemplateVersion":REPORT_TEMPLATE_VERSION,"capturedAt":chrono::Utc::now().to_rfc3339(),"selection":{"taskId":selected,"executionId":opt.get("--execution-id")},"truth":{"behavior":"raw JSONL","lifecycle":"Relay readback","fileInventory":"conservative operand analysis, not filesystem audit","reasons":"inferred; human review required"},"job":{"id":id,"title":excerpt(s(&job,"title"),400),"state":job["state"],"projectRoot":root,"repository":job["repository"],"recordedSpanMs":duration(&job["createdAt"],&job["updatedAt"]),"wallClockMs":Value::Null,"wallClockCoverage":wall_clock_coverage,"metrics":job_metrics},"tasks":tasks});
     let dir = private_report(&base, &report, &html(&report))?;
     print_receipt(
         &dir,
@@ -521,5 +762,37 @@ mod tests {
     #[test]
     fn html_escapes() {
         assert_eq!(esc("<script>&"), "&lt;script&gt;&amp;");
+    }
+    #[test]
+    fn fixed_templates_render_scope_specific_safe_reports() {
+        let task = json!({"id":"2","title":"title","agent":"worker","state":"failed","objective":"<svg onload=alert(1)>","metrics":{"durationMs":null,"durationCoverage":"partial/UNKNOWN","toolCalls":1,"traceCoverage":"observed","reads":0,"uniqueFiles":0,"searches":0,"tokenCoverage":"partial/UNKNOWN","inputTokens":null,"outputTokens":null,"cachedInputTokens":null,"files":[],"searchQueries":[],"categories":[{"name":"execute","count":1}]},"attempts":[{"executionId":"e","attempt":1,"startedAt":"2026-01-01T00:00:00Z","durationMs":null,"terminal":{"type":"task.failed"},"trace":{"toolCoverage":"observed local records only","reportBuilder":"codex-jsonl","harness":"codex","source":"/private/trace","records":2,"malformed":0,"calls":[{"tool":"exec_command","line":2,"arguments":"{&lt;redacted&gt;}","result":{"status":"nonzero exit","returnedBytes":12,"excerpt":"<img src=x onerror=alert(1)>"},"files":[]}]}}]});
+        let task_report =
+            json!({"selection":{"taskId":"2"},"job":{"id":"1","title":"job"},"tasks":[task]});
+        let task_page = html(&task_report);
+        assert!(task_page.contains("Task performance report"));
+        assert!(task_page.contains("Search commands"));
+        assert!(task_page.contains("&lt;svg onload=alert(1)&gt;"));
+        assert!(task_page.contains("&lt;img src=x onerror=alert(1)&gt;"));
+        assert!(!task_page.contains("<svg onload"));
+        assert!(!task_page.contains("UNKNOWN%"));
+        assert!(!task_page.contains("timeline"));
+        let job_report = json!({"selection":{"taskId":null},"capturedAt":"now","job":{"id":"1","title":"job","state":"done","wallClockMs":1,"metrics":{"toolCalls":1,"traceCoverage":"observed","inputTokens":2,"outputTokens":1,"tokenCoverage":"complete"}},"tasks":[task]});
+        let job_page = html(&job_report);
+        assert!(job_page.contains("Job performance report"));
+        assert!(job_page.contains("Reads"));
+        assert!(job_page.contains("data-sort"));
+    }
+    #[test]
+    fn latest_skips_legacy_template_cache() {
+        let root = tempfile::tempdir().unwrap();
+        let base = root.path().join("reports");
+        std::fs::create_dir(&base).unwrap();
+        let dir = base.join("execution-legacy");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("report.html"), "old").unwrap();
+        let cached = json!({"schema":"neo.execution-report.v1","reportTemplateVersion":2,"job":{"id":"1","repository":"neo","projectRoot":root.path()},"selection":{"taskId":null,"executionId":null}});
+        std::fs::write(dir.join("report.json"), cached.to_string()).unwrap();
+        let job = json!({"id":"1","repository":"neo"});
+        assert!(latest_report(&base, root.path(), &job, &BTreeMap::new()).is_err());
     }
 }
