@@ -26,8 +26,9 @@ fails rather than falling back to the old workspace settings.
 It preserves the old JSON for rollback and does not copy credentials or
 other legacy files. Do not activate on a live node until all installed
 workspace consumers understand the canonical file; a pre-migration legacy
-read is still present for staged compatibility. Explicit existing
-`NEO_ROOT` and `NEO_WORKSPACE_CONFIG` overrides remain.
+read is still present for staged compatibility. `NEO_ROOT` remains an effective invocation override; `NEO_WORKSPACE_CONFIG`
+selects legacy input only before migration. A missing saved directory can be
+repaired with `neo config set workspace.neoRoot ABSOLUTE_PATH`.
 
 ## Remaining release gates
 

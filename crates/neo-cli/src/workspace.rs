@@ -77,15 +77,11 @@ pub(crate) fn legacy_configured_root() -> Result<PathBuf, String> {
 }
 
 pub fn load() -> Result<Workspace, String> {
-    // Explicit legacy fixture/installation override remains valid during the
-    // coordinated app migration. A present canonical config is otherwise authoritative.
-    let configured = if env::var_os("NEO_WORKSPACE_CONFIG").is_some() {
-        legacy_configured_root()?
-    } else {
-        match crate::config::configured_workspace()? {
-            Some(root) => root,
-            None => legacy_configured_root()?,
-        }
+    // A canonical file, once present, is authoritative. The legacy override
+    // only selects the pre-migration input, never a competing saved config.
+    let configured = match crate::config::configured_workspace()? {
+        Some(root) => root,
+        None => legacy_configured_root()?,
     };
     let root = env::var_os("NEO_ROOT")
         .map(PathBuf::from)

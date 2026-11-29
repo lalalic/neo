@@ -14,7 +14,7 @@ def load_workspace_config() -> dict[str, object]:
     neo_home = Path(os.environ.get('NEO_HOME', Path.home() / '.neo'))
     if not neo_home.is_absolute():
         raise ValueError('NEO_HOME must be an absolute path')
-    if 'NEO_WORKSPACE_CONFIG' not in os.environ and (neo_home / 'config.toml').exists():
+    if (neo_home / 'config.toml').exists() or (neo_home / 'config.toml').is_symlink():
         harness = Path(__file__).resolve().parents[3]
         bundled = harness / 'bin/neo'
         executable = str(bundled) if bundled.is_file() else shutil.which('neo')

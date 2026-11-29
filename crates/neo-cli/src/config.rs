@@ -48,7 +48,7 @@ struct NeoConfig {
 }
 
 impl NeoConfig {
-    fn parse(path: &Path) -> Result<Option<Self>, String> {
+    fn read(path: &Path) -> Result<Option<(Self, String)>, String> {
         let data = match fs::read_to_string(path) {
             Ok(data) => data,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -57,15 +57,21 @@ impl NeoConfig {
         // Parser diagnostics may contain configuration values; do not echo them.
         let config: Self = toml::from_str(&data)
             .map_err(|_| format!("Invalid Neo TOML configuration at {}", path.display()))?;
-        config.validate()?;
-        Ok(Some(config))
+        config.validate_schema()?;
+        Ok(Some((config, data)))
     }
 
-    fn validate(&self) -> Result<(), String> {
+    fn parse(path: &Path) -> Result<Option<Self>, String> {
+        Self::read(path).map(|value| value.map(|(config, _)| config))
+    }
+
+    fn validate_schema(&self) -> Result<(), String> {
         if self.schema_version != 1 {
             return Err("Unsupported Neo configuration schema version".into());
         }
-        validate_root(&self.workspace.neo_root)?;
+        if !self.workspace.neo_root.is_absolute() {
+            return Err("NEO_ROOT must be an absolute path".into());
+        }
         if self.sections.values().any(|value| !value.is_table()) {
             return Err("Neo configuration sections must be tables".into());
         }
@@ -122,15 +128,15 @@ fn update(
         .map_err(|e| format!("Cannot lock Neo configuration: {e}"))?;
     // Read and update while holding a separate stable lock file, not the
     // replaceable config inode. All writes are full atomic replacements.
-    let before = NeoConfig::parse(&paths.config)?;
-    let config = change(before.clone())?;
-    config.validate()?;
-    let data = if let Some(previous) = before {
+    let before = NeoConfig::read(&paths.config)?;
+    let config = change(before.as_ref().map(|(config, _)| config.clone()))?;
+    config.validate_schema()?;
+    validate_root(&config.workspace.neo_root)?;
+    let data = if let Some((previous, raw)) = before {
         if previous.workspace.neo_root == config.workspace.neo_root {
             return Ok(config);
         }
         // Preserve manually authored comments and all unrelated sections.
-        let raw = fs::read_to_string(&paths.config).map_err(|e| e.to_string())?;
         let mut document = raw
             .parse::<toml_edit::DocumentMut>()
             .map_err(|_| "Invalid Neo TOML configuration".to_string())?;
@@ -168,7 +174,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
     match args.iter().map(String::as_str).collect::<Vec<_>>().as_slice() {
         ["path"] => Ok(paths.config.display().to_string()),
         ["validate"] => {
-            NeoConfig::parse(&paths.config)?.ok_or("Neo configuration does not exist; run neo config migrate")?;
+            let config = NeoConfig::parse(&paths.config)?.ok_or("Neo configuration does not exist; run neo config migrate")?;
+            validate_root(&config.workspace.neo_root)?;
             Ok("valid".into())
         }
         ["workspace"] => {

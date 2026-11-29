@@ -151,3 +151,56 @@ fn simultaneous_processes_cannot_truncate_config_or_other_sections() {
         .unwrap()
         .contains("enabled = true"));
 }
+
+#[test]
+fn missing_workspace_can_be_repaired_and_effective_override_still_works() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    fs::remove_dir(&f.first).unwrap();
+    assert!(!f.run(&["config", "validate"]).status.success());
+    assert!(!f.run(&["workspace", "show"]).status.success());
+    let output = f
+        .cmd()
+        .env("NEO_ROOT", &f.second)
+        .args(["workspace", "show"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let saved = f.ok(&[
+        "config",
+        "set",
+        "workspace.neoRoot",
+        f.second.to_str().unwrap(),
+    ]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&saved).unwrap()["neoRoot"],
+        f.second.to_str().unwrap()
+    );
+    f.ok(&["config", "validate"]);
+}
+
+#[test]
+fn legacy_override_cannot_shadow_canonical_configuration() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    f.ok(&[
+        "config",
+        "set",
+        "workspace.neoRoot",
+        f.second.to_str().unwrap(),
+    ]);
+    let o = f
+        .cmd()
+        .env(
+            "NEO_WORKSPACE_CONFIG",
+            f.home.join(".config/neo/workspace.json"),
+        )
+        .args(["workspace", "show"])
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    assert_eq!(
+        serde_json::from_slice::<Value>(&o.stdout).unwrap()["neoRoot"],
+        f.second.to_str().unwrap()
+    );
+}
