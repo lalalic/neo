@@ -2,7 +2,7 @@
 
 The shared executable `run-visioner.mjs` owns inference configuration and metadata
 reuse; Markcut owns normalization, frame sampling, prompts, STT and segmentation.
-The default adapter invokes native `agents-relay infer` directly
+The legacy product adapter invokes native `agents-relay infer` directly
 with capability facts, hard `reasoning: low`, and verified eligible Codex profiles.
 No source data or prompt goes to the routing decision engine. It runs exactly the
 selected provider/model/profile through Codex with low reasoning and a read-only
@@ -23,13 +23,13 @@ explicitly choose it; it is no longer the shared default.
 
 ## Markcut execution profiles
 
-The Harness ships `profiles/prototype.json` and `profiles/product.json` with
+The Harness ships `profiles/prototype.json`, `profiles/product.json` and `profiles/product-bailian.json` with
 its shared Visioner. Obtain the installed root using `neo workspace show`
 (`harnessRoot`, not the configurable Projects root). For example:
 
 ```sh
 harness=$(neo workspace show | node -p 'JSON.parse(require("node:fs").readFileSync(0,"utf8")).harnessRoot')
-markcut vision ./media --profile "$harness/agents/visioner-adapters/profiles/product.json"
+markcut vision ./media --profile "$harness/agents/visioner-adapters/profiles/product-bailian.json"
 markcut render video.md --profile "$harness/agents/visioner-adapters/profiles/product.json"
 ```
 
@@ -50,10 +50,10 @@ interface, not semantic inference. Provider credentials and source transfer
 permission remain prerequisites; product FLUX generation requires compatible
 local resources. Direct CLI template flags override the selected file.
 
-Visioner defaults to product; explicit, source-authorized product-bailian is also supported. The specialized `product-elevenlabs.json` profile extends product and changes only STT to ElevenLabs Scribe v3. It is selected directly by authorized project callers (see the [Scribe Skill](../../skills/elevenlabs-stt/SKILL.md)); it must not be selected before source-specific cloud and cost authorization. Prototype
+Visioner defaults to product-bailian for fresh inference; explicit product remains supported. Previously verified metadata is reused when no profile is explicitly selected, without submitting another cloud request. The specialized `product-elevenlabs.json` profile extends product and changes only STT to ElevenLabs Scribe v3. It is selected directly by authorized project callers (see the [Scribe Skill](../../skills/elevenlabs-stt/SKILL.md)); it must not be selected before source-specific cloud and cost authorization. Prototype
 is for Editor/draft work, not Visioner. Project Shortcuts need not pass a profile;
 explicit `profile: 'product'` is accepted; `product-bailian` requires both `externalTransferAuthorized: true` and `bailianTransferAuthorized: true`.
-Authorized direct adapter overrides and valid metadata reuse remain supported.
+A complete pair of explicit local adapter overrides selects the legacy product template base, not a fallback. Bailian never silently falls back to another provider. Valid metadata reuse and normalize-only need no new cloud authorization.
 Fresh routed inference requires project authorization for external transfer.
 
 Full Markcut Vision prepares authorized independent working copies in place,
@@ -64,4 +64,4 @@ alone does not establish that result. Keep external capture archives separate.
 
 Tests: `node --test agents/visioner-adapters/*.test.mjs`.
 
-The [Bailian Vision Skill](../../skills/bailian-vision/SKILL.md) describes the optional product-bailian profile, model-specific prompts, upload limits and private ASR evidence. Use Markcut with prompt override support.
+The [Bailian Vision Skill](../../skills/bailian-vision/SKILL.md) describes the default product-bailian profile, model-specific prompts, upload limits and private ASR evidence. Use Markcut with prompt override support.

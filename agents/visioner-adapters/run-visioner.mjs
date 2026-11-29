@@ -32,27 +32,31 @@ function customInferenceArgs({adapterCommand, agentCommand}) {
 }
 
 export async function runVisioner({folder, execute, cli=['markcut'], contextText='', allowInference=true,
-  adapterCommand, agentCommand, profile='product', externalTransferAuthorized=false, bailianTransferAuthorized=false}) {
+  adapterCommand, agentCommand, profile, externalTransferAuthorized=false, bailianTransferAuthorized=false}) {
+  // Explicit local adapters remain a deliberate offline route, not a cloud fallback.
+  const implicitProfile = profile === undefined;
+  if (implicitProfile) profile = adapterCommand!==undefined && agentCommand!==undefined ? 'product' : 'product-bailian';
   if(!['product','product-bailian'].includes(profile))throw Error('Visioner requires the product or product-bailian Markcut profile');
-  if(profile==='product-bailian' && (bailianTransferAuthorized!==true || externalTransferAuthorized!==true || adapterCommand!==undefined || agentCommand!==undefined))
-    throw Error('Bailian requires explicit source-specific transfer authorization and unmodified adapters');
+  if(profile==='product-bailian' && (adapterCommand!==undefined || agentCommand!==undefined))
+    throw Error('Bailian requires unmodified adapters; select product for custom adapters');
   const profileArgs=['--profile',resolveMarkcutProfile(profile)];
   const files = readdirSync(folder).filter(file=>
     [...IMAGE_EXTS,...VIDEO_EXTS].includes(extname(file).toLowerCase()) && statSync(join(folder,file)).isFile()).sort();
   if (!files.length) throw Error('Media folder has no images or videos');
   const path = join(folder,'metadata.json');
   const read = async () => {try{return JSON.parse(await readFile(path,'utf8'))}catch{return {}}};
-  const validSpeech = perception => {
-    if (profile!=='product-bailian') return true;
+  const validSpeech = (perception, evidenceProfile) => {
+    if (evidenceProfile!=='product-bailian') return true;
     if (perception.speechStatus==='no-audio') return perception.subtitle===null;
     if (!['supplied','transcribed'].includes(perception.speechStatus) || typeof perception.subtitle!=='string') return false;
     return /^(?:\.normalized\/)?[^/]+\.vtt$/.test(perception.subtitle) && existsSync(join(folder,perception.subtitle));
   };
-  const complete = metadata => files.every(file=>{
+  const complete = (metadata, allowExistingProfile=implicitProfile) => files.every(file=>{
     const item=metadata[file];
-    return (profile==='product-bailian' ? item?._visionProfile === profile : item?._visionProfile !== 'product-bailian') && typeof item?.perception?.desc==='string' && !!item.perception.desc.trim() &&
+    const evidenceProfile = item?._visionProfile === 'product-bailian' ? 'product-bailian' : 'product';
+    return (allowExistingProfile || evidenceProfile===profile) && typeof item?.perception?.desc==='string' && !!item.perception.desc.trim() &&
       (!VIDEO_EXTS.has(extname(file).toLowerCase()) || (item.perception.segments &&
-        typeof item.perception.segments==='object'&&!Array.isArray(item.perception.segments)&& validSpeech(item.perception)));
+        typeof item.perception.segments==='object'&&!Array.isArray(item.perception.segments)&& validSpeech(item.perception,evidenceProfile)));
   });
   // A legacy perception cache without the full Vision preparation receipt
   // must go through Markcut once; never reimplement preparation here.
@@ -66,21 +70,23 @@ export async function runVisioner({folder, execute, cli=['markcut'], contextText
   });
   if(!Array.isArray(cli)||!cli.length||cli.some(s=>typeof s!=='string'))throw Error('Invalid Markcut CLI');
   if(typeof execute!=='function')throw Error('Visioner requires Markcut command runner');
-  let metadata=await read(), invoked=false;
+  let metadata=await read(), invoked=false, inferred=false;
   if(!complete(metadata)||!prepared(metadata)){
     if(!allowInference)throw Error('Vision metadata requires perception and inference was disabled');
+    if(profile==='product-bailian' && (bailianTransferAuthorized!==true || externalTransferAuthorized!==true))
+      throw Error('Bailian requires explicit source-specific authorized external transfer and paid processing approval');
     if(!externalTransferAuthorized && (adapterCommand===undefined || agentCommand===undefined))
       throw Error('Codex inference requires project-authorized external transfer or explicit local adapters');
     const args=[...cli,'vision',folder];
     if(contextText)args.push('--instruct',contextText);
     await execute([...args,...profileArgs,...customInferenceArgs({adapterCommand,agentCommand})]);
-    invoked=true;metadata=await read();
+    invoked=true;inferred=true;metadata=await read();
   }
   if(!normalized(metadata)){
     await execute([...cli,'vision',folder,'--normalize-only',...profileArgs]);
     invoked=true;metadata=await read();
   }
-  if(!complete(metadata))throw Error('Markcut Vision metadata incomplete: missing source descriptions or segments');
+  if(!complete(metadata, implicitProfile && !inferred))throw Error('Markcut Vision metadata incomplete: missing source descriptions or segments');
   if(!prepared(metadata))throw Error('Markcut Vision source preparation incomplete');
   return {path,metadata,markcut:{invoked,reused:!invoked}};
 }
