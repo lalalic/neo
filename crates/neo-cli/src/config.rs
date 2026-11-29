@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     env, fs,
-    io::{self, Write},
+    io::{self, Read, Write},
     os::unix::fs::{OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
@@ -49,11 +49,30 @@ struct NeoConfig {
 
 impl NeoConfig {
     fn read(path: &Path) -> Result<Option<(Self, String)>, String> {
-        let data = match fs::read_to_string(path) {
-            Ok(data) => data,
+        // Reject symlinks, FIFOs, devices and overlarge files before parsing.
+        // O_NONBLOCK prevents an unexpected FIFO from hanging the CLI.
+        const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
+        let file = match fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(path)
+        {
+            Ok(file) => file,
             Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(e) => return Err(format!("Cannot read Neo config: {e}")),
         };
+        let info = file.metadata().map_err(|e| e.to_string())?;
+        if !info.is_file() || info.len() > MAX_CONFIG_BYTES {
+            return Err("Invalid or oversized Neo configuration file".into());
+        }
+        let mut bytes = Vec::new();
+        file.take(MAX_CONFIG_BYTES + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|e| e.to_string())?;
+        if bytes.len() as u64 > MAX_CONFIG_BYTES {
+            return Err("Oversized Neo configuration file".into());
+        }
+        let data = String::from_utf8(bytes).map_err(|_| "Neo configuration must be UTF-8")?;
         // Parser diagnostics may contain configuration values; do not echo them.
         let config: Self = toml::from_str(&data)
             .map_err(|_| format!("Invalid Neo TOML configuration at {}", path.display()))?;
@@ -122,8 +141,12 @@ fn update(
         .create(true)
         .truncate(false)
         .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(lock_path)
         .map_err(|e| e.to_string())?;
+    if !lock.metadata().map_err(|e| e.to_string())?.is_file() {
+        return Err("Invalid Neo configuration lock file".into());
+    }
     lock.lock()
         .map_err(|e| format!("Cannot lock Neo configuration: {e}"))?;
     // Read and update while holding a separate stable lock file, not the

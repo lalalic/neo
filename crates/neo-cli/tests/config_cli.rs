@@ -204,3 +204,57 @@ fn legacy_override_cannot_shadow_canonical_configuration() {
         f.second.to_str().unwrap()
     );
 }
+
+#[test]
+fn unsafe_config_and_lock_paths_never_modify_the_target_or_fall_back() {
+    use std::os::unix::fs::symlink;
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    let saved = fs::read_to_string(f.config()).unwrap();
+    let target = f.neo_home.join("target.toml");
+    fs::rename(f.config(), &target).unwrap();
+    symlink(&target, f.config()).unwrap();
+    assert!(!f.run(&["workspace", "show"]).status.success());
+    assert!(!f
+        .run(&[
+            "config",
+            "set",
+            "workspace.neoRoot",
+            f.second.to_str().unwrap()
+        ])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(&target).unwrap(), saved);
+    fs::remove_file(f.config()).unwrap();
+    symlink(f.neo_home.join("not-present"), f.config()).unwrap();
+    assert!(
+        !f.run(&["workspace", "show"]).status.success(),
+        "dangling link must not select legacy config"
+    );
+    fs::remove_file(f.config()).unwrap();
+    fs::rename(&target, f.config()).unwrap();
+    let lock = f.neo_home.join("config.lock");
+    fs::remove_file(&lock).unwrap();
+    symlink(&f.config(), &lock).unwrap();
+    assert!(!f
+        .run(&[
+            "config",
+            "set",
+            "workspace.neoRoot",
+            f.second.to_str().unwrap()
+        ])
+        .status
+        .success());
+    assert_eq!(fs::read_to_string(f.config()).unwrap(), saved);
+}
+
+#[test]
+fn oversized_and_nonregular_configuration_is_rejected() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    fs::write(f.config(), vec![b' '; 1024 * 1024 + 1]).unwrap();
+    assert!(!f.run(&["config", "validate"]).status.success());
+    fs::remove_file(f.config()).unwrap();
+    fs::create_dir(f.config()).unwrap();
+    assert!(!f.run(&["workspace", "show"]).status.success());
+}

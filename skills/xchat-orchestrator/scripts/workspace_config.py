@@ -14,7 +14,12 @@ def load_workspace_config() -> dict[str, object]:
     neo_home = Path(os.environ.get('NEO_HOME', Path.home() / '.neo'))
     if not neo_home.is_absolute():
         raise ValueError('NEO_HOME must be an absolute path')
-    if (neo_home / 'config.toml').exists() or (neo_home / 'config.toml').is_symlink():
+    try:
+        (neo_home / 'config.toml').lstat()
+        canonical_present = True
+    except FileNotFoundError:
+        canonical_present = False
+    if canonical_present:
         harness = Path(__file__).resolve().parents[3]
         bundled = harness / 'bin/neo'
         executable = str(bundled) if bundled.is_file() else shutil.which('neo')
@@ -22,9 +27,9 @@ def load_workspace_config() -> dict[str, object]:
             raise ValueError('Shared Neo config manager unavailable')
         try:
             result = subprocess.run([executable, 'config', 'workspace'], check=True,
-                                    capture_output=True, text=True)
+                                    capture_output=True, text=True, timeout=30)
             config = json.loads(result.stdout)
-        except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
+        except (OSError, subprocess.SubprocessError, json.JSONDecodeError) as exc:
             raise ValueError('Shared Neo config manager could not read workspace') from exc
     else:
         path = Path(os.environ.get('NEO_WORKSPACE_CONFIG', Path.home() / '.config/neo/workspace.json')).expanduser()
