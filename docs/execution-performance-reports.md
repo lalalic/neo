@@ -17,12 +17,10 @@ shared report normalizer.
 - **Duration:** Task active time is the sum of distinct attempt start-to-terminal
   intervals. Missing start or terminal timestamps make it UNKNOWN. Job elapsed
   time requires authoritative Job execution start and terminal timestamps.
-  Current Relay Job records and event history do not expose those endpoints, so
-  `job.wallClockMs` is null and the viewer shows N/A; Task attempt, Job creation,
-  and Job update times are not substitutes.
+  Relay records `executionStartedAt` at activation and `executionEndedAt` at terminal transition. Older records without either endpoint have null `job.wallClockMs` and N/A in the viewer; Task attempt, Job creation, and Job update times are not substitutes.
 - **Tool calls:** one per observed invocation, including calls that failed.
   Category counts classify each call by recorded tool name or recognizable
-  command. Unrecognized commands remain `execute` or `other`.
+  command. Native shell calls and static literal commands within Codex code-mode `exec` are recognized; dynamic code is never evaluated. Unrecognized commands remain `execute` or `other`.
 - **Reads / files:** a read is a conservative recognized file operand in an
   observed trace call. This is not a filesystem audit. Repeated operands in
   separate calls count repeatedly; unique files use full paths, so equal
@@ -31,8 +29,7 @@ shared report normalizer.
   `ast-grep` command segments, plus tools whose recorded name identifies a
   search operation. Query rows retain safe observed command/query text and
   count repeated segments or tool calls.
-- **Tokens:** use the final cumulative Codex token snapshot once per attempt;
-  sum distinct attempts. Cached input remains a subset of input; show its
+- **Tokens:** use the final cumulative Codex token snapshot minus the previous turn baseline for each exact execution-bound turn; sum distinct attempts. Reused threads are sliced by verified turn markers and the unique user assignment binding. Missing baselines, counter resets, or open turns leave token totals unknown. Cached input remains a subset of input; show its
   percentage only when input is known and nonzero. Missing fields or unsupported
   trace coverage produce UNKNOWN rather than a fabricated zero.
 - **Coverage:** an observed empty call list is zero. An absent trace is UNKNOWN;
@@ -40,7 +37,7 @@ shared report normalizer.
   partial and token totals UNKNOWN. File coverage is partial when command
   operands could not be classified; search coverage counts recognized search
   commands and search-named tools. Credential-like path or command text is withheld, and a
-  withheld path makes the distinct-path count UNKNOWN.
+  withheld path makes the exact distinct-path count UNKNOWN; the viewer shows a lower bound of recognized non-withheld paths. When any trace is missing, known partial counts remain visible with execution coverage.
 
 Trace collection remains local, read-only, and bounded to 256 MiB per trace;
 output uses the existing private report directory, HTML escaping, and argument
@@ -56,8 +53,7 @@ It validates the JSON receipt's `jobId`, `repository`, `selection.taskId`, null
 `selection.executionId`, and string `html`, then returns `jobId`, `taskId`,
 `capturedAt`, `html`, and `cached`. Keep the receipt structured JSON; do not
 print raw HTML or change the scoped fields without updating that consumer.
-Template version 3 invalidates cached version 2 reports after the Job duration
-semantics change.
+Template version 4 invalidates earlier reports after the per-turn trace and elapsed-time changes.
 
 ## Validation evidence
 

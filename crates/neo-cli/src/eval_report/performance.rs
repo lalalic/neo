@@ -48,38 +48,42 @@ fn call_kind(tool: &str, args: &Value) -> &'static str {
             .as_str()
             .or_else(|| parsed.as_ref().and_then(|v| v["cmd"].as_str()))
             .unwrap_or("");
-        if cmd
-            .split(|c: char| matches!(c, ';' | '|' | '&' | '\n'))
-            .any(is_search)
-        {
-            "search"
-        } else if cmd
-            .split(|c: char| matches!(c, ';' | '|' | '&' | '\n'))
-            .any(is_edit)
-        {
-            "edit"
-        } else if cmd
-            .split(|c: char| matches!(c, ';' | '|' | '&' | '\n'))
-            .any(|part| {
-                let first = part
-                    .split_whitespace()
-                    .next()
-                    .unwrap_or("")
-                    .rsplit('/')
-                    .next()
-                    .unwrap_or("");
-                matches!(
-                    first,
-                    "cat" | "head" | "tail" | "less" | "more" | "sed" | "awk" | "nl" | "jq"
-                )
-            })
-        {
-            "read"
-        } else {
-            "execute"
-        }
+        shell_kind(cmd)
     } else {
         "other"
+    }
+}
+
+pub(super) fn shell_kind(cmd: &str) -> &'static str {
+    if cmd
+        .split(|c: char| matches!(c, ';' | '|' | '&' | '\n'))
+        .any(is_search)
+    {
+        "search"
+    } else if cmd
+        .split(|c: char| matches!(c, ';' | '|' | '&' | '\n'))
+        .any(is_edit)
+    {
+        "edit"
+    } else if cmd
+        .split(|c: char| matches!(c, ';' | '|' | '&' | '\n'))
+        .any(|part| {
+            let first = part
+                .split_whitespace()
+                .next()
+                .unwrap_or("")
+                .rsplit('/')
+                .next()
+                .unwrap_or("");
+            matches!(
+                first,
+                "cat" | "head" | "tail" | "less" | "more" | "sed" | "awk" | "nl" | "jq"
+            )
+        })
+    {
+        "read"
+    } else {
+        "execute"
     }
 }
 
@@ -90,7 +94,13 @@ pub(super) fn call_category(call: &Value) -> &'static str {
     {
         return "search";
     }
-    call_kind(call["tool"].as_str().unwrap_or(""), &call["arguments"])
+    match call["commandCategory"].as_str() {
+        Some("search") => "search",
+        Some("edit") => "edit",
+        Some("read") => "read",
+        Some("execute") => "execute",
+        _ => call_kind(call["tool"].as_str().unwrap_or(""), &call["arguments"]),
+    }
 }
 
 fn search_commands(call: &Value) -> Vec<String> {
@@ -169,6 +179,10 @@ pub(super) fn summarize(attempts: &[Value]) -> Value {
     let mut searches = BTreeMap::new();
     let mut tools = BTreeMap::new();
     let mut unknown_calls = attempts.is_empty();
+    let mut observed = 0u64;
+    let mut input_observed = 0u64;
+    let mut output_observed = 0u64;
+    let mut cached_observed = 0u64;
     let mut unknown_unique_paths = false;
     let mut file_partial = false;
     let mut durations = 0u64;
@@ -201,7 +215,13 @@ pub(super) fn summarize(attempts: &[Value]) -> Value {
             partial = true;
             continue;
         };
-        if trace["malformed"].as_u64().unwrap_or(0) > 0 {
+        observed += 1;
+        let valid_usage = trace["malformed"].as_u64().unwrap_or(0) == 0;
+        if trace["turnComplete"] == false {
+            partial = true;
+            file_partial = true;
+        }
+        if !valid_usage {
             partial = true;
             file_partial = true;
             input_known = false;
@@ -222,7 +242,8 @@ pub(super) fn summarize(attempts: &[Value]) -> Value {
             for file in call["files"].as_array().into_iter().flatten() {
                 reads += 1;
                 let path = file["path"].as_str().unwrap_or("UNKNOWN");
-                if path.contains("credential-like evidence withheld")
+                if path == "UNKNOWN"
+                    || path.contains("credential-like evidence withheld")
                     || path.contains("[truncated]")
                 {
                     unknown_unique_paths = true;
@@ -235,23 +256,37 @@ pub(super) fn summarize(attempts: &[Value]) -> Value {
             }
         }
         let usage = &trace["tokenUsage"];
-        if let Some(i) = usage["input_tokens"].as_u64() {
+        if let Some(i) = usage["input_tokens"].as_u64().filter(|_| valid_usage) {
+            input_observed += 1;
             input = input.saturating_add(i);
         } else {
             input_known = false;
         }
-        if let Some(o) = usage["output_tokens"].as_u64() {
+        if let Some(o) = usage["output_tokens"].as_u64().filter(|_| valid_usage) {
+            output_observed += 1;
             output = output.saturating_add(o);
         } else {
             output_known = false;
         }
-        if let Some(c) = usage["cached_input_tokens"].as_u64() {
+        if let Some(c) = usage["cached_input_tokens"]
+            .as_u64()
+            .filter(|_| valid_usage)
+        {
+            cached_observed += 1;
             cached = cached.saturating_add(c);
         } else {
             cached_known = false;
         }
     }
     let unique_files = files.len();
+    let observed_unique_files = files
+        .keys()
+        .filter(|p| {
+            !p.contains("credential-like evidence withheld")
+                && !p.contains("[truncated]")
+                && *p != "UNKNOWN"
+        })
+        .count();
     let token_known = input_known && output_known && cached_known;
     let token_coverage = if token_known {
         "complete"
@@ -269,6 +304,14 @@ pub(super) fn summarize(attempts: &[Value]) -> Value {
         Value::Null
     };
     json!({
+        "observedAttempts": observed, "totalAttempts": attempt_ids.len(),
+        "observedToolCalls": if observed>0 {json!(calls)} else {Value::Null},
+        "observedReads": if observed>0 {json!(reads)} else {Value::Null},
+        "observedUniqueFiles": if observed>0 {json!(observed_unique_files)} else {Value::Null},
+        "observedSearches": if observed>0 {json!(searches.values().sum::<u64>())} else {Value::Null},
+        "observedInputTokens": if input_observed>0 {json!(input)} else {Value::Null},
+        "observedOutputTokens": if output_observed>0 {json!(output)} else {Value::Null},
+        "observedCachedInputTokens": if cached_observed>0 {json!(cached)} else {Value::Null},
         "toolCalls": if unknown_calls { Value::Null } else { json!(calls) },
         "reads": if unknown_calls { Value::Null } else { json!(reads) },
         "uniqueFiles": if unknown_calls || unknown_unique_paths { Value::Null } else { json!(unique_files) },
@@ -382,7 +425,23 @@ mod tests {
         ]);
         assert_eq!(withheld["reads"], 1);
         assert!(withheld["uniqueFiles"].is_null());
+        assert_eq!(withheld["observedUniqueFiles"], 0);
         assert_eq!(withheld["fileCoverage"], "partial");
+    }
+
+    #[test]
+    fn mixed_coverage_preserves_observed_lower_bounds() {
+        let rows = [
+            json!({"executionId":"a","trace":{"calls":[{"tool":"read","files":[{"path":"/a.rs"}]}],"tokenUsage":{"input_tokens":10,"output_tokens":2,"cached_input_tokens":4}}}),
+            json!({"executionId":"b","trace":{"toolCoverage":"UNKNOWN"}}),
+        ];
+        let metrics = summarize(&rows);
+        assert!(metrics["toolCalls"].is_null());
+        assert_eq!(metrics["observedToolCalls"], 1);
+        assert_eq!(metrics["observedUniqueFiles"], 1);
+        assert_eq!(metrics["observedInputTokens"], 10);
+        assert_eq!(metrics["observedAttempts"], 1);
+        assert_eq!(metrics["totalAttempts"], 2);
     }
 
     #[test]

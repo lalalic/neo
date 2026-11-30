@@ -1,4 +1,4 @@
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{
     fs,
     os::unix::fs::PermissionsExt,
@@ -35,14 +35,12 @@ impl Fixture {
         fs::write(project.join("README.md"), "fixture").unwrap();
         fs::write(project.join("graph.mmd"), "flowchart TD").unwrap();
         fs::write(project.join("src/a.rs"), "fn sample() {}").unwrap();
-        assert!(
-            Command::new("git")
-                .args(["init", "--quiet"])
-                .current_dir(&project)
-                .status()
-                .unwrap()
-                .success()
-        );
+        assert!(Command::new("git")
+            .args(["init", "--quiet"])
+            .current_dir(&project)
+            .status()
+            .unwrap()
+            .success());
 
         let execution = "11111111-1111-4111-8111-111111111111";
         let thread = "22222222-2222-4222-8222-222222222222";
@@ -163,7 +161,7 @@ fn cli_viewer_generates_job_and_task_reports_from_fixture_trace_and_refreshes_ca
     assert_eq!(job["taskCount"], 1);
     let job_data: Value =
         serde_json::from_slice(&fs::read(job["data"].as_str().unwrap()).unwrap()).unwrap();
-    assert_eq!(job_data["reportTemplateVersion"], 3);
+    assert_eq!(job_data["reportTemplateVersion"], 4);
     let jm = &job_data["tasks"][0]["metrics"];
     assert_eq!(jm["toolCalls"], 1);
     assert_eq!(jm["reads"], 1);
@@ -216,12 +214,25 @@ fn cli_viewer_generates_job_and_task_reports_from_fixture_trace_and_refreshes_ca
     assert_eq!(latest["selection"]["taskId"], "2");
     assert!(latest["selection"]["executionId"].is_null());
     assert!(latest["html"].is_string());
-    assert!(
-        latest["html"]
-            .as_str()
-            .unwrap()
-            .contains("Task performance report")
-    );
+    assert!(latest["html"]
+        .as_str()
+        .unwrap()
+        .contains("Task performance report"));
     assert!(latest["html"].as_str().unwrap().contains("/src/a.rs"));
     println!("fixture viewer generation: Job {job_ms} ms, Task {task_ms} ms");
+}
+
+#[test]
+fn cli_viewer_uses_relay_job_execution_endpoints_when_present() {
+    let fixture = Fixture::new();
+    let mut input: Value = serde_json::from_slice(&fs::read(&fixture.job_file).unwrap()).unwrap();
+    input["executionStartedAt"] = json!("2026-11-28T09:59:30Z");
+    input["executionEndedAt"] = json!("2026-11-28T10:01:00Z");
+    fs::write(&fixture.job_file, input.to_string()).unwrap();
+    let (receipt, _) = fixture.run(false, false);
+    let data: Value =
+        serde_json::from_slice(&fs::read(receipt["data"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(data["job"]["wallClockMs"], 90000);
+    assert_eq!(data["job"]["metrics"]["durationMs"], 90000);
+    assert!(receipt["html"].as_str().unwrap().contains("1m 30s"));
 }

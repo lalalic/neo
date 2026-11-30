@@ -41,6 +41,18 @@ pub(super) fn build(
     home: &Path,
 ) -> Value {
     let (adapter, provenance) = attempt_adapter(task, history, last);
+    if adapter.is_none() && recorded_adapter(task) == Some("codex") {
+        if let Some(thread) = thread {
+            if let Ok(mut report) =
+                trace::locate(home, thread).and_then(|p| trace::analyze(&p, thread, binding))
+            {
+                report["reportBuilder"] = json!("codex-jsonl");
+                report["harness"] = json!("codex");
+                report["harnessProvenance"] = json!("verified historical execution binding");
+                return report;
+            }
+        }
+    }
     let (builder, mut report) = match adapter {
         Some("codex") => (
             "codex-jsonl",

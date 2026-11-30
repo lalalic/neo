@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 use trace::{excerpt, s};
-const REPORT_TEMPLATE_VERSION: u64 = 3;
+const REPORT_TEMPLATE_VERSION: u64 = 4;
 fn cli(args: &[&str]) -> Result<Value, String> {
     let mut cmd = Command::new(crate::prompt_parts_client::relay_cli()?);
     cmd.args(args);
@@ -180,11 +180,8 @@ fn task_report(
             .as_str()
             .filter(|s| !s.is_empty())
             .or_else(|| {
-                if last {
-                    t["threadId"].as_str().filter(|s| !s.is_empty())
-                } else {
-                    None
-                }
+                // The builder must prove the exact execution binding in the candidate trace.
+                t["threadId"].as_str().filter(|s| !s.is_empty())
             });
         let rows = events["rows"]
             .as_array()
@@ -205,13 +202,18 @@ fn task_report(
             .cloned()
             .unwrap_or(Value::Null);
         let trace = builders::build(t, &h, last, thread, &binding, home);
+        let verified_thread =
+            if last || h["threadId"].as_str().is_some() || trace["binding"] == binding {
+                thread
+            } else {
+                None
+            };
         attempts.push(json!({"executionId":eid,"attempt":h["attempt"],"startedAt":h["startedAt"],"terminal":terminal,
-            "durationMs":duration(&h["startedAt"],&terminal["timestamp"]),"threadId":thread,"events":rows,"trace":trace}));
+            "durationMs":duration(&h["startedAt"],&terminal["timestamp"]),"threadId":verified_thread,"events":rows,"trace":trace}));
     }
     let mut metrics = performance::summarize(&attempts);
-    let selected_finished_attempt = execution.is_some()
-        && attempts.len() == 1
-        && attempts[0]["durationMs"].as_u64().is_some();
+    let selected_finished_attempt =
+        execution.is_some() && attempts.len() == 1 && attempts[0]["durationMs"].as_u64().is_some();
     if !performance::terminal_task_state(s(t, "state")) && !selected_finished_attempt {
         metrics["durationMs"] = Value::Null;
         metrics["durationCoverage"] = json!("partial/UNKNOWN");
@@ -248,7 +250,7 @@ fn esc(s: &str) -> String {
 }
 fn val(v: &Value) -> String {
     if v.is_null() {
-        "UNKNOWN".into()
+        "—".into()
     } else if let Some(s) = v.as_str() {
         esc(s)
     } else {
@@ -261,6 +263,32 @@ fn html(report: &Value) -> String {
     } else {
         job_html(report)
     }
+}
+
+fn readable_duration(v: &Value) -> Value {
+    let Some(ms) = v.as_u64() else {
+        return json!("N/A");
+    };
+    let sec = ms / 1000;
+    if sec >= 3600 {
+        json!(format!("{}h {}m {}s", sec / 3600, sec / 60 % 60, sec % 60))
+    } else if sec >= 60 {
+        json!(format!("{}m {}s", sec / 60, sec % 60))
+    } else if sec > 0 {
+        json!(format!("{:.1}s", ms as f64 / 1000.0))
+    } else {
+        json!(format!("{ms}ms"))
+    }
+}
+
+fn known_metric(metrics: &Value, key: &str, observed: &str) -> Value {
+    if !metrics[key].is_null() {
+        return metrics[key].clone();
+    }
+    if let Some(n) = metrics[observed].as_u64() {
+        return json!(format!("≥{n} (partial)"));
+    }
+    json!("—")
 }
 
 fn stat(label: &str, value: &Value, coverage: Option<&Value>) -> String {
@@ -287,7 +315,7 @@ fn cache_percent(metrics: &Value) -> String {
     metrics["cachedInputPercent"]
         .as_f64()
         .map(|n| format!("{n:.1}%"))
-        .unwrap_or_else(|| "UNKNOWN".into())
+        .unwrap_or_else(|| "—".into())
 }
 
 fn job_html(report: &Value) -> String {
@@ -304,49 +332,49 @@ fn job_html(report: &Value) -> String {
         .max()
         .unwrap_or(0)
         .max(1);
-    let wall_clock = report["job"]["wallClockMs"]
-        .as_u64()
-        .map(|value| json!(value))
-        .unwrap_or_else(|| json!("N/A"));
+    let wall_clock = readable_duration(&report["job"]["wallClockMs"]);
+    let jm = &report["job"]["metrics"];
     let _ = write!(
         h,
-        "<h1>Job {} · {}</h1><p class=muted>State: {} · Captured {}</p><div class=stats>{}{}{}{}{}{}</div><p class=muted>Job elapsed time is UNKNOWN when Relay does not provide Job-level execution start and terminal timestamps. It is never inferred from Task attempts or metadata timestamps.</p><h2>Tasks</h2><table>{}",
+        "<h1>Job {} · {}</h1><p class=muted>State: {} · Captured {}</p><div class=stats>{}{}{}{}{}{}</div><p class=muted>Job elapsed requires Relay Job-level execution start and terminal timestamps. Trace coverage: {}/{} executions. Partial counts are observed lower bounds; — means unavailable.</p><h2>Tasks</h2><table>{}",
         val(&report["job"]["id"]),
         val(&report["job"]["title"]),
         val(&report["job"]["state"]),
         val(&report["capturedAt"]),
         stat(
-            "Job elapsed (ms)",
+            "Job elapsed",
             &wall_clock,
             Some(&report["job"]["wallClockCoverage"]),
         ),
         stat(
             "Tool calls",
-            &report["job"]["metrics"]["toolCalls"],
+            &known_metric(jm,"toolCalls","observedToolCalls"),
             Some(&report["job"]["metrics"]["traceCoverage"])
         ),
-        stat("Read operations", &report["job"]["metrics"]["reads"], Some(&report["job"]["metrics"]["fileCoverage"])),
+        stat("Read operations", &known_metric(jm,"reads","observedReads"), Some(&report["job"]["metrics"]["fileCoverage"])),
         stat(
             "Distinct files",
-            &report["job"]["metrics"]["uniqueFiles"],
+            &known_metric(jm,"uniqueFiles","observedUniqueFiles"),
             Some(&report["job"]["metrics"]["fileCoverage"])
         ),
-        stat("Searches", &report["job"]["metrics"]["searches"], Some(&report["job"]["metrics"]["searchCoverage"])),
+        stat("Searches", &known_metric(jm,"searches","observedSearches"), Some(&report["job"]["metrics"]["searchCoverage"])),
         stat(
             "Input / output / cached tokens",
             &json!(format!(
                 "{} / {} / {} (cache {})",
-                val(&report["job"]["metrics"]["inputTokens"]),
-                val(&report["job"]["metrics"]["outputTokens"]),
-                val(&report["job"]["metrics"]["cachedInputTokens"]),
+                val(&known_metric(jm,"inputTokens","observedInputTokens")),
+                val(&known_metric(jm,"outputTokens","observedOutputTokens")),
+                val(&known_metric(jm,"cachedInputTokens","observedCachedInputTokens")),
                 cache_percent(&report["job"]["metrics"])
             )),
             Some(&report["job"]["metrics"]["tokenCoverage"])
         ),
+        val(&jm["observedAttempts"]),
+        val(&jm["totalAttempts"]),
         table_header(&[
             "Task / Worker",
             "State",
-            "Task time (ms)",
+            "Task time",
             "Calls",
             "Reads",
             "Files",
@@ -364,7 +392,7 @@ fn job_html(report: &Value) -> String {
                 calls.saturating_mul(100) / max
             )
         } else {
-            "UNKNOWN".into()
+            "—".into()
         };
         let _ = write!(
             h,
@@ -373,15 +401,15 @@ fn job_html(report: &Value) -> String {
             val(&t["agent"]),
             val(&t["state"]),
             val(&m["durationMs"]),
-            val(&m["durationMs"]),
-            val(&m["toolCalls"]),
-            val(&m["toolCalls"]),
-            val(&m["reads"]),
-            val(&m["uniqueFiles"]),
-            val(&m["searches"]),
-            val(&m["inputTokens"]),
-            val(&m["outputTokens"]),
-            val(&m["cachedInputTokens"]),
+            val(&readable_duration(&m["durationMs"])),
+            val(&known_metric(m,"toolCalls","observedToolCalls")),
+            val(&known_metric(m,"toolCalls","observedToolCalls")),
+            val(&known_metric(m,"reads","observedReads")),
+            val(&known_metric(m,"uniqueFiles","observedUniqueFiles")),
+            val(&known_metric(m,"searches","observedSearches")),
+            val(&known_metric(m,"inputTokens","observedInputTokens")),
+            val(&known_metric(m,"outputTokens","observedOutputTokens")),
+            val(&known_metric(m,"cachedInputTokens","observedCachedInputTokens")),
             cache_percent(m),
             bar
         );
@@ -407,21 +435,21 @@ fn task_html(report: &Value) -> String {
         val(&task["state"]),
         val(&task["objective"]),
         stat(
-            "Active attempt time (ms)",
-            &m["durationMs"],
+            "Active attempt time",
+            &readable_duration(&m["durationMs"]),
             Some(&m["durationCoverage"])
         ),
-        stat("Tool calls", &m["toolCalls"], Some(&m["traceCoverage"])),
-        stat("Read operations", &m["reads"], Some(&m["fileCoverage"])),
-        stat("Distinct paths", &m["uniqueFiles"], Some(&m["fileCoverage"])),
-        stat("Searches", &m["searches"], Some(&m["searchCoverage"])),
+        stat("Tool calls", &known_metric(m,"toolCalls","observedToolCalls"), Some(&m["traceCoverage"])),
+        stat("Read operations", &known_metric(m,"reads","observedReads"), Some(&m["fileCoverage"])),
+        stat("Distinct paths", &known_metric(m,"uniqueFiles","observedUniqueFiles"), Some(&m["fileCoverage"])),
+        stat("Searches", &known_metric(m,"searches","observedSearches"), Some(&m["searchCoverage"])),
         stat(
             "Input / output / cached",
             &json!(format!(
                 "{} / {} / {} (cache {})",
-                val(&m["inputTokens"]),
-                val(&m["outputTokens"]),
-                val(&m["cachedInputTokens"]),
+                val(&known_metric(m,"inputTokens","observedInputTokens")),
+                val(&known_metric(m,"outputTokens","observedOutputTokens")),
+                val(&known_metric(m,"cachedInputTokens","observedCachedInputTokens")),
                 cache_percent(m)
             )),
             Some(&m["tokenCoverage"])
@@ -464,10 +492,10 @@ fn task_html(report: &Value) -> String {
         let tr = &a["trace"];
         let _ = write!(
             h,
-            "<details><summary>Attempt {} · {} · {} ms · {}</summary><p>Builder: {} · harness: {} · result: {}</p><p>Trace: {} · {} records · {} malformed · cumulative tokens {}</p>",
+            "<details><summary>Attempt {} · {} · {} · {}</summary><p>Builder: {} · harness: {} · result: {}</p><p>Trace: {} · {} records · {} malformed · execution tokens {}</p>",
             val(&a["attempt"]),
             val(&a["executionId"]),
-            val(&a["durationMs"]),
+            val(&readable_duration(&a["durationMs"])),
             val(&tr["toolCoverage"]),
             val(&tr["reportBuilder"]),
             val(&tr["harness"]),
@@ -653,7 +681,9 @@ pub fn run(args: &[String]) -> Result<i32, String> {
     // Neo themselves). Verify the exact canonical Git root supplied by Relay;
     // never use a browser-supplied path or write trace artifacts into those repos.
     let mut git = Command::new("git");
-    git.arg("-C").arg(&root).args(["rev-parse", "--show-toplevel"]);
+    git.arg("-C")
+        .arg(&root)
+        .args(["rev-parse", "--show-toplevel"]);
     let result = process_guard::capture(&mut git, Duration::from_secs(10), 16 * 1024)?;
     let actual = String::from_utf8_lossy(&result.stdout);
     if !result.status.success()
@@ -662,7 +692,10 @@ pub fn run(args: &[String]) -> Result<i32, String> {
         return Err("Job project is not an independent Git repository".into());
     }
     let base = if root.parent() == Some(ws.neo_root.as_path())
-        && ["AGENTS.md", "README.md", "graph.mmd"].iter().all(|name| root.join(name).is_file()) {
+        && ["AGENTS.md", "README.md", "graph.mmd"]
+            .iter()
+            .all(|name| root.join(name).is_file())
+    {
         root.join(".evals/reports")
     } else {
         workspace::home()?
@@ -726,10 +759,15 @@ pub fn run(args: &[String]) -> Result<i32, String> {
         .flat_map(|t| t["attempts"].as_array().into_iter().flatten().cloned())
         .collect::<Vec<_>>();
     let mut job_metrics = performance::summarize(&all_attempts);
-    let wall_clock_coverage = "N/A/Relay Job execution timestamps unavailable";
-    job_metrics["durationMs"] = Value::Null;
+    let wall_clock = duration(&job["executionStartedAt"], &job["executionEndedAt"]);
+    let wall_clock_coverage = if wall_clock.is_null() {
+        "N/A/Relay Job execution timestamps unavailable"
+    } else {
+        "Relay lifecycle transitions"
+    };
+    job_metrics["durationMs"] = wall_clock.clone();
     job_metrics["durationCoverage"] = json!(wall_clock_coverage);
-    let report = json!({"schema":"neo.execution-report.v1","reportTemplateVersion":REPORT_TEMPLATE_VERSION,"capturedAt":chrono::Utc::now().to_rfc3339(),"selection":{"taskId":selected,"executionId":opt.get("--execution-id")},"truth":{"behavior":"raw JSONL","lifecycle":"Relay readback","fileInventory":"conservative operand analysis, not filesystem audit","reasons":"inferred; human review required"},"job":{"id":id,"title":excerpt(s(&job,"title"),400),"state":job["state"],"projectRoot":root,"repository":job["repository"],"recordedSpanMs":duration(&job["createdAt"],&job["updatedAt"]),"wallClockMs":Value::Null,"wallClockCoverage":wall_clock_coverage,"metrics":job_metrics},"tasks":tasks});
+    let report = json!({"schema":"neo.execution-report.v1","reportTemplateVersion":REPORT_TEMPLATE_VERSION,"capturedAt":chrono::Utc::now().to_rfc3339(),"selection":{"taskId":selected,"executionId":opt.get("--execution-id")},"truth":{"behavior":"raw JSONL","lifecycle":"Relay readback","fileInventory":"conservative operand analysis, not filesystem audit","reasons":"inferred; human review required"},"job":{"id":id,"title":excerpt(s(&job,"title"),400),"state":job["state"],"projectRoot":root,"repository":job["repository"],"recordedSpanMs":duration(&job["createdAt"],&job["updatedAt"]),"wallClockMs":wall_clock,"wallClockCoverage":wall_clock_coverage,"metrics":job_metrics},"tasks":tasks});
     let dir = private_report(&base, &report, &html(&report))?;
     print_receipt(
         &dir,

@@ -7,13 +7,16 @@ use std::{
     fs,
     io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
+    sync::LazyLock,
 };
 pub(super) fn s<'a>(v: &'a Value, k: &str) -> &'a str {
     v[k].as_str().unwrap_or("")
 }
 pub(super) fn excerpt(v: &str, n: usize) -> String {
-    let sensitive=Regex::new(r"(?i)(bearer\s+\S|authorization\s*[:=]|(?:api[_-]?key|password|secret|access[_-]?token|refresh[_-]?token|cookie)\s*[:=]|sk-[a-z0-9_-]{12,}|/mcp/rest/[^/\s]+/|BEGIN [A-Z ]*PRIVATE KEY)").unwrap();
-    if sensitive.is_match(v) {
+    static SENSITIVE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(bearer\s+\S|authorization\s*[:=]|(?:api[_-]?key|password|secret|access[_-]?token|refresh[_-]?token|cookie)\s*[:=]|sk-[a-z0-9_-]{12,}|/mcp/rest/[^/\s]+/|BEGIN [A-Z ]*PRIVATE KEY)").unwrap()
+    });
+    if SENSITIVE.is_match(v) {
         return "[credential-like evidence withheld]".into();
     }
     let mut out = v.chars().take(n).collect::<String>();
@@ -273,6 +276,170 @@ fn searches(cmd: &str) -> Option<Vec<String>> {
             .collect(),
     )
 }
+// Codex rollouts append resumed turns to the same thread. Select only a
+// uniquely bound turn, using provider start/terminal markers rather than
+// splitting on arbitrary mentions of an execution ID in tool output.
+struct TurnSlice {
+    first: u64,
+    last: u64,
+    baseline: Value,
+    turn_id: String,
+    complete: bool,
+}
+
+fn bindings_in(y: &Value, re: &Regex) -> HashSet<String> {
+    if s(y, "type") == "message" && s(y, "role") == "user" {
+        re.find_iter(&text(y))
+            .map(|m| m.as_str().to_owned())
+            .collect()
+    } else {
+        HashSet::new()
+    }
+}
+
+fn select_turn(file: &Path, len: u64, binding: &str) -> Result<Option<TurnSlice>, String> {
+    let mut reader = BufReader::new(fs::File::open(file).map_err(|e| e.to_string())?.take(len));
+    let re = Regex::new(r"job/[0-9]+/task/[0-9]+/execution/[A-Za-z0-9-]+").unwrap();
+    let mut buf = Vec::new();
+    let mut line = 0;
+    let mut cumulative = json!({"input_tokens":0,"output_tokens":0,"cached_input_tokens":0});
+    let mut active: Option<(TurnSlice, HashSet<String>)> = None;
+    let mut selected = Vec::new();
+    let mut marked = false;
+    let mut turn_usage_seen = false;
+    let finish = |active: &mut Option<(TurnSlice, HashSet<String>)>,
+                  selected: &mut Vec<TurnSlice>,
+                  last: u64,
+                  complete: bool| {
+        if let Some((mut turn, ids)) = active.take() {
+            if ids.contains(binding) {
+                if ids.len() != 1 {
+                    return Err("ambiguous execution binding inside Codex turn".to_owned());
+                }
+                turn.last = last;
+                turn.complete = complete;
+                selected.push(turn);
+            }
+        }
+        Ok(())
+    };
+    loop {
+        buf.clear();
+        if reader
+            .read_until(b'\n', &mut buf)
+            .map_err(|e| e.to_string())?
+            == 0
+        {
+            break;
+        }
+        line += 1;
+        let Ok(x) = serde_json::from_slice::<Value>(&buf) else {
+            cumulative = Value::Null;
+            turn_usage_seen = false;
+            continue;
+        };
+        let y = &x["payload"];
+        match (s(&x, "type"), s(y, "type")) {
+            ("event_msg", "task_started") => {
+                marked = true;
+                if active.is_some() {
+                    finish(&mut active, &mut selected, line - 1, false)?;
+                    // A missing terminal prevents a reliable usage baseline.
+                    cumulative = Value::Null;
+                }
+                let turn_id = s(y, "turn_id");
+                if turn_id.is_empty() {
+                    return Err("Codex turn start has no identity".into());
+                }
+                turn_usage_seen = false;
+                active = Some((
+                    TurnSlice {
+                        first: line,
+                        last: line,
+                        baseline: cumulative.clone(),
+                        turn_id: turn_id.into(),
+                        complete: false,
+                    },
+                    HashSet::new(),
+                ));
+            }
+            ("event_msg", "task_complete" | "turn_aborted") => {
+                if active
+                    .as_ref()
+                    .is_some_and(|(t, _)| s(y, "turn_id") == t.turn_id)
+                {
+                    finish(&mut active, &mut selected, line, true)?;
+                    if !turn_usage_seen {
+                        cumulative = Value::Null;
+                    }
+                }
+            }
+            ("event_msg", "token_count") => {
+                if y["info"]["total_token_usage"].is_object() {
+                    cumulative = y["info"]["total_token_usage"].clone();
+                    if active.is_some() {
+                        turn_usage_seen = true;
+                    }
+                }
+            }
+            ("response_item", "message") => {
+                if let Some((_, ids)) = active.as_mut() {
+                    ids.extend(bindings_in(y, &re));
+                }
+            }
+            _ => {}
+        }
+    }
+    finish(&mut active, &mut selected, line, false)?;
+    if !marked {
+        return Ok(None);
+    } // old single-execution trace format
+    if selected.len() != 1 {
+        return Err("exact unique execution turn not established in raw trace".into());
+    }
+    Ok(selected.pop())
+}
+
+fn token_delta(end: &Value, baseline: &Value) -> Value {
+    let mut delta = json!({});
+    for key in ["input_tokens", "output_tokens", "cached_input_tokens"] {
+        let value = end[key]
+            .as_u64()
+            .zip(baseline[key].as_u64())
+            .and_then(|(end, start)| end.checked_sub(start));
+        delta[key] = json!(value);
+    }
+    delta
+}
+
+// Code-mode custom exec uses JavaScript, not JSON. Only inspect static JSON
+// string literals in a single tools.exec_command call; never evaluate code.
+fn shell_command(tool: &str, arg: &str, a: &Value) -> Option<(String, Option<String>)> {
+    if tool == "exec_command" || (tool == "exec" && a["cmd"].is_string()) {
+        return Some((
+            a["cmd"].as_str()?.into(),
+            a["workdir"].as_str().map(str::to_owned),
+        ));
+    }
+    if tool != "exec" {
+        return None;
+    }
+    let re =
+        Regex::new(r#"tools\.exec_command\s*\(\s*\{\s*cmd\s*:\s*("(?:\\.|[^"\\])*")"#).unwrap();
+    let mut matches = re.captures_iter(arg);
+    let capture = matches.next()?;
+    if matches.next().is_some() || arg.matches("tools.exec_command").count() != 1 {
+        return None;
+    }
+    let cmd = serde_json::from_str::<String>(&capture[1]).ok()?;
+    let wd = Regex::new(r#"^\s*,\s*workdir\s*:\s*("(?:\\.|[^"\\])*")"#).unwrap();
+    let rest = &arg[capture.get(0)?.end()..];
+    let cwd = wd
+        .captures(rest)
+        .and_then(|c| serde_json::from_str::<String>(&c[1]).ok());
+    Some((cmd, Some(cwd.unwrap_or_default())))
+}
+
 pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value, String> {
     if !regular(file) {
         return Err("trace is not a regular file".into());
@@ -282,6 +449,7 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
     if len > 256 * 1024 * 1024 {
         return Err("trace exceeds 256 MiB analysis limit".into());
     }
+    let selected = select_turn(file, len, binding)?;
     let mut reader = BufReader::new(f.take(len));
     let mut buf = vec![];
     let mut line = 0u64;
@@ -314,18 +482,26 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
         }
         line += 1;
         hash.update(&buf);
+        let in_slice = selected
+            .as_ref()
+            .is_none_or(|t| line >= t.first && line <= t.last);
         let Ok(x) = serde_json::from_slice::<Value>(&buf) else {
-            malformed += 1;
+            if in_slice {
+                malformed += 1;
+            }
             continue;
         };
-        let ts = s(&x, "timestamp");
+        let y = &x["payload"];
+        if !in_slice && s(&x, "type") != "session_meta" {
+            continue;
+        }
+        let ts = if in_slice { s(&x, "timestamp") } else { "" };
         if start.is_empty() {
             start = ts.into()
         }
         if !ts.is_empty() {
             end = ts.into()
         }
-        let y = &x["payload"];
         match s(&x, "type") {
             "session_meta" => {
                 if s(y, "id") != thread && s(y, "session_id") != thread {
@@ -390,10 +566,14 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
                             .unwrap_or("");
                         let a = serde_json::from_str::<Value>(arg).unwrap_or(Value::Null);
                         let tool = s(y, "name");
-                        let workdir = a["workdir"].as_str().unwrap_or(&cwd);
-                        let (reads, mut unknown) = if tool == "exec_command" && a["cmd"].is_string()
-                        {
-                            shell_reads(s(&a, "cmd"), workdir)
+                        let command = shell_command(tool, arg, &a);
+                        let workdir = command
+                            .as_ref()
+                            .and_then(|(_, w)| w.as_deref())
+                            .or(a["workdir"].as_str())
+                            .unwrap_or(&cwd);
+                        let (reads, mut unknown) = if let Some((cmd, _)) = &command {
+                            shell_reads(cmd, workdir)
                         } else {
                             (vec![], tool != "view_image")
                         };
@@ -407,12 +587,14 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
                         }
                         let output = pending.remove(id).unwrap_or(Value::Null);
                         index.insert(id.into(), calls.len());
-                        let search_commands = if tool == "exec_command" {
-                            searches(s(&a, "cmd")).unwrap_or_default()
-                        } else {
-                            vec![]
-                        };
-                        calls.push(json!({"line":line,"id":id,"time":ts,"window":window,"tool":tool,"arguments":excerpt(arg,2200),"searchCommands":search_commands,"files":files,"unclassified":unknown,"priorPublicMessage":prior,"result":output}));
+                        let search_commands = command
+                            .as_ref()
+                            .and_then(|(cmd, _)| searches(cmd))
+                            .unwrap_or_default();
+                        let command_category = command
+                            .as_ref()
+                            .map(|(cmd, _)| super::performance::shell_kind(cmd));
+                        calls.push(json!({"line":line,"id":id,"time":ts,"window":window,"tool":tool,"arguments":excerpt(arg,2200),"searchCommands":search_commands,"commandCategory":command_category,"files":files,"unclassified":unknown,"priorPublicMessage":prior,"result":output}));
                     }
                     "function_call_output" | "custom_tool_call_output" => {
                         let id = s(y, "call_id");
@@ -450,6 +632,13 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
     if meta.is_null() || bindings.len() != 1 || !bindings.contains(binding) {
         return Err("exact single execution binding not established in raw trace".into());
     }
+    if let Some(turn) = &selected {
+        usage = if turn.complete {
+            token_delta(&usage, &turn.baseline)
+        } else {
+            Value::Null
+        };
+    }
     let mut tools = BTreeMap::<String, u64>::new();
     let mut paths = BTreeMap::<(String, String), Vec<Value>>::new();
     for c in &calls {
@@ -464,7 +653,7 @@ pub(super) fn analyze(file: &Path, thread: &str, binding: &str) -> Result<Value,
     }).collect::<Vec<_>>();
     files.sort_by_key(|v| std::cmp::Reverse(v["callCount"].as_u64().unwrap_or(0)));
     Ok(
-        json!({"source":file,"sourceBytes":len,"sha256":format!("{:x}",hash.finalize()),"records":line,"malformed":malformed,
+        json!({"source":file,"sourceBytes":len,"sha256":format!("{:x}",hash.finalize()),"records":selected.as_ref().map(|t| t.last-t.first+1).unwrap_or(line),"turnId":selected.as_ref().map(|t| &t.turn_id),"turnComplete":selected.as_ref().map(|t|t.complete),"malformed":malformed,
         "metadata":meta,"binding":binding,"firstTimestamp":start,"lastTimestamp":end,
         "toolCoverage":if malformed>0{"partial: malformed trace records"}else if calls.is_empty(){"observed trace; zero calls"}else{"observed local records only"},"toolCalls":json!(calls.len()),
         "byTool":tools,"unmatchedCalls":calls.iter().filter(|c|c["result"].is_null()).count(),"unmatchedOutputs":pending.len(),"duplicates":duplicates,
@@ -534,6 +723,52 @@ mod tests {
     }
 
     #[test]
+    fn resumed_turns_have_disjoint_calls_and_token_deltas() {
+        use std::io::Write;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trace.jsonl");
+        let mut file = std::fs::File::create(&path).unwrap();
+        let thread = "11111111-1111-4111-8111-111111111111";
+        let first = "job/1/task/2/execution/abc";
+        let second = "job/1/task/3/execution/def";
+        writeln!(
+            file,
+            "{}",
+            json!({"type":"session_meta","payload":{"id":thread,"cwd":"/tmp"}})
+        )
+        .unwrap();
+        for (id, binding, total, cmd) in [
+            ("one", first, 100, "cat /tmp/first.rs"),
+            ("two", second, 175, "cat /tmp/second.rs; rg needle /tmp"),
+        ] {
+            for row in [
+                json!({"type":"event_msg","payload":{"type":"task_started","turn_id":id}}),
+                json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":binding}]}}),
+                json!({"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":id,"input":format!("const r = await tools.exec_command({{cmd:{},workdir:\"/tmp\"}}); text(r.output)",json!(cmd))}}),
+                json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":total,"output_tokens":total/5,"cached_input_tokens":total/2}}}}),
+                json!({"type":"event_msg","payload":{"type":"task_complete","turn_id":id}}),
+            ] {
+                writeln!(file, "{}", row).unwrap();
+            }
+        }
+        drop(file);
+        let a = analyze(&path, thread, first).unwrap();
+        let b = analyze(&path, thread, second).unwrap();
+        assert_eq!(a["toolCalls"], 1);
+        assert_eq!(b["toolCalls"], 1);
+        assert_eq!(a["tokenUsage"]["input_tokens"], 100);
+        assert_eq!(b["tokenUsage"]["input_tokens"], 75);
+        assert_eq!(b["files"][0]["path"], "/tmp/second.rs");
+        assert_eq!(b["calls"][0]["searchCommands"].as_array().unwrap().len(), 1);
+        assert!(!b.to_string().contains("/tmp/first.rs"));
+        assert!(analyze(&path, thread, "job/1/task/9/execution/zzz").is_err());
+        assert!(
+            token_delta(&json!({"input_tokens":3}), &json!({"input_tokens":5}))["input_tokens"]
+                .is_null()
+        );
+    }
+
+    #[test]
     fn search_counts_survive_argument_redaction() {
         use std::io::Write;
         let dir = tempfile::tempdir().unwrap();
@@ -559,10 +794,8 @@ mod tests {
             1
         );
         assert!(!report.to_string().contains("supersecretvalue"));
-        assert!(
-            report
-                .to_string()
-                .contains("credential-like evidence withheld")
-        );
+        assert!(report
+            .to_string()
+            .contains("credential-like evidence withheld"));
     }
 }
