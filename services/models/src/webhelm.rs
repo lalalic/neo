@@ -22,7 +22,7 @@ pub trait Submission: Send {
     fn heartbeat(&self) -> Result<()> {
         Ok(())
     }
-    fn recovery_ready(&self, _response: &str) -> Result<bool> {
+    fn recovery_ready(&self) -> Result<bool> {
         Ok(false)
     }
     fn remind(&self, _response: &str, _next_seq: usize, _attempt: usize) -> Result<bool> {
@@ -229,14 +229,14 @@ impl Submission for Held {
         }
         Ok(())
     }
-    fn recovery_ready(&self, response: &str) -> Result<bool> {
+    fn recovery_ready(&self) -> Result<bool> {
         let Some(session) = self.session.as_deref() else {
             return Ok(false);
         };
         let thread = self.receipt["thread_id"]
             .as_str()
             .ok_or("no verified thread")?;
-        let config = json!({"thread_id":thread,"response_id":response});
+        let config = json!({"thread_id":thread});
         let mut f = tempfile::NamedTempFile::new_in(&self.temp).map_err(|e| e.to_string())?;
         serde_json::to_writer(&mut f, &config).map_err(|e| e.to_string())?;
         f.flush().map_err(|e| e.to_string())?;

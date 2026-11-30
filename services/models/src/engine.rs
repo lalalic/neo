@@ -251,7 +251,7 @@ impl Engine {
             // original response terminates or the existing request limits expire.
             if last_observe.elapsed() >= Duration::from_secs(120) {
                 last_observe = Instant::now();
-                match submission.recovery_ready(&w.id) {
+                match submission.recovery_ready() {
                     Ok(true) => {
                         // Replies can arrive while WebHelm checks readiness.
                         let latest = self.store.response(&w.id)?.ok_or("response vanished")?;
