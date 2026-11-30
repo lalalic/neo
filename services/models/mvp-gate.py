@@ -103,7 +103,8 @@ def source_fingerprint(native_binary=None):
     # control the Send/Stop UI. Their bytes are part of this release contract.
     actions = Path.home() / '.local' / 'webhelm' / 'platforms' / 'chatgpt'
     for name in ('actions/_action-common.mjs', 'actions/_new_thread.mjs',
-                 'actions/_new_turn.mjs', 'runtime/lifecycle-common.mjs'):
+                 'actions/_new_turn.mjs', 'actions/_validate_last_turn_completed.mjs',
+                 'manifest.yaml', 'runtime/lifecycle-common.mjs'):
         path = actions / name
         if not path.is_file():
             raise RuntimeError('Missing installed WebHelm action: ' + str(path))

@@ -22,7 +22,7 @@ pub trait Submission: Send {
     fn heartbeat(&self) -> Result<()> {
         Ok(())
     }
-    fn recovery_ready(&self, _response: &str, _next_seq: usize, _attempt: usize) -> Result<bool> {
+    fn recovery_ready(&self, _response: &str) -> Result<bool> {
         Ok(false)
     }
     fn remind(&self, _response: &str, _next_seq: usize, _attempt: usize) -> Result<bool> {
@@ -210,7 +210,7 @@ fn verified_thread_url(value: &Value, project: Option<&str>) -> Option<(String, 
     u.set_fragment(None);
     Some((id, u.to_string()))
 }
-// The readiness probe and delivery use the same normal Action config.
+// Only delivery uses a prompt; recovery readiness opens only the plain Thread URL.
 fn recovery_config(thread: &str, response: &str, next_seq: usize, attempt: usize) -> Value {
     let message=format!("Continue the existing request {response} from your current progress. If the task is unfinished, continue executing it until completion, including any required tool calls or reading attachments. Do not report a final result prematurely or repeat completed actions. Once the task is complete, publish only remaining actual result text to reply/models/{response} using reply.text, seq={next_seq}, with data={{\"seq\":{next_seq},\"text\":\"actual result\"}}; increment seq for further fragments. Do not repeat accepted fragments; skip reply.text if all final text was already accepted. Then publish reply.completed separately with data={{}}. If an unrecoverable failure prevents task completion, publish reply.failed with data={{\"error\":\"actual reason\"}} instead. Verify all publish receipts before ending. Report via Events Bus only, not chat.");
     json!({"thread_id":thread,"message":message,"thinking_level":"","mergeable":false,"idempotency_key":format!("{response}-recovery-{attempt}")})
@@ -229,17 +229,14 @@ impl Submission for Held {
         }
         Ok(())
     }
-    fn recovery_ready(&self, response: &str, next_seq: usize, attempt: usize) -> Result<bool> {
+    fn recovery_ready(&self, response: &str) -> Result<bool> {
         let Some(session) = self.session.as_deref() else {
             return Ok(false);
         };
         let thread = self.receipt["thread_id"]
             .as_str()
             .ok_or("no verified thread")?;
-        let mut config = recovery_config(thread, response, next_seq, attempt);
-        if let Some(project) = self.receipt["project_id"].as_str() {
-            config["project_id"] = json!(project);
-        }
+        let config = json!({"thread_id":thread,"response_id":response});
         let mut f = tempfile::NamedTempFile::new_in(&self.temp).map_err(|e| e.to_string())?;
         serde_json::to_writer(&mut f, &config).map_err(|e| e.to_string())?;
         f.flush().map_err(|e| e.to_string())?;
@@ -250,7 +247,7 @@ impl Submission for Held {
                 "platform",
                 "run",
                 &self.platform,
-                "validate_new_turn_ready",
+                "validate_last_turn_completed",
                 "--session-id",
                 session,
                 "--config",

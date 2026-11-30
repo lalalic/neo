@@ -246,13 +246,12 @@ impl Engine {
             {
                 return Err("ChatGPT model result not reported before inactivity timeout".into());
             }
-            // Check the canonical WebHelm readiness gate once per minute.
+            // Check the canonical WebHelm readiness gate once per two minutes.
             // No fixed post-reminder deadline: continue observing until the
             // original response terminates or the existing request limits expire.
-            if last_observe.elapsed() >= Duration::from_secs(60) {
+            if last_observe.elapsed() >= Duration::from_secs(120) {
                 last_observe = Instant::now();
-                let probe_seq = r["reports"].as_array().map_or(1, |a| a.len() + 1);
-                match submission.recovery_ready(&w.id, probe_seq, recovery_count + 1) {
+                match submission.recovery_ready(&w.id) {
                     Ok(true) => {
                         // Replies can arrive while WebHelm checks readiness.
                         let latest = self.store.response(&w.id)?.ok_or("response vanished")?;
