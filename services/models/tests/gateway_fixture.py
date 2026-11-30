@@ -107,7 +107,12 @@ else: sys.exit(2)
             assert catalog["default_reasoning_level"]=="high"
             print("PASS authenticated OpenAI/Codex catalogs",flush=True)
             body={"model":"neo","stream":False,"reasoning":{"effort":"high"},"input":[{"role":"system","content":"DO NOT FORWARD"},{"role":"user","id":"fixture_item_one","content":"first turn"}]}
-            headers={"thread-id":CODEX,"x-neo-mvp-run":"a"*32}
+            role="You are director. Your responsibility: 选择故事。"
+            headers={"thread-id":CODEX,"x-neo-mvp-run":"a"*32,"x-neo-enforcement-context":role.encode().hex()}
+            for invalid in ("xx","0","ff","00","3c746f702d696e737472756374696f6e733e"):
+                bad=request(port,"/v1/responses",body,headers={**headers,"x-neo-enforcement-context":invalid})
+                assert bad.status==400
+            assert request(port,"/v1/responses",{**body,"enforcement_context":"conflict"},headers=headers).status==400
             with request(port,"/v1/responses",body,headers=headers) as r:
                 assert r.status==202,r.read()
                 ident=json.load(r)["id"]
@@ -121,6 +126,8 @@ else: sys.exit(2)
             rows=wait_action(1);assert rows[0]["action"]=="new-thread"
             assert rows[0]["config"]["message"]=="[USER]\nfirst turn\n[/USER]"
             assert ident in rows[0]["config"]["enforcement_context"]
+            assert role in rows[0]["config"]["enforcement_context"]
+            assert role not in rows[0]["config"]["message"]
             assert rows[0]["config"]["thinking_level"]=="high"
             publish(nats_port,"test.models.native",ident,"reply.text",{"seq":1,"text":"first report"})
             publish(nats_port,"test.models.native",ident,"reply.completed",{})
@@ -143,6 +150,7 @@ else: sys.exit(2)
                 rows=wait_action(2);assert rows[1]["action"]=="new-turn"
                 assert rows[1]["config"]["thread_id"]=="fixture_thread_123"
                 assert rows[1]["config"]["thinking_level"]=="medium"
+                assert role in rows[1]["config"]["enforcement_context"]
                 assert rows[1]["config"]["message"]=="[USER]\nsecond turn\n[/USER]"
                 publish(nats_port,"test.models.native",second,"reply.text",{"seq":1,"text":"one"})
                 def next_delta():

@@ -125,6 +125,12 @@ it in `<top-instructions>` at the beginning of the ChatGPT message. The
 contract is the same for the first and all subsequent Turns. A ChatGPT Project is not
 required; an existing Project-bound Thread can still be used if configured.
 
+Clients unable to supply the JSON `enforcement_context` field can send the
+same turn-scoped text in `x-neo-enforcement-context` as UTF-8 hex (ASCII).
+The authenticated endpoint rejects duplicate headers, simultaneous body
+and header contexts, malformed text and the same existing 1,500 UTF-16
+visible-block limit. The Gateway does not interpret Agent identities.
+
 If the message exceeds WebHelm's 2,000-character direct-send threshold, the
 full exact **task** is uploaded as `prompt.md`. The visible composer retains
 `<top-instructions>`, the `response_id`, and the instruction to read `prompt.md`

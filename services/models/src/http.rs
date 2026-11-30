@@ -36,6 +36,42 @@ fn header<'a>(r: &'a Request, name: &str) -> Option<&'a str> {
         .find(|h| h.field.as_str().as_str().eq_ignore_ascii_case(name))
         .map(|h| h.value.as_str())
 }
+// Generic turn-scoped enforcement transport for clients whose API schema
+// cannot add custom JSON fields (e.g. Codex). Auth and existing enforcement
+// validation still apply. Reject ambiguity instead of silently overriding.
+fn apply_enforcement_header(input: &mut Value, headers: &[&str]) -> Result<()> {
+    if headers.is_empty() {
+        return Ok(());
+    }
+    if headers.len() != 1 || input.get("enforcement_context").is_some() {
+        return Err("conflicting enforcement context".into());
+    }
+    let raw = headers[0].as_bytes();
+    if raw.is_empty()
+        || raw.len() > 8192
+        || raw.len() % 2 != 0
+        || !raw.iter().all(u8::is_ascii_hexdigit)
+    {
+        return Err("invalid enforcement context header".into());
+    }
+    let bytes: Vec<u8> = raw
+        .chunks_exact(2)
+        .map(|pair| {
+            u8::from_str_radix(std::str::from_utf8(pair).expect("ASCII hex"), 16)
+                .expect("validated hex")
+        })
+        .collect();
+    let text = String::from_utf8(bytes).map_err(|_| "invalid enforcement context UTF-8")?;
+    if text
+        .chars()
+        .any(|c| c.is_control() && !matches!(c, '\n' | '\t'))
+    {
+        return Err("invalid enforcement context control character".into());
+    }
+    let body = input.as_object_mut().ok_or("invalid request JSON object")?;
+    body.insert("enforcement_context".into(), json!(text));
+    Ok(())
+}
 fn valid_mvp_run(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -569,6 +605,21 @@ pub fn handle(mut r: Request, app: &App) {
     } else {
         vec![]
     };
+    let enforcement_headers = r
+        .headers()
+        .iter()
+        .filter(|h| {
+            h.field
+                .as_str()
+                .as_str()
+                .eq_ignore_ascii_case("x-neo-enforcement-context")
+        })
+        .map(|h| h.value.as_str())
+        .collect::<Vec<_>>();
+    if let Err(e) = apply_enforcement_header(&mut input, &enforcement_headers) {
+        error(r, 400, &e, "invalid_request_error");
+        return;
+    }
     let streaming = input["stream"].as_bool().unwrap_or(false);
     let admitted = match app.engine.start(input, owner.as_deref(), files) {
         Ok(v) => v,
