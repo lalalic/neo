@@ -425,14 +425,15 @@ fn shell_command(tool: &str, arg: &str, a: &Value) -> Option<(String, Option<Str
         return None;
     }
     let re =
-        Regex::new(r#"tools\.exec_command\s*\(\s*\{\s*cmd\s*:\s*("(?:\\.|[^"\\])*")"#).unwrap();
+        Regex::new(r#"tools\.exec_command\s*\(\s*\{\s*(?:cmd|"cmd")\s*:\s*("(?:\\.|[^"\\])*")"#)
+            .unwrap();
     let mut matches = re.captures_iter(arg);
     let capture = matches.next()?;
     if matches.next().is_some() || arg.matches("tools.exec_command").count() != 1 {
         return None;
     }
     let cmd = serde_json::from_str::<String>(&capture[1]).ok()?;
-    let wd = Regex::new(r#"^\s*,\s*workdir\s*:\s*("(?:\\.|[^"\\])*")"#).unwrap();
+    let wd = Regex::new(r#"^\s*,\s*(?:workdir|"workdir")\s*:\s*("(?:\\.|[^"\\])*")"#).unwrap();
     let rest = &arg[capture.get(0)?.end()..];
     let cwd = wd
         .captures(rest)
@@ -744,7 +745,7 @@ mod tests {
             for row in [
                 json!({"type":"event_msg","payload":{"type":"task_started","turn_id":id}}),
                 json!({"type":"response_item","payload":{"type":"message","role":"user","content":[{"text":binding}]}}),
-                json!({"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":id,"input":format!("const r = await tools.exec_command({{cmd:{},workdir:\"/tmp\"}}); text(r.output)",json!(cmd))}}),
+                json!({"type":"response_item","payload":{"type":"custom_tool_call","name":"exec","call_id":id,"input":format!("const r = await tools.exec_command({{cmd:{},\"workdir\":\"/tmp\"}}); text(r.output)",json!(cmd))}}),
                 json!({"type":"event_msg","payload":{"type":"token_count","info":{"total_token_usage":{"input_tokens":total,"output_tokens":total/5,"cached_input_tokens":total/2}}}}),
                 json!({"type":"event_msg","payload":{"type":"task_complete","turn_id":id}}),
             ] {
