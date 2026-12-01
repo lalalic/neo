@@ -12,9 +12,9 @@ test('Neo exposes standalone reusable Visioner, Editor and Publisher Agents',()=
   assert.doesNotMatch(file(name),/^extends:/m,'shared role must not itself extend an external base');
  }
 });
-test('Editor makes cinematic decisions and shares real Markcut Editor Decisions instead of hidden reasoning',()=>{
+test('Editor makes cinematic decisions and demonstrates craft reasoning in Markcut instead of hidden reasoning',()=>{
  const editor=file('editor');
- for(const term of ['shot grammar','montage','sound','source','video.edl.json','editor_reason','visual_relationship','sound_decision','markcut verify','Editor Decisions'])
+ for(const term of ['shot grammar','montage','sound','source','video.md','instruction-timeline','instruction-shot','instruction-picture','instruction-sound','instruction-text','markcut verify','provenance'])
   assert.ok(editor.includes(term),term);
  assert.match(editor,/not.*private internal chain-of-thought/i);
  const contract=readFileSync(join(neo,'skills/neo-project/references/project-contract.md'),'utf8');
