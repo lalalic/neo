@@ -34,3 +34,6 @@ Independent Job Review uses the Project's reviewEnabled declaration (default tru
 
 Re-running an already-bound Run verifies the stored Job/Graph/Task and returns
 its current state; it does not create another Job or restart completed work.
+Use `neo project rerun` to request a controlled revision on that same completed
+Job. It preserves the initial Coordinator and Run binding; Relay creates
+ordinary revision Tasks and owns idempotency and dependency-revision workflow.

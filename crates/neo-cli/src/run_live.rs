@@ -55,7 +55,7 @@ fn read_capped<R: Read>(mut reader: R) -> Result<(Vec<u8>, bool), String> {
     }
     Ok((data, overflow))
 }
-fn relay(args: &[String]) -> Result<Value, String> {
+pub(crate) fn relay(args: &[String]) -> Result<Value, String> {
     if env::var_os("NEO_RELAY_CLI").is_some() {
         return Err(
             "NEO_RELAY_CLI (Node.js shim) is unsupported in Rust Harness; use NEO_RELAY_EXECUTABLE"

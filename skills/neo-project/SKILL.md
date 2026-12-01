@@ -13,7 +13,7 @@ A Neo Project owns its **domain goal, independent Git repository, Agent Graph, p
 | --- | --- |
 | Create/refactor a project, Graph, Agent, output contract, approval, revision or service lifecycle | [Project contract](references/project-contract.md) |
 | Discover projects; choose `NEO_ROOT`; manage shared Workspace configuration with `neo config --help`; inspect Neo-owned storage with `neo config paths`; understand shared/project Agent and Git boundaries | [Harness integration](references/harness-integration.md) |
-| Run, resume, validate `project.run.json`, select a DAG, manage private Run Git and remote permissions | [Run contract](references/run-contract.md) |
+| Run, resume or request a controlled revision; validate `project.run.json`, select a DAG, manage private Run Git and remote permissions | [Run contract](references/run-contract.md) |
 | Audit/author Worker prompts, decision cases or executable Project quality checks | [Worker evals](references/worker-evals.md); load global `skill-builder` for Skill/Agent-eval refactors |
 | Design the DAG, Agent Exit Gates, user-facing Markcut presentations, scripts/Shortcuts, JEL and Evals | [DAG → Agent → Script → Shortcut](recipes/dag-agent-evolution.md) |
 | Evaluate the Neo Project architecture Skill itself | [Capability eval cases](evals/cases.md) |
@@ -40,6 +40,7 @@ An Agent requiring additional project Context must explicitly declare it.
 - Each Stage Agent owns declared outputs, validates its own artifacts, and repairs failures before emitting completion. `contracts/*.schema.json` governs structured handoffs, but schema PASS is not human approval or automatic Relay completion.
 - Store execution inputs, media, provenance, review history and private state under Git-ignored `runs/`, never in tracked source. Run-producing work stays in the canonical project directory, not a task worktree.
 - Run an existing declared DAG directly with `neo project run`: the runner validates the project, Graph, input and project-specific prerequisites and supplies Relay's internal preflight flag. No Spec Kit or independent requirements Preflight Review is needed; stage and publication gates remain unchanged.
+- Request a controlled revision only with `neo project rerun`; preserve the same Job, private Run, initial Coordinator and immutable binding. Relay owns revision Tasks, idempotency and dependency-revision workflow.
 - Relay owns Job/Task/Review decisions and recovery. Human approval suspends/resumes the **same Task**, and Preview does not create a Git commit or establish approval. Final Review revisions affect only necessary upstream owners and invalidated consumers.
 - **Every Agent designs how its outcome is understood by the user**: a meaningful, role-specific Markcut video/scene presentation of results and evidence. Use `review.preview` to show actual artifacts and `askquestions` for questions requiring user judgment. Feedback, viewing and formal approval are different actions; only required approvals block the Exit Gate.
 - Require explicit authority for publishing, paid generation, uploads or external commitments. Local Git completion and optional post-completion push are separate from publication consent.

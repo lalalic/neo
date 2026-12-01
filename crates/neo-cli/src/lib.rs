@@ -8,6 +8,7 @@ pub mod path_migration;
 pub mod run_files;
 pub mod run_git;
 pub mod run_live;
+pub mod project_rerun;
 pub mod workspace;
 
 pub mod compute;

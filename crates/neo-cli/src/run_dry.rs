@@ -238,7 +238,7 @@ fn recover_unbound_source(
     Ok(Some(selected))
 }
 
-fn selected_graph(
+pub(crate) fn selected_graph(
     sel: &SelectedProject,
     requested: Option<&str>,
     run: Option<&Path>,

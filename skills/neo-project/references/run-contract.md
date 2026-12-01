@@ -95,6 +95,27 @@ and returns the current Job state; it does not start another runner. When
 COMPLETED, it returns reused status. No process exit is mistaken for Job
 completion. Normal Git Merge and Final Review apply without modification.
 
+## Controlled Project Run revisions
+
+`neo project rerun --job JOB --from NODE [--input TEXT] [--request-id ID] [--dry-run]`
+is the only Neo entry point for a controlled revision. It locates the unique
+canonical private Run binding under `NEO_ROOT`, verifies the Relay Job and its
+initial Coordinator against the immutable Run input, selected Graph, output
+path and project root, then calls the installed Relay CLI:
+`agents-relay project rerun --id JOB --repo REPO --from NODE --request-id ID`.
+Relay owns eligibility beyond this binding check, revision Tasks, idempotency,
+and its existing dependency-revision Workflow. The same Job, Run, initial
+Coordinator and binding remain authoritative; Neo creates no Job or
+Coordinator and never rewrites the binding. A successful receipt's `taskId`
+is the new revision Task, not the initial Coordinator. Dry-run performs the
+same validation without writes and returns no revision `taskId`.
+
+Supply a stable `--request-id` when retrying an uncertain call. If omitted,
+Neo generates one and includes it in success and post-dispatch error output;
+never retry an uncertain request under a new ID. Relay handles same-ID replay,
+including while the revision is active. `neo project run` continues to report
+the immutable initial binding and never selects or stores a second Coordinator.
+
 ## Local Run Git versioning
 
 Enabled Neo Projects declare `versioning: { "mode": "local-git", "template": "run-template" }` in `project.run.json` and maintain a project-owned `run-template/.gitignore`. The Runner copies this template into the canonical Run as `.gitignore` and initializes a private nested `.git/` with **no remote**. It never rewrites an existing Run template on resumption, and never copies run files or introduces revision folders. Existing Runs are adopted in place on the next explicit `neo project run` invocation, without moving original media.

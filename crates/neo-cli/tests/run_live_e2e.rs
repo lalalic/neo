@@ -14,7 +14,7 @@ import json,os,sys,pathlib,time
 args=sys.argv[1:]
 root=pathlib.Path(os.environ['RELAY_FIXTURE_ROOT'])
 state_path=root/'state.json'
-state=json.loads(state_path.read_text()) if state_path.exists() else {'creates':0,'calls':[],'jobs':{}}
+state=json.loads(state_path.read_text()) if state_path.exists() else {'creates':0,'calls':[],'jobs':{},'revisionRequests':{}}
 def val(flag):
     return args[args.index(flag)+1]
 cmd=':'.join(args[:2]);state['calls'].append(cmd)
@@ -41,7 +41,7 @@ elif cmd=='job:show':
     persist();print(json.dumps(job or {}))
 elif cmd=='task:list':
     job=state['jobs'].get(val('--id'))
-    persist();print(json.dumps({'tasks':[job['task']] if job else []}))
+    persist();print(json.dumps({'tasks':([job['task']]+job.get('revisionTasks',[])) if job else []}))
 elif cmd=='job:run':
     job=state['jobs'].get(val('--id'))
     if not job: sys.exit(4)
@@ -49,6 +49,26 @@ elif cmd=='job:run':
     persist()
     if '--foreground' in args:print('FOREGROUND_EVENT_JOB_'+job['id'])
     else:print(json.dumps({'scheduled':True,'state':'ACTIVE','jobId':job['id'],'taskId':'17'}))
+elif cmd=='project:rerun':
+    job=state['jobs'].get(val('--id'))
+    request=val('--request-id')
+    payload=(val('--from'), val('--input') if '--input' in args else None)
+    prior=state['revisionRequests'].get(request)
+    if prior:
+        if prior['payload']!=list(payload):
+            persist();sys.stderr.write('REQUEST_ID_CONFLICT\n');sys.exit(2)
+        response=prior['response']
+    elif not job or job['state']!='COMPLETED' or '--dry-run' not in args and job['state']!='COMPLETED':
+        persist();sys.stderr.write('RERUN_REQUIRES_COMPLETED_JOB\n');sys.exit(2)
+    else:
+        state['rerun_args']=args
+        response={'jobId':job['id'],'state':job['state'],'status':job['state']}
+        if '--dry-run' not in args:
+            response.update({'taskId':'18','state':'ACTIVE','status':'ACTIVE'})
+            job['state']='ACTIVE'
+            job['revisionTasks']=[{'id':'18','title':'Revision: writer'}]
+            state['revisionRequests'][request]={'payload':list(payload),'response':response}
+    persist();print(json.dumps(response))
 else:
     persist();sys.stderr.write('unexpected Relay operation '+cmd+'\n');sys.exit(3)
 "#;
@@ -139,6 +159,28 @@ impl Fixture {
     }
     fn run(&self) -> Output {
         self.call(&["--project", "sample", "--path", self.run.to_str().unwrap()])
+    }
+    fn rerun(&self, args: &[&str]) -> Output {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_neo-rs"));
+        cmd.args(["project", "rerun"])
+            .args(args)
+            .env("HOME", &self.home)
+            .env("NEO_WORKSPACE_CONFIG", &self.config)
+            .env("NEO_ROOT", &self.workspace)
+            .env("NEO_RELAY_EXECUTABLE", &self.relay)
+            .env("RELAY_FIXTURE_ROOT", &self.state_root)
+            .current_dir(&self.workspace)
+            .output()
+            .unwrap()
+    }
+    fn complete_job(&self) {
+        self.assert_success(&self.run());
+        let mut state = self.state();
+        state["jobs"]["101"]["state"] = json!("COMPLETED");
+        put(
+            &self.state_root.join("state.json"),
+            &serde_json::to_string(&state).unwrap(),
+        );
     }
     fn state(&self) -> Value {
         serde_json::from_slice(&fs::read(self.state_root.join("state.json")).unwrap()).unwrap()
@@ -298,6 +340,106 @@ fn completed_binding_returns_reused_without_running_again() {
         .filter(|c| c.as_str() == Some("job:run"))
         .count();
     assert_eq!(runs, 1);
+}
+
+#[test]
+fn rerun_calls_relay_with_idempotency_key_and_preserves_initial_binding() {
+    let f = Fixture::new();
+    f.complete_job();
+    let binding_path = f.run.join(".neo-project-run.json");
+    let binding_before = fs::read(&binding_path).unwrap();
+    let first = f.assert_success(&f.rerun(&[
+        "--job",
+        "101",
+        "--from",
+        "writer",
+        "--input",
+        "replace intro",
+        "--request-id",
+        "revision-781-a",
+    ]));
+    assert_eq!(first["jobId"], "101");
+    assert_eq!(first["taskId"], "18");
+    assert_eq!(first["requestId"], "revision-781-a");
+    let call = f.state()["rerun_args"].as_array().unwrap().clone();
+    let call: Vec<_> = call.iter().filter_map(Value::as_str).collect();
+    assert!(call
+        .windows(2)
+        .any(|v| v == ["--request-id", "revision-781-a"]));
+    assert!(call.windows(2).any(|v| v == ["--from", "writer"]));
+    assert!(call.windows(2).any(|v| v == ["--input", "replace intro"]));
+    let replay = f.assert_success(&f.rerun(&[
+        "--job",
+        "101",
+        "--from",
+        "writer",
+        "--input",
+        "replace intro",
+        "--request-id",
+        "revision-781-a",
+    ]));
+    assert_eq!(replay["taskId"], "18");
+    assert_eq!(fs::read(&binding_path).unwrap(), binding_before);
+    assert_eq!(f.state()["jobs"]["101"]["task"]["id"], "17");
+    let normal_run = f.assert_success(&f.run());
+    assert_eq!(normal_run["taskId"], "17");
+    assert_eq!(normal_run["status"], "ACTIVE");
+    assert_eq!(fs::read(&binding_path).unwrap(), binding_before);
+}
+
+#[test]
+fn rerun_dry_run_is_read_only_and_omits_revision_task() {
+    let f = Fixture::new();
+    f.complete_job();
+    let binding_path = f.run.join(".neo-project-run.json");
+    let before_binding = fs::read(&binding_path).unwrap();
+    let before_state = f.state();
+    let result = f.assert_success(&f.rerun(&[
+        "--job",
+        "101",
+        "--from",
+        "writer",
+        "--request-id",
+        "preview-1",
+        "--dry-run",
+    ]));
+    assert_eq!(result["jobId"], "101");
+    assert_eq!(result["requestId"], "preview-1");
+    assert!(result.get("taskId").is_none() || result["taskId"].is_null());
+    let after_state = f.state();
+    assert_eq!(after_state["jobs"], before_state["jobs"]);
+    assert_eq!(
+        after_state["revisionRequests"],
+        before_state["revisionRequests"]
+    );
+    assert_eq!(fs::read(&binding_path).unwrap(), before_binding);
+    let args = after_state["calls"]
+        .as_array()
+        .unwrap()
+        .last()
+        .unwrap()
+        .as_str()
+        .unwrap();
+    assert_eq!(args, "project:rerun");
+}
+
+#[test]
+fn rerun_error_reports_generated_request_id_for_safe_replay() {
+    let f = Fixture::new();
+    f.complete_job();
+    put(&f.state_root.join("fail-project-rerun"), "on");
+    let result = f.rerun(&["--job", "101", "--from", "writer"]);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    let request_id = error
+        .split("request-id=")
+        .nth(1)
+        .unwrap()
+        .split(';')
+        .next()
+        .unwrap();
+    assert!(!request_id.is_empty());
+    assert!(error.contains("retry with this same --request-id"));
 }
 
 #[test]
