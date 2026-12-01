@@ -8,7 +8,10 @@ description: Use authorized Bailian CLI image/video understanding and Fun-ASR wi
 Use Markcut Vision for media perception. The shared Visioner defaults to this profile for fresh inference without transfer-authorization flags. Use allowInference: false when fresh inference must be disabled. Ordinary owner-authorized Vlog inputs need no repeated approval; restricted sources remain subject to their project rights and transfer rules. It extends product:
 Qwen VL for images, Qwen Omni for audio/video, Fun-ASR for timestamped speech,
 and the existing Relay text-only semantic segmentation Agent. No hidden
-provider fallback. Select only when the owner has approved this source,
+provider fallback. The profile explicitly selects direct ITT, VTT, Fun-ASR
+and Relay semantic inference; Markcut retains bounded two-video concurrency
+and its local media queue. Provider failures are reported; do not automatically
+resubmit uncertain paid requests. Select only when the owner has approved this source,
 cloud transfer to DashScope China (Beijing), and paid processing. Public
 availability or another provider's permission is not authorization.
 
