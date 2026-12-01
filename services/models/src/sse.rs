@@ -10,6 +10,7 @@ pub fn public(r: &Value) -> Value {
             "requiresThreadMapping",
             "reports",
             "last_activity_at",
+            "reply_wait_started_at",
             "heartbeat_count",
         ] {
             m.remove(k);
