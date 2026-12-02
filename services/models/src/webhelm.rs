@@ -25,7 +25,7 @@ pub trait Submission: Send {
     fn recovery_ready(&self) -> Result<bool> {
         Ok(false)
     }
-    fn remind(&self, _response: &str, _next_seq: usize, _attempt: usize) -> Result<bool> {
+    fn remind(&self, _response: &str, _next_seq: usize, _attempt: usize, _single_envelope: bool) -> Result<bool> {
         Err("same-thread recovery is unavailable".into())
     }
 }
@@ -211,8 +211,14 @@ fn verified_thread_url(value: &Value, project: Option<&str>) -> Option<(String, 
     Some((id, u.to_string()))
 }
 // Only delivery uses a prompt; recovery readiness opens only the plain Thread URL.
-fn recovery_config(thread: &str, response: &str, next_seq: usize, attempt: usize) -> Value {
-    let message=format!("Continue the existing request {response} from your current progress. If the task is unfinished, continue executing it until completion, including any required tool calls or reading attachments. Do not report a final result prematurely or repeat completed actions. Once the task is complete, publish only remaining actual result text to reply/models/{response} using reply.text, seq={next_seq}, with data={{\"seq\":{next_seq},\"text\":\"actual result\"}}; increment seq for further fragments. Do not repeat accepted fragments; skip reply.text if all final text was already accepted. Then publish reply.completed separately with data={{}}. If an unrecoverable failure prevents task completion, publish reply.failed with data={{\"error\":\"actual reason\"}} instead. Verify all publish receipts before ending. Report via Events Bus only, not chat.");
+fn recovery_config(thread: &str, response: &str, next_seq: usize, attempt: usize, single_envelope: bool) -> Value {
+    let cadence = if single_envelope {
+        "Preserve the existing Orchestrator single-envelope JSON contract: publish only the complete envelope when ready, never partial fragments."
+    } else {
+        "**EVERY 5 MINUTES OR SOONER, publish actual progress or partial results via reply.text and continue working. NEVER go more than 5 MINUTES between reply.text reports while executing.**"
+    };
+    let message=format!("Continue the existing request {response} from your current progress, including any required tool calls or reading attachments. Do not repeat completed actions or report completion prematurely. {cadence} Publish remaining actual progress/result text to reply/models/{response} using reply.text, seq={next_seq}, with data={{\"seq\":{next_seq},\"text\":\"actual result\"}}; increment seq for further fragments. Do not repeat accepted fragments; skip reply.text if all final text was already accepted. When the entire task is complete, publish reply.completed separately with data={{}}. If unrecoverable failure prevents completion, publish reply.failed with data={{\"error\":\"actual reason\"}} instead. Verify all publish receipts. Report via Events Bus only, not chat.");
+
     json!({"thread_id":thread,"message":message,"thinking_level":"","mergeable":false,"idempotency_key":format!("{response}-recovery-{attempt}")})
 }
 impl Submission for Held {
@@ -259,13 +265,13 @@ impl Submission for Held {
             .as_bool()
             .ok_or("invalid recovery readiness result".into())
     }
-    fn remind(&self, response: &str, next_seq: usize, attempt: usize) -> Result<bool> {
+    fn remind(&self, response: &str, next_seq: usize, attempt: usize, single_envelope: bool) -> Result<bool> {
         // The ordinary new-turn action owns Send readiness and delivery.
         let session = self.session.as_deref().ok_or("no owned session")?;
         let thread = self.receipt["thread_id"]
             .as_str()
             .ok_or("no verified thread")?;
-        let mut config = recovery_config(thread, response, next_seq, attempt);
+        let mut config = recovery_config(thread, response, next_seq, attempt, single_envelope);
         if let Some(p) = self.receipt["project_id"].as_str() {
             config["project_id"] = json!(p);
         }
@@ -563,8 +569,8 @@ mod recovery_tests {
     #[test]
     fn recovery_uses_standard_new_turn_input_and_unique_key() {
         let response = format!("resp_{}", "a".repeat(40));
-        let first = recovery_config("thread123456", &response, 1, 1);
-        let next = recovery_config("thread123456", &response, 2, 2);
+        let first = recovery_config("thread123456", &response, 1, 1, false);
+        let next = recovery_config("thread123456", &response, 2, 2, false);
         assert_eq!(first["thread_id"], "thread123456");
         assert!(first["message"]
             .as_str()
@@ -575,5 +581,9 @@ mod recovery_tests {
         assert_eq!(first["mergeable"], false);
         assert_eq!(first["thinking_level"], "");
         assert!(first.get("recovery_response_id").is_none());
+        assert_eq!(first["message"].as_str().unwrap().matches("5 MINUTES").count(), 2);
+        let mobile = recovery_config("thread123456", &response, 1, 1, true);
+        assert!(mobile["message"].as_str().unwrap().contains("single-envelope JSON contract"));
+        assert!(!mobile["message"].as_str().unwrap().contains("5 MINUTES"));
     }
 }

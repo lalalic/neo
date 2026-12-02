@@ -79,15 +79,16 @@ One client conversation corresponds to one persistent ChatGPT Thread:
    `reply/models/<response_id>`. `reply.text` carries `{seq,text}` and streams
    a `response.output_text.delta`; it never ends the Turn. A **separate**
    `reply.completed` closes the request with `response.completed` and SSE closure.
-   `reply.heartbeat` provides optional liveness evidence. Each newly accepted
-   `reply.text` or `reply.heartbeat` resets a 30-minute reply inactivity deadline.
-   The first deadline starts at accepted submission; there is no absolute duration cap.
-   Duplicates, continuation submissions and transport heartbeats do not renew it;
+   **Generic model execution must publish real progress or partial results as
+   `reply.text` at least every 5 minutes**, even during long tool work. No
+   heartbeat is required; legacy `reply.heartbeat` remains wire-compatible
+   and does not substitute for text. The client owns its stream idle timeout;
+   Models has no independent reply inactivity deadline. An explicit
    `reply.failed` with `{error}` ends in `response.failed`. The Models listener
    validates the ID and sequence and updates the in-memory response.
    No model reply routes to Neo Mobile. See the canonical
    [channel developer contract](../../docs/reply-protocol.md).
-6. WebHelm owns submission, thread concurrency and completion readiness. The Gateway maintains independent in-memory responses, not a conversation state machine. While awaiting a terminal reply, Models checks transport readiness every 120 seconds and sends a same-response-ID continuation only when the transport authorizes it. An unconfirmed or unfinished turn remains pending until its terminal event or the sliding reply inactivity deadline. A failed or interrupted turn terminates only its own response and is never automatically replayed. A distinct next user turn may use the same verified Thread mapping. Only first-thread establishment is serialized until a verified mapping exists.
+6. WebHelm owns submission, thread concurrency and completion readiness. The Gateway maintains independent in-memory responses, not a conversation state machine. While awaiting a terminal reply, Models checks transport readiness every 120 seconds and sends a same-response-ID continuation only when the transport authorizes it. An unconfirmed or unfinished turn remains pending until its explicit terminal event or a real transport failure. A disconnected client does not itself terminate the response; the same exact user-item request can reattach without another browser submission. A failed or interrupted turn terminates only its own response and is never automatically replayed. A distinct next user turn may use the same verified Thread mapping. Only first-thread establishment is serialized until a verified mapping exists.
 
 **Codex Thread identity and resume.** The Codex HTTP Responses client sends its
 stable UUID as `thread-id` (or legacy `thread_id`). This ID is the primary,
@@ -122,10 +123,13 @@ Neither the input nor the output is size-routed through Gateway-generated files.
 
 ## Inline top instructions (no ChatGPT Project required)
 
-Every Turn passes the reporting contract from `TOP_INSTRUCTIONS.md` as an
+Every generic model Turn passes the reporting contract from `TOP_INSTRUCTIONS.md` as an
 optional `enforcement_context` field to the WebHelm transport. WebHelm wraps
 it in `<top-instructions>` at the beginning of the ChatGPT message. The
-contract is the same for the first and all subsequent Turns. A ChatGPT Project is not
+contract is the same for the first and all subsequent Turns; recovery reminders
+repeat the five-minute reporting rule. The authenticated private Orchestrator
+grant retains the separate single-envelope contract and its client timeout;
+no progress text fragments are requested from that channel. A ChatGPT Project is not
 required; an existing Project-bound Thread can still be used if configured.
 
 Clients unable to supply the JSON `enforcement_context` field can send the

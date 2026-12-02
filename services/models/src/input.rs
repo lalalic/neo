@@ -121,12 +121,27 @@ pub fn prompt(
     paths: &[PathBuf],
     enforcement: Option<&str>,
 ) -> Result<(String, String)> {
+    prompt_for(id, latest, paths, enforcement, false)
+}
+
+/// Only an authenticated private Orchestrator grant selects the single-envelope
+/// protocol. Caller-supplied enforcement text cannot opt out of model reporting.
+pub(crate) fn prompt_for(
+    id: &str,
+    latest: &Value,
+    paths: &[PathBuf],
+    enforcement: Option<&str>,
+    single_envelope: bool,
+) -> Result<(String, String)> {
     if !crate::store::response_id(id) {
         return Err("invalid response ID".into());
     }
-    let mut context = include_str!("../TOP_INSTRUCTIONS.md")
-        .trim()
-        .replace("<response_id>", id);
+    let contract = if single_envelope {
+        include_str!("orchestrator-top-instructions.txt")
+    } else {
+        include_str!("../TOP_INSTRUCTIONS.md")
+    };
+    let mut context = contract.trim().replace("<response_id>", id);
     if let Some(s) = enforcement {
         let lower = s.to_ascii_lowercase();
         if s.trim().is_empty()

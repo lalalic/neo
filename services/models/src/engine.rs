@@ -1,5 +1,5 @@
 use crate::{
-    input, key, now_ms, reply::{expire_if_idle, REPLY_IDLE_TIMEOUT},
+    input, key, now_ms,
     store::{codex_id, Store},
     webhelm::Transport,
     Result,
@@ -31,10 +31,10 @@ struct Work {
     enforcement: Option<String>,
     thinking: Option<String>,
     attachments: Vec<PathBuf>,
+    single_envelope: bool,
 }
 #[derive(Clone, Copy)]
 struct WaitPolicy {
-    idle: Duration,
     observe: Duration,
     heartbeat: Duration,
     poll: Duration,
@@ -42,7 +42,6 @@ struct WaitPolicy {
 impl WaitPolicy {
     fn production() -> Self {
         Self {
-            idle: REPLY_IDLE_TIMEOUT,
             observe: Duration::from_secs(120),
             heartbeat: Duration::from_secs(30),
             poll: Duration::from_millis(350),
@@ -62,6 +61,16 @@ impl Engine {
         body: Value,
         header: Option<&str>,
         attachments: Vec<PathBuf>,
+    ) -> Result<Admission> {
+        self.start_for(body, header, attachments, false)
+    }
+
+    pub(crate) fn start_for(
+        &self,
+        body: Value,
+        header: Option<&str>,
+        attachments: Vec<PathBuf>,
+        single_envelope: bool,
     ) -> Result<Admission> {
         if attachments.len() > 4 || attachments.iter().any(|p| !p.is_absolute()) {
             return Err("invalid verified attachment paths".into());
@@ -114,7 +123,7 @@ impl Engine {
             });
         // Validate enforcement before reserving a process-local turn.
         let id = format!("resp_{}", key()?);
-        input::prompt(&id, &latest, &[], enforcement.as_deref())?;
+        input::prompt_for(&id, &latest, &[], enforcement.as_deref(), single_envelope)?;
         // Serialize only the initial mapping establishment, never known-thread turns.
         // WebHelm owns browser leases, submission safety and thread concurrency.
         let mut creating = self.creating.lock().map_err(|_| "mapping lock poisoned")?;
@@ -166,6 +175,7 @@ impl Engine {
             enforcement,
             thinking,
             attachments,
+            single_envelope,
         };
         tx.put_response(&response)?;
         if needs_mapping {
@@ -209,7 +219,7 @@ impl Engine {
             &self.store.base.join("attachments").join(&w.sid),
         )?;
         let (prompt, enforcement) =
-            input::prompt(&w.id, &w.latest, &files, w.enforcement.as_deref())?;
+            input::prompt_for(&w.id, &w.latest, &files, w.enforcement.as_deref(), w.single_envelope)?;
         let all = files
             .into_iter()
             .chain(w.attachments.iter().cloned())
@@ -238,36 +248,18 @@ impl Engine {
             }
             tx.put_session(&mapping)?;
         }
-        self.await_terminal(&w.id, submission.as_ref(), WaitPolicy::production())
+        self.await_terminal(&w.id, submission.as_ref(), WaitPolicy::production(), w.single_envelope)
     }
 
-    /// Expire atomically with reply acceptance. A reply arriving just before
-    /// the deadline must not be overwritten by an older polling snapshot.
-    fn pending_snapshot(&self, id: &str, idle: Duration, now: u64) -> Result<Value> {
-        let tx = self.store.transaction()?;
-        let mut r = tx.response(id)?.ok_or("response vanished")?;
-        if expire_if_idle(&mut r, idle, now) {
-            tx.put_response(&r)?;
-        }
-        Ok(r)
-    }
-
-    /// Only accepted reply events renew the deadline. Transport readiness,
-    /// reminders and session heartbeats never manufacture reply activity.
-    fn await_terminal(&self, id: &str, submission: &dyn crate::webhelm::Submission, policy: WaitPolicy) -> Result<()> {
-        {
-            let tx = self.store.transaction()?;
-            let mut r = tx.response(id)?.ok_or("response vanished")?;
-            if r["status"] == "in_progress" && r["reply_wait_started_at"].is_null() {
-                r["reply_wait_started_at"] = json!(now_ms());
-                tx.put_response(&r)?;
-            }
-        }
+    /// Client owns its stream timeout. Keep the accepted response and original
+    /// thread alive until explicit reply/transport failure or completion.
+    /// WebHelm lease maintenance and readiness checks do not create replies.
+    fn await_terminal(&self, id: &str, submission: &dyn crate::webhelm::Submission, policy: WaitPolicy, single_envelope: bool) -> Result<()> {
         let mut last_heartbeat = Instant::now();
         let mut last_observe = Instant::now();
         let mut recovery_count = 0usize;
         loop {
-            let r = self.pending_snapshot(id, policy.idle, now_ms())?;
+            let r = self.store.response(id)?.ok_or("response vanished")?;
             match r["status"].as_str() {
                 Some("completed") => return Ok(()),
                 Some("failed") => return Err(r["error"]["message"].as_str().unwrap_or("model failed").to_owned()),
@@ -276,14 +268,14 @@ impl Engine {
             if last_observe.elapsed() >= policy.observe {
                 match submission.recovery_ready() {
                     Ok(true) => {
-                        // Recheck terminal status and the sliding deadline after
-                        // the transport call; replies may have arrived meanwhile.
-                        let latest = self.pending_snapshot(id, policy.idle, now_ms())?;
+                        // Recheck terminal state after transport readiness;
+                        // a reply may have arrived meanwhile.
+                        let latest = self.store.response(id)?.ok_or("response vanished")?;
                         if latest["status"] != "in_progress" {
                             continue;
                         }
                         let next_seq = latest["reports"].as_array().map_or(1, |a| a.len() + 1);
-                        if submission.remind(id, next_seq, recovery_count + 1)? {
+                        if submission.remind(id, next_seq, recovery_count + 1, single_envelope)? {
                             recovery_count += 1;
                             eprintln!("[models] recovery reminder {recovery_count} sent for {id}");
                         } else {
@@ -403,7 +395,7 @@ mod continuation_tests {
         fn recovery_ready(&self) -> Result<bool> {
             Ok(self.checks.fetch_add(1, Ordering::SeqCst) >= self.ready_after)
         }
-        fn remind(&self, response: &str, seq: usize, attempt: usize) -> Result<bool> {
+        fn remind(&self, response: &str, seq: usize, attempt: usize, _single_envelope: bool) -> Result<bool> {
             assert_eq!(response, self.id);
             assert_eq!(seq, 2);
             assert_eq!(attempt, 1);
@@ -427,102 +419,63 @@ mod continuation_tests {
             reminders: AtomicUsize::new(0), receipt: json!({}) };
         (dir, engine, submission)
     }
-    fn policy(max_ms: u64) -> WaitPolicy {
-        WaitPolicy { idle: Duration::from_millis(max_ms), observe: Duration::from_millis(5),
+    fn policy() -> WaitPolicy {
+        WaitPolicy { observe: Duration::from_millis(5),
             heartbeat: Duration::from_millis(7), poll: Duration::from_millis(1) }
     }
     #[test]
     fn silent_unfinished_turn_waits_then_continues_exact_response() {
         let (_dir, engine, submission) = fixture(4);
-        engine.await_terminal(&submission.id, &submission, policy(1000)).unwrap();
+        engine.await_terminal(&submission.id, &submission, policy(), false).unwrap();
         assert!(submission.checks.load(Ordering::SeqCst) >= 5);
         assert_eq!(submission.reminders.load(Ordering::SeqCst), 1);
     }
+
     #[test]
-    fn unconfirmed_turn_never_reminded_and_idle_limit_still_applies() {
+    fn arbitrarily_old_unconfirmed_turn_waits_for_explicit_reply() {
         let (_dir, engine, submission) = fixture(usize::MAX);
-        let e = engine.await_terminal(&submission.id, &submission, policy(60)).unwrap_err();
-        assert!(e.contains("reply inactivity timeout"));
-        assert!(submission.checks.load(Ordering::SeqCst) > 0);
-        assert_eq!(submission.reminders.load(Ordering::SeqCst), 0);
-    }
-    #[test]
-    fn valid_replies_slide_deadline_and_terminal_timeout_is_atomic() {
-        let (_dir, engine, submission) = fixture(usize::MAX);
-        let id = &submission.id;
-        let idle = WaitPolicy::production().idle;
-        let window = idle.as_millis() as u64;
-        assert_eq!(window, 30 * 60 * 1000);
-        let start = now_ms().saturating_sub(window - 1000);
+        let id = submission.id.clone();
+        // Represent silence older than the removed deadline. This must not
+        // expire during readiness checks or when the producer finally reports.
         {
             let tx = engine.store.transaction().unwrap();
-            let mut r = tx.response(id).unwrap().unwrap();
-            r["reply_wait_started_at"] = json!(start);
+            let mut r = tx.response(&id).unwrap().unwrap();
+            r["reply_wait_started_at"] = json!(1);
+            r["output"] = json!([{"id":"msg_fixture","type":"message","status":"in_progress","role":"assistant","content":[{"type":"output_text","text":"previous fragment","annotations":[]}]}]);
             tx.put_response(&r).unwrap();
         }
-        let status = |time| engine.pending_snapshot(id, idle, time).unwrap()["status"].clone();
-        assert_eq!(status(start + window - 1), "in_progress");
-        // Use the real reply event handler; do not synthesize reply receipts.
-        let send = |kind: &str, data: Value| {
-            crate::reply::apply(&engine.store, &format!("neo.reply.models.{id}"), "neo.reply",
-                &json!({"type":kind,"source":{"id":format!("reply/models/{id}")},"data":data})).unwrap()
-        };
-        send("reply.text", json!({"seq":2,"text":"new fragment"}));
-        let text_at = engine.store.response(id).unwrap().unwrap()["last_activity_at"].as_u64().unwrap();
-        assert!(text_at > start);
-        assert_eq!(status(start + window), "in_progress");
-        assert_eq!(status(text_at + window - 1), "in_progress");
-        send("reply.heartbeat", json!({}));
-        let heartbeat_at = engine.store.response(id).unwrap().unwrap()["last_activity_at"].as_u64().unwrap();
-        assert!(heartbeat_at >= text_at);
-        assert_eq!(status(heartbeat_at + window - 1), "in_progress");
-        // A duplicate accepted text is idempotent; it is not new progress.
-        assert_eq!(send("reply.text", json!({"seq":2,"text":"new fragment"}))["duplicate"], true);
-        assert_eq!(engine.store.response(id).unwrap().unwrap()["last_activity_at"], heartbeat_at);
-        assert_eq!(status(heartbeat_at + window), "failed");
-        assert_eq!(engine.store.response(id).unwrap().unwrap()["status"], "failed");
+        std::thread::scope(|scope| {
+            let handle = scope.spawn(|| engine.await_terminal(&id, &submission, policy(), false));
+            let start = Instant::now();
+            while submission.checks.load(Ordering::SeqCst) < 4 && start.elapsed() < Duration::from_secs(2) {
+                thread::sleep(Duration::from_millis(2));
+            }
+            assert_eq!(engine.store.response(&id).unwrap().unwrap()["status"], "in_progress");
+            assert_eq!(submission.reminders.load(Ordering::SeqCst), 0);
+            let send = |kind: &str, data: Value| {
+                crate::reply::apply(&engine.store, &format!("neo.reply.models.{id}"), "neo.reply",
+                    &json!({"type":kind,"source":{"id":format!("reply/models/{id}")},"data":data})).unwrap()
+            };
+            // Real reply handler accepts a late report, not a synthetic keepalive.
+            send("reply.text", json!({"seq":2,"text":"late actual progress"}));
+            let r = engine.store.response(&id).unwrap().unwrap();
+            assert_eq!(r["status"], "in_progress");
+            assert_eq!(r["reports"], json!(["previous fragment","late actual progress"]));
+            assert_eq!(send("reply.text", json!({"seq":2,"text":"late actual progress"}))["duplicate"], true);
+            send("reply.completed", json!({}));
+            handle.join().unwrap().unwrap();
+        });
+        assert!(submission.checks.load(Ordering::SeqCst) >= 4);
+        assert_eq!(engine.store.response(&id).unwrap().unwrap()["status"], "completed");
     }
 
     #[test]
-    fn every_new_reply_extends_beyond_the_old_absolute_limit() {
-        let idle = WaitPolicy::production().idle;
-        let window = idle.as_millis() as u64;
-        let start = 10_000;
-        let r = json!({"status":"in_progress","reply_wait_started_at":start});
-        assert!(!expire_if_idle(&mut r.clone(), idle, start + window - 1));
-        assert!(expire_if_idle(&mut r.clone(), idle, start + window));
-        for i in 1..=3 {
-            let activity = start + i * (window - 1);
-            let mut r = r.clone();
-            r["last_activity_at"] = json!(activity);
-            assert!(!expire_if_idle(&mut r.clone(), idle, activity + window - 1));
-            assert!(expire_if_idle(&mut r, idle, activity + window));
-        }
+    fn explicit_failure_still_terminates_old_response() {
+        let (_dir, engine, submission) = fixture(usize::MAX);
+        let id = &submission.id;
+        crate::reply::apply(&engine.store, &format!("neo.reply.models.{id}"), "neo.reply",
+            &json!({"type":"reply.failed","source":{"id":format!("reply/models/{id}")},"data":{"error":"actual failure"}})).unwrap();
+        assert_eq!(engine.await_terminal(id, &submission, policy(), false).unwrap_err(), "actual failure");
+        assert_eq!(submission.reminders.load(Ordering::SeqCst), 0);
     }
-
-    #[test]
-    fn late_replies_cannot_renew_expired_deadline_before_polling() {
-        for (kind, data) in [
-            ("reply.heartbeat", json!({})),
-            ("reply.text", json!({"seq":2,"text":"late fragment"})),
-            ("reply.completed", json!({})),
-        ] {
-            let (_dir, engine, submission) = fixture(usize::MAX);
-            let id = &submission.id;
-            let start = now_ms().saturating_sub(30 * 60 * 1000 + 1);
-            let tx = engine.store.transaction().unwrap();
-            let mut r = tx.response(id).unwrap().unwrap();
-            r["reply_wait_started_at"] = json!(start);
-            tx.put_response(&r).unwrap();
-            drop(tx);
-            let error = crate::reply::apply(&engine.store, &format!("neo.reply.models.{id}"), "neo.reply",
-                &json!({"type":kind,"source":{"id":format!("reply/models/{id}")},"data":data})).unwrap_err();
-            assert!(error.contains("inactivity timeout"));
-            let result = engine.store.response(id).unwrap().unwrap();
-            assert_eq!(result["status"], "failed");
-            assert_eq!(result["last_activity_at"], 1);
-            assert_eq!(result["reports"], json!(["previous fragment"]));
-        }
-    }
-
 }

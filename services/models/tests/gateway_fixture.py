@@ -126,6 +126,7 @@ else: sys.exit(2)
             rows=wait_action(1);assert rows[0]["action"]=="new-thread"
             assert rows[0]["config"]["message"]=="[USER]\nfirst turn\n[/USER]"
             assert ident in rows[0]["config"]["enforcement_context"]
+            assert rows[0]["config"]["enforcement_context"].count("5 MINUTES")==2
             assert role in rows[0]["config"]["enforcement_context"]
             assert role not in rows[0]["config"]["message"]
             assert rows[0]["config"]["thinking_level"]=="high"
@@ -151,6 +152,7 @@ else: sys.exit(2)
                 assert rows[1]["config"]["thread_id"]=="fixture_thread_123"
                 assert rows[1]["config"]["thinking_level"]=="medium"
                 assert role in rows[1]["config"]["enforcement_context"]
+                assert rows[1]["config"]["enforcement_context"].count("5 MINUTES")==2
                 assert rows[1]["config"]["message"]=="[USER]\nsecond turn\n[/USER]"
                 publish(nats_port,"test.models.native",second,"reply.text",{"seq":1,"text":"one"})
                 def next_delta():
@@ -213,8 +215,20 @@ else: sys.exit(2)
             await_status(fourth,"completed")
             assert json.load(request(port,"/v1/responses",{**body,"stream":False},headers=headers))["id"]==second
             print("PASS pre-Send failure, exact-item deduplication, independent turns and isolated reply failure",flush=True)
-            orphan=json.load(request(port,"/v1/responses",turn("fixture_item_orphan","interrupted turn"),headers=headers))["id"]
+            detached_body=turn("fixture_item_detached","detached stream")
+            with request(port,"/v1/responses",{**detached_body,"stream":True},headers=headers) as detached:
+                assert detached.readline().strip()==b"event: response.created"
+                detached_id=json.loads(detached.readline().decode()[6:])["response"]["id"]
             assert len(wait_action(6))==6
+            assert json.load(request(port,"/v1/responses/"+detached_id))["status"]=="in_progress"
+            assert json.load(request(port,"/v1/responses",detached_body,headers=headers))["id"]==detached_id
+            publish(nats_port,"test.models.native",detached_id,"reply.text",{"seq":1,"text":"late actual progress"})
+            publish(nats_port,"test.models.native",detached_id,"reply.completed",{})
+            await_status(detached_id,"completed")
+            assert len(wait_action(6))==6
+            print("PASS disconnected SSE preserves exact response and accepts late explicit reply without resubmitting",flush=True)
+            orphan=json.load(request(port,"/v1/responses",turn("fixture_item_orphan","interrupted turn"),headers=headers))["id"]
+            assert len(wait_action(7))==7
             stop(server)
             server=subprocess.Popen([binary],env=env,stdout=slog,stderr=slog);stack.callback(stop,server);wait_port(port)
             assert request(port,"/v1/responses/"+second).status==404
@@ -222,8 +236,8 @@ else: sys.exit(2)
             assert not (state/"responses").exists()
             # A prior response ID is not required to exist after process restart.
             after=json.load(request(port,"/v1/responses",{**turn("fixture_item_after","after restart"),"previous_response_id":orphan},headers=headers))["id"]
-            rows=wait_action(7)
-            assert rows[6]["action"]=="new-turn" and rows[6]["config"]["thread_id"]=="fixture_thread_123"
+            rows=wait_action(8)
+            assert rows[7]["action"]=="new-turn" and rows[7]["config"]["thread_id"]=="fixture_thread_123"
             publish(nats_port,"test.models.native",after,"reply.text",{"seq":1,"text":"resume passed"})
             publish(nats_port,"test.models.native",after,"reply.completed",{})
             await_status(after,"completed")
@@ -249,11 +263,14 @@ else: sys.exit(2)
             assert request(port,"/orchestrator-chat/messages",msg,headers=hdr).status==202
             assert request(port,"/orchestrator-chat/messages",{**msg,"text":"different"},headers=hdr).status==409
             assert request(port,"/orchestrator-chat/attachments",chunk).status==400
-            rows=wait_action(8)
-            config=rows[7]["config"]
+            rows=wait_action(9)
+            config=rows[8]["config"]
             assert config["thread_id"]=="fixture_thread_123"
             assert len(config["file"])==1 and Path(config["file"][0]).read_bytes()==data,config
             assert "mobile turn" in config["message"]
+            assert "5 MINUTES" not in config["enforcement_context"]
+            assert "neo.orchestrator.reply.v1" in config["enforcement_context"]
+            assert len(config["enforcement_context"].encode("utf-16-le"))//2<=1500
             mobile_id=re.search(r"resp_[0-9a-f]{40}",config["enforcement_context"]).group()
             envelope=json.dumps({"schema":"neo.orchestrator.reply.v1","message":{"text":"mobile report","level":"info","needs":"none"}})
             publish(nats_port,"test.models.native",mobile_id,"reply.text",{"seq":1,"text":envelope})
@@ -264,7 +281,7 @@ else: sys.exit(2)
                 if item["status"]=="completed":break
                 time.sleep(.05)
             assert item["status"]=="completed" and item["message"]["text"]=="mobile report",item
-            assert pending["accepted"] and len(wait_action(8))==8
+            assert pending["accepted"] and len(wait_action(9))==9
             print("PASS native Orchestrator queue, idempotency, verified attachments and private Responses transport",flush=True)
             with request(port,"/orchestrator-chat/events?cursor=0") as stream:
                 names=[]

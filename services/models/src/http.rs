@@ -580,6 +580,7 @@ pub fn handle(mut r: Request, app: &App) {
         );
         return;
     }
+    let single_envelope = header(&r, "x-neo-orchestrator-grant").is_some();
     let files = if let Some(grant) = header(&r, "x-neo-orchestrator-grant") {
         if chat_path {
             error(
@@ -621,7 +622,7 @@ pub fn handle(mut r: Request, app: &App) {
         return;
     }
     let streaming = input["stream"].as_bool().unwrap_or(false);
-    let admitted = match app.engine.start(input, owner.as_deref(), files) {
+    let admitted = match app.engine.start_for(input, owner.as_deref(), files, single_envelope) {
         Ok(v) => v,
         Err(e) => {
             if streaming {

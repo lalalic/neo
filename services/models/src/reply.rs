@@ -4,26 +4,6 @@ use crate::{
     Result,
 };
 use serde_json::{json, Value};
-use std::time::Duration;
-
-pub(crate) const REPLY_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
-
-/// The first deadline starts with accepted transport submission. Before
-/// acceptance, submission itself owns its bounded failure handling.
-pub(crate) fn expire_if_idle(r: &mut Value, idle: Duration, now: u64) -> bool {
-    let Some(accepted_at) = r["reply_wait_started_at"].as_u64() else {
-        return false;
-    };
-    let activity = r["last_activity_at"].as_u64().unwrap_or(0).max(accepted_at);
-    if r["status"] != "in_progress" || (now.saturating_sub(activity) as u128) < idle.as_millis() {
-        return false;
-    }
-    r["status"] = json!("failed");
-    r["error"] = json!({"type":"transport_error","message":"ChatGPT model result not reported before 30-minute reply inactivity timeout"});
-    true
-}
-
-
 /// Validate exact channel/source/subject and apply one in-memory response update.
 /// Text is never a terminal event. Unknown response IDs are ignored.
 pub fn apply(store: &Store, subject: &str, prefix: &str, event: &Value) -> Result<Value> {
@@ -43,10 +23,6 @@ pub fn apply(store: &Store, subject: &str, prefix: &str, event: &Value) -> Resul
         return Ok(json!({"ignored":true}));
     };
     let received_at = now_ms();
-    if expire_if_idle(&mut r, REPLY_IDLE_TIMEOUT, received_at) {
-        tx.put_response(&r)?;
-        return Err("reply inactivity timeout already elapsed".into());
-    }
     if let Some(seq) = seq {
         let reports = r["reports"].as_array().cloned().unwrap_or_default();
         let expected = reports.len() as u64 + 1;
