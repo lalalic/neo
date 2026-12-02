@@ -2,16 +2,22 @@
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {existsSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
-import {basename,extname,join,resolve} from 'node:path';
+import {basename,dirname,extname,join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 
 const MAX_BYTES=220000;
+export const VTT_TIMEOUT_SECONDS=240;
 const BASE='https://dashscope.aliyuncs.com/compatible-mode/v1';
 const hash=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
 function command(bin,args,{timeout=180000}={}){
  const r=spawnSync(bin,args,{encoding:'utf8',timeout,maxBuffer:32*1024*1024,env:process.env});
- if(r.error||r.status!==0)throw Error(bin+' failed ('+(r.error?.code||r.status)+')');
+ if(r.error||r.status!==0){
+  const error=Error(bin+' failed ('+(r.error?.code||r.status)+')');
+  // Classify only transport/deadline failures; never expose provider stderr or credentials.
+  error.timedOut=r.error?.code==='ETIMEDOUT'||(bin==='bl'&&/\b(?:timed out|timeout exceeded|deadline exceeded|request timeout|context deadline exceeded)\b/i.test(String(r.stderr||'')));
+  throw error;
+ }
  return r.stdout;
 }
 function bl(args,seconds=100){
@@ -86,13 +92,37 @@ export function videoParts(input,dir){
  for(let start=0;start<total;start+=25)make(start,Math.min(25,total-start));
  return parts;
 }
-function vtt(input,prompt){
+// A source-authorized VTT request may use one bounded timeout retry. Keep
+// successful chunks private and source/prompt/model bound across reruns.
+export function vtt(input,prompt,{invoke=bl,makeParts=videoParts}={}){
  const dir=mkdtempSync(join(tmpdir(),'bailian-vtt-'));
+ const cache=join(dirname(input),'.bailian-vtt-cache');
+ const sourceSha=hash(input),promptSha=createHash('sha256').update(prompt).digest('hex');
+ let retried=false;
  try{
-  const parts=videoParts(input,dir),results=[];
+  mkdirSync(cache,{recursive:true,mode:0o700});
+  const parts=makeParts(input,dir),results=[];
   for(const p of parts){
-   const text=answer(bl(['omni','--model','qwen3.8-omni-flash','--video',p.file,'--text-only','--message',prompt+'\nThis upload is a piece of the provided clip, covering clip-relative seconds '+p.start.toFixed(3)+' to '+p.end.toFixed(3)+'. Describe only this upload; use timestamps relative to its first frame (zero).','--max-tokens','1800']));
-   results.push(text);
+   const identity={version:1,model:'qwen3.8-omni-flash',sourceSha,promptSha,start:p.start,end:p.end};
+   const key=createHash('sha256').update(JSON.stringify(identity)).digest('hex');
+   const saved=join(cache,key+'.json'),pending=join(cache,key+'.pending');
+   if(existsSync(saved)){
+    const doc=JSON.parse(readFileSync(saved,'utf8'));
+    if(JSON.stringify(doc.identity)!==JSON.stringify(identity)||typeof doc.text!=='string'||!doc.text.trim())throw Error('Invalid VTT chunk cache');
+    results.push(doc.text);continue;
+   }
+   if(existsSync(pending))throw Error('Uncertain prior VTT chunk submission; inspect before retry');
+   writeFileSync(pending,JSON.stringify(identity),{flag:'wx',mode:0o600});
+   const args=['omni','--model',identity.model,'--video',p.file,'--text-only','--message',prompt+'\nThis upload is a piece of the provided clip, covering clip-relative seconds '+p.start.toFixed(3)+' to '+p.end.toFixed(3)+'. Describe only this upload; use timestamps relative to its first frame (zero).','--max-tokens','1800'];
+   let text;
+   try{text=answer(invoke(args,VTT_TIMEOUT_SECONDS));}
+   catch(error){
+    if(!error.timedOut||retried)throw error;
+    retried=true;
+    console.error('Bailian VTT: timeout; one authorized bounded retry for current chunk');
+    text=answer(invoke(args,VTT_TIMEOUT_SECONDS));
+   }
+   atomic(saved,JSON.stringify({identity,text}));rmSync(pending,{force:true});results.push(text);
   }
   if(results.length===1)return results[0];
   // Only assert orientation when all chunks agree on the machine marker.

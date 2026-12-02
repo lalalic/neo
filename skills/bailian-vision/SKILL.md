@@ -10,8 +10,7 @@ Qwen VL for images, Qwen Omni for audio/video, Fun-ASR for timestamped speech,
 and the existing Relay text-only semantic segmentation Agent. No hidden
 provider fallback. The profile explicitly selects direct ITT, VTT, Fun-ASR
 and Relay semantic inference; Markcut retains bounded two-video concurrency
-and its local media queue. Provider failures are reported; do not automatically
-resubmit uncertain paid requests. Select only when the owner has approved this source,
+and its local media queue. Provider failures are reported. For owner-authorized VTT only, allow one bounded retry on a confirmed request/transport timeout per adapter invocation (240s provider timeout); the owner accepts possible duplicate inference charges for this retry. Cache successful source/prompt/model-bound chunks, never automatically retry other failures or a pending submission left by a previous invocation. Fun-ASR retains its strict no-uncertain-retry policy. Select only when the owner has approved this source,
 cloud transfer to DashScope China (Beijing), and paid processing. Public
 availability or another provider's permission is not authorization.
 

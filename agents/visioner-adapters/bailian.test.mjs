@@ -4,7 +4,7 @@ import {mkdtempSync,readFileSync,writeFileSync,rmSync,statSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {normalizeAsr,toVtt,answer,videoParts,main} from './bailian.mjs';
+import {normalizeAsr,toVtt,answer,videoParts,main,vtt,VTT_TIMEOUT_SECONDS} from './bailian.mjs';
 import {runVisioner,resolveMarkcutProfile} from './run-visioner.mjs';
 
 test('normalize real-format Fun-ASR timing, retain speaker labels, never invent events',()=>{
@@ -45,4 +45,22 @@ test('Bailian honors inference disabled and cannot accept product cache as expli
  assert.equal(result.markcut.invoked,true);assert.equal(calls[0].at(-1),resolveMarkcutProfile('product-bailian'));
  assert.equal((await runVisioner(input)).markcut.reused,true);
  assert.equal(calls.length,1);
+});
+
+
+test('VTT retries only one timed-out chunk and reuses verified successful chunks',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'bailian-retry-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const src=join(dir,'source.mp4');writeFileSync(src,'source');
+ const parts=[{file:src,start:0,end:25},{file:src,start:25,end:50}];let calls=0;
+ const invoke=(args,timeout)=>{assert.equal(timeout,240);assert.equal(timeout,VTT_TIMEOUT_SECONDS);calls++;if(calls===2)throw Object.assign(Error('timeout'),{timedOut:true});return {content:'ORIENTATION_CW=0; CONFIDENCE=high\nchunk '+calls};};
+ const out=vtt(src,'prompt',{invoke,makeParts:()=>parts});assert.equal(calls,3);assert.match(out,/chunk 1/);assert.match(out,/chunk 3/);
+ assert.equal(vtt(src,'prompt',{invoke:()=>{throw Error('unexpected provider charge')},makeParts:()=>parts}),out);
+});
+test('VTT stops on second timeout or non-timeout and fences uncertain cross-run retries',t=>{
+ const dir=mkdtempSync(join(tmpdir(),'bailian-fence-'));t.after(()=>rmSync(dir,{recursive:true,force:true}));
+ const src=join(dir,'source.mp4');writeFileSync(src,'source');const parts=[{file:src,start:0,end:25},{file:src,start:25,end:50}];let calls=0;
+ const invoke=()=>{calls++;if(calls===1)return {content:'first chunk'};throw Object.assign(Error('timeout'),{timedOut:true});};
+ assert.throws(()=>vtt(src,'prompt',{invoke,makeParts:()=>parts}),/timeout/);assert.equal(calls,3);
+ assert.throws(()=>vtt(src,'prompt',{invoke,makeParts:()=>parts}),/Uncertain prior/);assert.equal(calls,3);
+ assert.throws(()=>vtt(src,'new prompt',{invoke:()=>{calls++;throw Error('auth rejected')},makeParts:()=>parts}),/auth rejected/);assert.equal(calls,4);
 });
