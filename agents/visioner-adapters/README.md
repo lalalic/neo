@@ -64,4 +64,4 @@ alone does not establish that result. Keep external capture archives separate.
 
 Tests: `node --test agents/visioner-adapters/*.test.mjs`.
 
-The [Bailian Vision Skill](../../skills/bailian-vision/SKILL.md) describes the default product-bailian profile, model-specific prompts, upload limits and private ASR evidence. Use Markcut with prompt override support.
+The [Bailian Vision Skill](../../skills/bailian-vision/SKILL.md) describes the default product-bailian profile, provider-specific upload limits and private ASR evidence. Markcut owns core task prompts; provider profiles configure transport. Optional business guidance uses the scoped `customInstructions` fields `itt`, `vtt`, and `segment` (maximum 500 characters each). Legacy `contextText` maps only to segmentation.

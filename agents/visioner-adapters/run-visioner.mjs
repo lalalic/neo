@@ -31,7 +31,7 @@ function customInferenceArgs({adapterCommand, agentCommand}) {
   return args;
 }
 
-export async function runVisioner({folder, execute, cli=['markcut'], contextText='', allowInference=true,
+export async function runVisioner({folder, execute, cli=['markcut'], contextText='', customInstructions={}, allowInference=true,
   adapterCommand, agentCommand, profile}) {
   // Explicit local adapters remain a deliberate offline route, not a cloud fallback.
   const implicitProfile = profile === undefined;
@@ -74,7 +74,13 @@ export async function runVisioner({folder, execute, cli=['markcut'], contextText
   if(!complete(metadata)||!prepared(metadata)){
     if(!allowInference)throw Error('Vision metadata requires perception and inference was disabled');
     const args=[...cli,'vision',folder];
-    if(contextText)args.push('--instruct',contextText);
+    // Legacy contextText is segmentation-only, never shared perception context.
+    const scoped={...customInstructions};
+    if(contextText){if(scoped.segment)throw Error('Duplicate segmentation instructions');scoped.segment=contextText;}
+    for(const [scope,value] of Object.entries(scoped)){
+      if(!['itt','vtt','segment'].includes(scope)||typeof value!=='string'||!value.trim()||Array.from(value).length>500)throw Error('Invalid scoped Vision instruction (max 500 characters per capability)');
+      args.push('--'+scope+'-instruct',value);
+    }
     await execute([...args,...profileArgs,...customInferenceArgs({adapterCommand,agentCommand})]);
     invoked=true;inferred=true;metadata=await read();
   }

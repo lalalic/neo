@@ -16,7 +16,7 @@ test('fresh inference defaults to Bailian, preserves exact context and honors in
  await assert.rejects(runVisioner({...base,allowInference:false}),/inference was disabled/);
  assert.equal(calls.length,0);
  const r=await runVisioner(base);
- assert.deepEqual(calls[0],['markcut','vision',folder,'--instruct',base.contextText,'--profile',resolveMarkcutProfile('product-bailian')]);
+ assert.deepEqual(calls[0],['markcut','vision',folder,'--segment-instruct',base.contextText,'--profile',resolveMarkcutProfile('product-bailian')]);
  assert.equal(r.markcut.invoked,true);
  assert.equal((await runVisioner(base)).markcut.reused,true);
  assert.equal(calls.length,1);
