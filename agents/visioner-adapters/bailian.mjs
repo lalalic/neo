@@ -7,6 +7,25 @@ import {tmpdir} from 'node:os';
 import {pathToFileURL} from 'node:url';
 
 const MAX_BYTES=220000;
+// Keep the transport's established hard byte cap at every quality. Higher
+// resolution spends the budget on shorter pieces, never on larger uploads.
+const uploadPresets={
+ low:{dimension:360,crf:32,rate:42,seconds:25},
+ medium:{dimension:720,crf:25,rate:210,seconds:5},
+ high:{dimension:1080,crf:21,rate:380,seconds:3},
+ original:{dimension:null,crf:19,rate:420,seconds:2.5},
+};
+export function uploadQuality(name='low',dimension){
+ if(typeof name!=='string'||!Object.hasOwn(uploadPresets,name))throw Error('Invalid input quality');
+ const quality={name,...uploadPresets[name]};
+ if(dimension!==undefined){
+  const n=dimension==='original'?null:Number(dimension);
+  if(n===null?name!=='original':(!Number.isSafeInteger(n)||n<2||n>16384||name==='original'||(name!=='low'&&n!==quality.dimension)))
+   throw Error('Invalid VTT input max dimension');
+  quality.dimension=n;
+ }
+ return quality;
+}
 export const VTT_TIMEOUT_SECONDS=240;
 const BASE='https://dashscope.aliyuncs.com/compatible-mode/v1';
 const hash=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
@@ -80,30 +99,39 @@ export function transcribe(input,output){
  }finally{rmSync(tmp,{recursive:true,force:true})}
 }
 function duration(p){const n=Number(command('ffprobe',['-v','error','-show_entries','format=duration','-of','default=nw=1:nk=1',p]).trim());if(!Number.isFinite(n)||n<=0)throw Error('Invalid video duration');return n}
-export function videoParts(input,dir){
+export function videoParts(input,dir,quality=uploadQuality()){
  const total=duration(input),parts=[];
  function make(start,length){
   const file=join(dir,'part-'+parts.length+'.mp4');
-  command('ffmpeg',['-v','error','-y','-ss',String(start),'-i',input,'-t',String(length),'-map','0:v:0','-map','0:a:0?','-map_metadata','-1','-map_chapters','-1','-vf',"fps=2,scale='min(360,iw)':'min(360,ih)':force_original_aspect_ratio=decrease,pad=ceil(iw/2)*2:ceil(ih/2)*2",'-c:v','libx264','-preset','medium','-crf','32','-maxrate','42k','-bufsize','84k','-c:a','aac','-b:a','24k','-ac','1','-ar','24000','-movflags','+faststart',file]);
-  if(statSync(file).size>MAX_BYTES){rmSync(file);if(length<2)throw Error('Cannot shrink video to upload budget');make(start,length/2);make(start+length/2,length/2);return}
+  const filter=(length<.5?'fps=2:round=up,':'fps=2,')+(quality.dimension===null?'null':"scale='min("+quality.dimension+",iw)':'min("+quality.dimension+",ih)':force_original_aspect_ratio=decrease")+',pad=ceil(iw/2)*2:ceil(ih/2)*2';
+  command('ffmpeg',['-v','error','-y','-ss',String(start),'-i',input,'-t',String(length),'-map','0:v:0','-map','0:a:0?','-map_metadata','-1','-map_chapters','-1','-vf',filter,'-c:v','libx264','-preset','medium','-crf',String(quality.crf),'-maxrate',quality.rate+'k','-bufsize',(quality.rate*2)+'k','-c:a','aac','-b:a','24k','-ac','1','-ar','24000','-movflags','+faststart',file]);
+  if(statSync(file).size>MAX_BYTES){rmSync(file);if(length<(quality.name==='low'?2:1))throw Error('Cannot shrink video to upload budget at requested input quality');make(start,length/2);make(start+length/2,length/2);return}
   if(Math.abs(duration(file)-length)>0.75)throw Error('Shrink duration mismatch');
   parts.push({file,start,end:start+length});
  }
- for(let start=0;start<total;start+=25)make(start,Math.min(25,total-start));
+ // Avoid a sub-frame tail after fixed-size pieces; rebalance the final two
+ // intervals without exceeding the chosen duration or losing source time.
+ for(let start=0;start<total;){
+  const remaining=total-start;
+  const length=remaining>quality.seconds&&remaining-quality.seconds<.75?remaining/2:Math.min(quality.seconds,remaining);
+  if(length<=0)break;
+  make(start,length);
+  start=length===remaining?total:start+length;
+ }
  return parts;
 }
 // A source-authorized VTT request may use one bounded timeout retry. Keep
 // successful chunks private and source/prompt/model bound across reruns.
-export function vtt(input,prompt,{invoke=bl,makeParts=videoParts}={}){
+export function vtt(input,prompt,{invoke=bl,makeParts=videoParts,quality=uploadQuality()}={}){
  const dir=mkdtempSync(join(tmpdir(),'bailian-vtt-'));
  const cache=join(dirname(input),'.bailian-vtt-cache');
  const sourceSha=hash(input),promptSha=createHash('sha256').update(prompt).digest('hex');
  let retried=false;
  try{
   mkdirSync(cache,{recursive:true,mode:0o700});
-  const parts=makeParts(input,dir),results=[];
+  const parts=makeParts(input,dir,quality),results=[];
   for(const p of parts){
-   const identity={version:1,model:'qwen3.8-omni-flash',sourceSha,promptSha,start:p.start,end:p.end};
+   const identity={version:2,model:'qwen3.8-omni-flash',sourceSha,promptSha,start:p.start,end:p.end,quality};
    const key=createHash('sha256').update(JSON.stringify(identity)).digest('hex');
    const saved=join(cache,key+'.json'),pending=join(cache,key+'.pending');
    if(existsSync(saved)){
@@ -132,20 +160,21 @@ export function vtt(input,prompt,{invoke=bl,makeParts=videoParts}={}){
  }finally{rmSync(dir,{recursive:true,force:true})}
 }
 export function main(args){
- const mode=args.shift(),inputs=[];let prompt='',output,confirm=false;
+ const mode=args.shift(),inputs=[];let prompt='',output,confirm=false,qualityName,dimension;
  while(args.length){const flag=args.shift();if(flag==='--confirm-cloud-upload'){confirm=true;continue}
   if(flag==='--input'){while(args.length&&!args[0].startsWith('--'))inputs.push(resolve(args.shift()));continue}
   if(!args.length)throw Error('Missing option value');
-  const value=args.shift();if(flag==='--prompt')prompt=value;else if(flag==='--output-dir')output=resolve(value);else if(flag==='--sample-interval'){}else throw Error('Unknown option');
+  const value=args.shift();if(flag==='--prompt')prompt=value;else if(flag==='--output-dir')output=resolve(value);else if(flag==='--sample-interval'){}else if(flag==='--input-quality'){if(qualityName!==undefined)throw Error('Duplicate input quality');qualityName=value}else if(flag==='--max-dimension'){if(dimension!==undefined)throw Error('Duplicate max dimension');dimension=value}else throw Error('Unknown option');
  }
  if(!confirm)throw Error('Explicit source-specific cloud authorization required');
  if(!inputs.length||inputs.some(p=>!existsSync(p)))throw Error('Missing input media');
  if(mode==='stt'&&inputs.length===1&&output){transcribe(inputs[0],output);return}
  if(!prompt.trim())throw Error('Missing perception prompt');
+ const quality=uploadQuality(qualityName,dimension);
  if(mode==='itt'){
   const args=inputs.length===1?['vision','describe','--image',inputs[0],'--prompt',prompt,'--model','qwen3-vl-plus']:['omni','--model','qwen3.8-omni-flash','--text-only',...inputs.flatMap(p=>['--image',p]),'--message',prompt];
   console.log(answer(bl(args)));
- }else if(mode==='vtt'&&inputs.length===1)console.log(vtt(inputs[0],prompt));
+ }else if(mode==='vtt'&&inputs.length===1)console.log(vtt(inputs[0],prompt,{quality}));
  else throw Error('Invalid adapter invocation');
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(resolve(process.argv[1])).href){try{main(process.argv.slice(2))}catch(e){console.error('Bailian adapter: '+e.message);process.exitCode=1}}

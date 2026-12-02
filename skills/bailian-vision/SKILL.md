@@ -39,8 +39,7 @@ skipped, disabled, and failed speech. A partial result after failed STT is
 not successful speech-aware analysis. No repeat charges after a verified
 cache hit. Do not blindly retry an uncertain cloud submission.
 
-Omni sends only metadata-stripped 2fps, max 360px, time-preserving pieces
-(25s maximum, 220000 bytes maximum) with the audio track when present.
+Omni sends only metadata-stripped 2fps, time-preserving pieces (220000 bytes maximum per piece) with audio when present. Default low is max 360px and 25s per piece. Markcut --input-quality medium/high/original selects 720px/1080px/source dimensions respectively, with a higher bitrate and shorter pieces. Original retains source resolution, not original encoded bytes. Quality participates in the private chunk cache. Higher presets may incur more calls; never exceed the established byte cap.
 Observe the piece-relative timestamps and original interval mapping.
 Do not expose originals or change canonical source resolution. Use explicit
 source authorization for image uploads too. The model's times and inferred

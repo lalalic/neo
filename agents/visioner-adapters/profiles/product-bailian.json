@@ -1,7 +1,7 @@
 {
   "extends": "./product.json",
   "itt": "node \"$(neo workspace show | node -p 'JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")).harnessRoot')/agents/visioner-adapters/bailian.mjs\" itt --input {input} --prompt {prompt_quoted} --confirm-cloud-upload",
-  "vtt": "node \"$(neo workspace show | node -p 'JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")).harnessRoot')/agents/visioner-adapters/bailian.mjs\" vtt --input {input} --prompt {prompt_quoted} --confirm-cloud-upload",
+  "vtt": "node \"$(neo workspace show | node -p 'JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")).harnessRoot')/agents/visioner-adapters/bailian.mjs\" vtt --input {input} --prompt {prompt_quoted} --input-quality {input_quality} --max-dimension {input_max_dimension} --confirm-cloud-upload",
   "stt": "node \"$(neo workspace show | node -p 'JSON.parse(require(\"node:fs\").readFileSync(0,\"utf8\")).harnessRoot')/agents/visioner-adapters/bailian.mjs\" stt --input {input_quoted} --output-dir {output_quoted} --confirm-cloud-upload",
   "visionQueue": {
     "itt": "direct",

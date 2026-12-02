@@ -130,3 +130,5 @@ A successful result:
 - clearly marks uncertainty;
 - contains no provider/model-routing logic;
 - gives the next specialist enough factual visual context to continue without re-analyzing the media unnecessarily.
+
+For fresh Visioner inference the default input quality is low. Optional caller inputQuality (low, medium, high, original) requests the corresponding Markcut preset; explicit changes require matching quality evidence.

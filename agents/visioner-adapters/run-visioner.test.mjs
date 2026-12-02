@@ -52,3 +52,17 @@ test('implicit default reuses previously prepared legacy metadata, explicit Bail
  await assert.rejects(runVisioner({folder,execute,profile:'product-bailian',allowInference:false}),/inference was disabled/);
  assert.equal(calls.length,0);
 });
+
+test('explicit inputQuality requires matching evidence and proxy receipt; omission reuses existing evidence',async t=>{
+ const folder=mkdtempSync(join(tmpdir(),'visioner-quality-'));t.after(()=>rmSync(folder,{recursive:true,force:true}));
+ const path=join(folder,'metadata.json');writeFileSync(join(folder,'a.png'),'source');
+ const metadata=quality=>({'a.png':{normalized:null,_normalizedQuality:quality,_visionInputQuality:quality,_visionProfile:'product-bailian',orientation:{status:'upright'},perception:{desc:'observed'}}});
+ writeFileSync(path,JSON.stringify(metadata('low')));let calls=0;
+ const execute=async args=>{calls++;assert.equal(args[args.indexOf('--input-quality')+1],'high');writeFileSync(path,JSON.stringify(metadata('high')));};
+ assert.equal((await runVisioner({folder,execute})).markcut.reused,true);
+ await assert.rejects(runVisioner({folder,execute,inputQuality:'high',allowInference:false}),/inference was disabled/);
+ assert.equal((await runVisioner({folder,execute,inputQuality:'high'})).markcut.invoked,true);
+ assert.equal((await runVisioner({folder,execute,inputQuality:'high'})).markcut.reused,true);
+ assert.equal(calls,1);
+ await assert.rejects(runVisioner({folder,execute,inputQuality:'ultra'}),/Invalid Visioner inputQuality/);
+});

@@ -32,13 +32,15 @@ function customInferenceArgs({adapterCommand, agentCommand}) {
 }
 
 export async function runVisioner({folder, execute, cli=['markcut'], contextText='', customInstructions={}, allowInference=true,
-  adapterCommand, agentCommand, profile}) {
+  adapterCommand, agentCommand, profile, inputQuality}) {
   // Explicit local adapters remain a deliberate offline route, not a cloud fallback.
   const implicitProfile = profile === undefined;
   if (implicitProfile) profile = adapterCommand!==undefined && agentCommand!==undefined ? 'product' : 'product-bailian';
   if(!['product','product-bailian'].includes(profile))throw Error('Visioner requires the product or product-bailian Markcut profile');
   if(profile==='product-bailian' && (adapterCommand!==undefined || agentCommand!==undefined))
     throw Error('Bailian requires unmodified adapters; select product for custom adapters');
+  if(inputQuality!==undefined&&!['low','medium','high','original'].includes(inputQuality))throw Error('Invalid Visioner inputQuality');
+  const qualityArgs=inputQuality===undefined?[]:['--input-quality',inputQuality];
   const profileArgs=['--profile',resolveMarkcutProfile(profile)];
   const files = readdirSync(folder).filter(file=>
     [...IMAGE_EXTS,...VIDEO_EXTS].includes(extname(file).toLowerCase()) && statSync(join(folder,file)).isFile()).sort();
@@ -54,7 +56,7 @@ export async function runVisioner({folder, execute, cli=['markcut'], contextText
   const complete = (metadata, allowExistingProfile=implicitProfile) => files.every(file=>{
     const item=metadata[file];
     const evidenceProfile = item?._visionProfile === 'product-bailian' ? 'product-bailian' : 'product';
-    return (allowExistingProfile || evidenceProfile===profile) && typeof item?.perception?.desc==='string' && !!item.perception.desc.trim() &&
+    return (inputQuality===undefined||item?._visionInputQuality===inputQuality) && (allowExistingProfile || evidenceProfile===profile) && typeof item?.perception?.desc==='string' && !!item.perception.desc.trim() &&
       (!VIDEO_EXTS.has(extname(file).toLowerCase()) || (item.perception.segments &&
         typeof item.perception.segments==='object'&&!Array.isArray(item.perception.segments)&& validSpeech(item.perception,evidenceProfile)));
   });
@@ -64,7 +66,7 @@ export async function runVisioner({folder, execute, cli=['markcut'], contextText
     ['upright','corrected','uncertain'].includes(metadata[file]?.orientation?.status));
   const normalized = metadata => files.every(file=>{
     const item=metadata[file];
-    return item && Object.hasOwn(item,'normalized') && (item.normalized===null ||
+    return item && (inputQuality===undefined||item._normalizedQuality===inputQuality) && Object.hasOwn(item,'normalized') && (item.normalized===null ||
       (typeof item.normalized==='string' && item.normalized.startsWith('.normalized/') &&
         !item.normalized.slice('.normalized/'.length).includes('/') && existsSync(join(folder,item.normalized))));
   });
@@ -81,14 +83,15 @@ export async function runVisioner({folder, execute, cli=['markcut'], contextText
       if(!['itt','vtt','segment'].includes(scope)||typeof value!=='string'||!value.trim()||Array.from(value).length>500)throw Error('Invalid scoped Vision instruction (max 500 characters per capability)');
       args.push('--'+scope+'-instruct',value);
     }
-    await execute([...args,...profileArgs,...customInferenceArgs({adapterCommand,agentCommand})]);
+    await execute([...args,...qualityArgs,...profileArgs,...customInferenceArgs({adapterCommand,agentCommand})]);
     invoked=true;inferred=true;metadata=await read();
   }
   if(!normalized(metadata)){
-    await execute([...cli,'vision',folder,'--normalize-only',...profileArgs]);
+    await execute([...cli,'vision',folder,'--normalize-only',...qualityArgs,...profileArgs]);
     invoked=true;metadata=await read();
   }
   if(!complete(metadata, implicitProfile && !inferred))throw Error('Markcut Vision metadata incomplete: missing source descriptions or segments');
   if(!prepared(metadata))throw Error('Markcut Vision source preparation incomplete');
+  if(inputQuality!==undefined&&!normalized(metadata))throw Error('Markcut Vision requested quality proxy incomplete');
   return {path,metadata,markcut:{invoked,reused:!invoked}};
 }
