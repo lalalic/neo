@@ -10,8 +10,8 @@ The Gateway only accepts WebHelm Sessions from the shared `WebHelm` workspace;
 leave user browser groups untouched. The gate itself does not configure workspaces.
 
 Run on Neo Master against the exact built/restarted candidate. Prerequisites:
-Codex CLI, the connected `events.publish` tool, a logged-in ChatGPT WebHelm
-Session, and Python `pexpect`. Verify the chosen target has its own state dir.
+Codex CLI with `exec resume`, the connected `events.publish` tool, and a logged-in ChatGPT WebHelm
+Session. Verify the chosen target has its own state dir.
 
 ```sh
 python3 services/models/mvp-gate.py \
@@ -41,21 +41,22 @@ is responding to health checks. Roll back or fix/retest it; never mark the
 change delivered. Both gates verify the source fingerprint (Gateway and
 installed ChatGPT Actions) so candidate evidence cannot be reused for a
 different build. Gate output is cleared before any retry, and failed runs
-never leave a new pass certificate. MVP 2 is strictly one Send per Turn;
-no speculative extra Enter while waiting for a model response.
+never leave a new pass certificate. MVP 2 is strictly one execution per Turn; never retry uncertain Sends.
 
 Test outcomes:
 
 1. **MVP1** `codex exec -p neo`: one text and separate `reply.completed`.
-2. **MVP2** native interactive `codex -p neo`: two distinct Turns in one TUI,
-   same Gateway Session, exact persisted Codex Thread ID mapping, and ChatGPT Thread, each completed.
+2. **MVP2** native non-interactive `codex exec` followed by `codex exec resume <UUID>`:
+   two distinct real Turns in the same Codex session UUID, same Gateway Session,
+   exact persisted mapping and ChatGPT Thread, each completed. There is no
+   speculative TUI Enter or replacement of an actual provider response.
 3. **MVP3** `codex exec -p neo`: two distinct `reply.text` segments in one Turn
    with increasing sequence and a separate `reply.completed`; Codex must reach
    `turn.completed`.
 
 The script never publishes or injects events. A test fails on absent Codex
 completion, absent report, missing persisted Codex/ChatGPT Thread mapping, mismatch or timeout.
-Read run-scoped authenticated response evidence from the in-memory cache and independently verify the persisted Thread mapping. Preserve per-test JSONL and TUI evidence. Do not persist production response journals for testing. Do not merge or mark live/verified
+Read run-scoped authenticated response evidence from the in-memory cache and independently verify the persisted Thread mapping. Preserve per-test Codex exec/resume JSONL evidence. Do not persist production response journals for testing. Do not merge or mark live/verified
 until all three pass on the candidate. After rollout, repeat on the live
 service and verify live status before cleaning release worktrees.
 
@@ -64,7 +65,7 @@ service and verify live status before cleaning release worktrees.
 No message matching is permitted. The `thread-id` HTTP header is the Codex
 conversation UUID, and the persisted Gateway Session records `codexThreadId`
 and `threadId` (ChatGPT). The gate checks the Codex `thread.started` event
-against the saved mapping and verifies the native TUI Turn retains both IDs.
+against the saved mapping and verifies the resumed native Codex Turn retains both IDs.
 For a separate-process `codex resume <UUID>` check, verify that the second
 process retains the same Codex UUID and reuses the mapped ChatGPT Thread.
 Do not use the `Neo Models` Tab Group.

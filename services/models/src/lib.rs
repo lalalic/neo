@@ -2,7 +2,6 @@
 pub mod attachments;
 pub mod catalog;
 pub mod engine;
-pub mod handoff;
 pub mod http;
 pub mod input;
 pub mod nats;

@@ -21,7 +21,7 @@ fn event(id: &str, kind: &str, data: Value) -> Value {
     json!({"source":{"id":format!("reply/models/{id}")},"type":kind,"data":data})
 }
 #[test]
-fn identity_mapping_and_private_cas_survive_reopen() {
+fn identity_mapping_survives_reopen() {
     let (dir, store, session, id) = fixture();
     let tx = store.transaction().unwrap();
     assert_eq!(
@@ -31,14 +31,10 @@ fn identity_mapping_and_private_cas_survive_reopen() {
     assert!(tx.resolve(None, None, None).unwrap().is_none());
     assert!(tx.resolve(Some(&id), None, Some(OTHER)).is_err());
     assert!(tx.resolve(Some(&id), None, None).is_err());
-    assert_eq!(
-        tx.cas_orchestrator(CODEX, "g-p-example123", "thread123456", "thread654321", 0)
-            .unwrap(),
-        1
-    );
-    assert!(tx
-        .cas_orchestrator(CODEX, "g-p-example123", "thread123456", "thread222222", 0)
-        .is_err());
+    let mut successor = session.clone();
+    successor["threadId"] = json!("thread654321");
+    successor["threadUrl"] = json!("https://chatgpt.com/g/g-p-example123/c/thread654321");
+    tx.put_session(&successor).unwrap();
     drop(tx);
     let fresh = Store::open(dir.path().to_path_buf()).unwrap();
     assert_eq!(
@@ -159,7 +155,13 @@ fn latest_input_prompt_omits_history_and_validates_images() {
     );
     assert!(!context.contains("private system"));
     // A generic caller cannot exempt itself from reporting via custom text.
-    let (_, generic_context) = input::prompt(&id, messages.last().unwrap(), &[], Some("additional role instructions")).unwrap();
+    let (_, generic_context) = input::prompt(
+        &id,
+        messages.last().unwrap(),
+        &[],
+        Some("additional role instructions"),
+    )
+    .unwrap();
     assert_eq!(generic_context.matches("5 MINUTES").count(), 2);
     assert!(input::prompt(&id, messages.last().unwrap(), &[], Some(&"x".repeat(1500))).is_err());
 

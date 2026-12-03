@@ -1,5 +1,5 @@
 use neo_models::{
-    orchestrator::{parse_envelope, HandoffVerifier, Notifier, NotifyOutcome, Orchestrator},
+    orchestrator::{parse_envelope, Notifier, NotifyOutcome, Orchestrator},
     orchestrator_client::ModelClient,
     store::{self, Store},
     Result,
@@ -19,12 +19,6 @@ impl ModelClient for Offline {
         _: &mut dyn FnMut(&str) -> Result<()>,
     ) -> Result<Value> {
         Err("fixture transport disconnected".into())
-    }
-}
-struct Verified;
-impl HandoffVerifier for Verified {
-    fn verify(&self, _: &str, _: &Value) -> Result<()> {
-        Ok(())
     }
 }
 struct Notice(Mutex<Vec<Value>>);
@@ -54,7 +48,7 @@ fn control() -> Value {
 #[test]
 fn uncertain_fifo_survives_restart_and_never_resends() {
     let (_d, store, path) = fixture();
-    let o = Orchestrator::open(store.clone(), Arc::new(Offline), None, None).unwrap();
+    let o = Orchestrator::open(store.clone(), Arc::new(Offline), None).unwrap();
     o.submit(&json!({"requestId":"first_request","text":"first"}))
         .unwrap();
     o.submit(&json!({"requestId":"second_request","text":"second"}))
@@ -62,7 +56,7 @@ fn uncertain_fifo_survives_restart_and_never_resends() {
     assert!(o.process_one().unwrap());
     assert!(!o.process_one().unwrap());
     drop(o);
-    let fresh = Orchestrator::open(store, Arc::new(Offline), None, None).unwrap();
+    let fresh = Orchestrator::open(store, Arc::new(Offline), None).unwrap();
     assert!(!fresh.process_one().unwrap());
     assert_eq!(fresh.health()["uncertain"], 1);
     assert_eq!(fresh.health()["queued"], 1);
@@ -70,40 +64,54 @@ fn uncertain_fifo_survives_restart_and_never_resends() {
     assert_eq!(s["requests"]["first_request"]["status"], "uncertain");
 }
 #[test]
-fn verified_cas_and_crash_repair() {
+fn models_mapping_is_authoritative_across_migration_and_restart() {
     let (_d, store, path) = fixture();
-    let o = Orchestrator::open(store.clone(), Arc::new(Offline), None, None).unwrap();
-    assert!(o.replace_thread(&control()).is_err());
+    let o = Orchestrator::open(store.clone(), Arc::new(Offline), None).unwrap();
+    o.submit(&json!({"requestId":"pending_request","text":"keep me"}))
+        .unwrap();
     drop(o);
     let mut s = store::read(&path).unwrap().unwrap();
     let owner = s["codexThreadId"].as_str().unwrap().to_owned();
+    // Legacy adapter metadata is stale after Models has committed a successor.
+    s["threadId"] = json!(PREV);
+    s["projectId"] = json!(PROJECT);
+    s["generation"] = json!(0);
     s["pendingHandoff"] = control();
     store::write(&path, &s).unwrap();
-    // Simulate crash immediately after durable Models mapping CAS.
-    store
-        .transaction()
-        .unwrap()
-        .cas_orchestrator(&owner, PROJECT, PREV, NEXT, 0)
-        .unwrap();
-    let o = Orchestrator::open(
-        store.clone(),
-        Arc::new(Offline),
-        Some(Arc::new(Verified)),
-        None,
-    )
-    .unwrap();
+    let tx = store.transaction().unwrap();
+    let mut m = tx.resolve(None, None, Some(&owner)).unwrap().unwrap();
+    m["threadId"] = json!(NEXT);
+    m["threadUrl"] = json!(format!("https://chatgpt.com/g/{PROJECT}/c/{NEXT}"));
+    m["orchestratorGeneration"] = json!(1);
+    tx.put_session(&m).unwrap();
+    drop(tx);
+    let o = Orchestrator::open(store.clone(), Arc::new(Offline), None).unwrap();
     assert_eq!(o.health()["ready"], true);
-    assert_eq!(o.replace_thread(&control()).unwrap(), 1);
+    assert_eq!(o.health()["queued"], 1);
     let s = store::read(&path).unwrap().unwrap();
-    assert_eq!(s["threadId"], NEXT);
-    assert_eq!(s["generation"], 1);
-    assert!(s.get("pendingHandoff").is_none());
+    for key in [
+        "threadId",
+        "projectId",
+        "generation",
+        "pendingHandoff",
+        "lastCommittedHandoff",
+    ] {
+        assert!(s.get(key).is_none(), "{key}");
+    }
     assert_eq!(s["codexThreadId"], owner);
+    let tx = store.transaction().unwrap();
+    let m = tx.resolve(None, None, Some(&owner)).unwrap().unwrap();
+    assert_eq!(m["threadId"], NEXT);
+    assert!(m.get("orchestratorGeneration").is_none());
+    drop(tx);
+    drop(o);
+    let reopened = Orchestrator::open(store.clone(), Arc::new(Offline), None).unwrap();
+    assert_eq!(reopened.health()["ready"], true);
 }
 #[test]
 fn ack_retains_attention_notification_until_delivery() {
     let (_d, store, path) = fixture();
-    let o = Orchestrator::open(store.clone(), Arc::new(Offline), None, None).unwrap();
+    let o = Orchestrator::open(store.clone(), Arc::new(Offline), None).unwrap();
     o.submit(&json!({"requestId":"attention_request","text":"private text"}))
         .unwrap();
     drop(o);
@@ -115,7 +123,7 @@ fn ack_retains_attention_notification_until_delivery() {
     r["notification"] = json!({"status":"pending","attempts":0,"nextAttemptAt":0,"payload":{"kind":"blocked","title":"Orchestrator report","body":"attention"}});
     store::write(&path, &s).unwrap();
     let notifier = Arc::new(Notice(Mutex::new(vec![])));
-    let o = Orchestrator::open(store, Arc::new(Offline), None, Some(notifier.clone())).unwrap();
+    let o = Orchestrator::open(store, Arc::new(Offline), Some(notifier.clone())).unwrap();
     o.ack(&delivery).unwrap();
     assert!(o.flush_one().unwrap());
     assert!(!o.flush_one().unwrap());
@@ -132,5 +140,5 @@ fn invalid_envelope_rejected() {
     assert!(parse_envelope(
         &json!({"schema":"neo.orchestrator.reply.v1","control":control()}).to_string()
     )
-    .is_ok());
+    .is_err());
 }

@@ -115,7 +115,6 @@ fn run() -> Result<()> {
             token: token.clone(),
             grants: grants.clone(),
         }),
-        Some(transport),
         Some(Arc::new(NeoNotifier::from_env(&home)?)),
     )?;
     if env::var("NEO_ORCHESTRATOR_RELAY_EVENTS").as_deref() == Ok("1") {

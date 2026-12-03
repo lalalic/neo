@@ -116,32 +116,9 @@ pub fn parse_envelope(raw: &str) -> Result<Value> {
         }
     }
     if !control.is_null() {
-        if !exact(
-            &control,
-            &[
-                "action",
-                "previousThreadId",
-                "nextThreadId",
-                "expectedGeneration",
-                "handoffReceipt",
-            ],
-        ) || control["action"] != "replace-thread-id"
-            || !control["previousThreadId"].as_str().is_some_and(thread_id)
-            || !control["nextThreadId"].as_str().is_some_and(thread_id)
-            || !control["expectedGeneration"]
-                .as_u64()
-                .is_some_and(|n| n <= 9_007_199_254_740_991)
-            || !control["handoffReceipt"]
-                .as_str()
-                .is_some_and(|s| id(s) && s.len() >= 16)
-        {
-            return Err("invalid orchestrator control".into());
-        }
+        return Err("Thread lifecycle is owned by Models; Orchestrator control is retired".into());
     }
-    Ok(json!({"schema":"neo.orchestrator.reply.v1","message":message,"control":control}))
-}
-pub trait HandoffVerifier: Send + Sync {
-    fn verify(&self, project: &str, control: &Value) -> Result<()>;
+    Ok(json!({"schema":"neo.orchestrator.reply.v1","message":message,"control":null}))
 }
 pub trait Notifier: Send + Sync {
     fn send(&self, request: &str, payload: &Value) -> Result<NotifyOutcome>;
@@ -150,12 +127,15 @@ pub enum NotifyOutcome {
     Accepted(String),
     Suppressed,
 }
+fn valid_mapping(mapping: &Value) -> bool {
+    mapping["projectId"].as_str().is_some_and(project_id)
+        && mapping["threadId"].as_str().is_some_and(thread_id)
+}
 pub struct Orchestrator {
     store: Store,
     dir: PathBuf,
     state: Mutex<Option<Value>>,
     client: Arc<dyn ModelClient>,
-    verifier: Option<Arc<dyn HandoffVerifier>>,
     notifier: Option<Arc<dyn Notifier>>,
     busy: AtomicBool,
     notifying: AtomicBool,
@@ -164,7 +144,6 @@ impl Orchestrator {
     pub fn open(
         store: Store,
         client: Arc<dyn ModelClient>,
-        verifier: Option<Arc<dyn HandoffVerifier>>,
         notifier: Option<Arc<dyn Notifier>>,
     ) -> Result<Arc<Self>> {
         let dir = store.base.join("orchestrator");
@@ -185,62 +164,61 @@ impl Orchestrator {
         }
         if let Some(s) = state.as_mut() {
             let owner = text(s, "codexThreadId")?.to_owned();
-            let project = text(s, "projectId")?.to_owned();
-            let head = text(s, "threadId")?.to_owned();
-            if !codex_id(&owner)
-                || !project_id(&project)
-                || !thread_id(&head)
-                || s["generation"].as_u64().is_none()
-                || s["sequence"].as_u64().is_none()
-                || !s["events"].is_array()
-            {
+            if !codex_id(&owner) || s["sequence"].as_u64().is_none() || !s["events"].is_array() {
                 return Err("invalid Orchestrator state".into());
             }
-            let generation = s["generation"].as_u64().unwrap();
             let tx = store.transaction()?;
+            // Existing durable Models mapping wins, including a successor
+            // committed before a legacy adapter state write or restart.
             match tx.resolve(None, None, Some(&owner))? {
                 None => {
-                    if !requests(s)?.is_empty() {
+                    if !requests(s)?.is_empty() || !s["pendingHandoff"].is_null() {
                         return Err(
                             "Orchestrator mapping missing; manual reconciliation required".into(),
                         );
                     }
+                    let project = text(s, "projectId")?;
+                    let head = text(s, "threadId")?;
+                    if !project_id(project) || !thread_id(head) {
+                        return Err("Existing Orchestrator Project/head not verified".into());
+                    }
                     let mut mapped = tx.create(None, Some(&owner))?;
                     mapped["threadId"] = json!(head);
+                    mapped["threadUrl"] =
+                        json!(format!("https://chatgpt.com/g/{project}/c/{head}"));
                     mapped["projectId"] = json!(project);
-                    mapped["orchestratorGeneration"] = json!(generation);
                     tx.put_session(&mapped)?;
                 }
                 Some(mut mapped) => {
-                    if mapped["projectId"] != project {
+                    if !valid_mapping(&mapped)
+                        || s["projectId"]
+                            .as_str()
+                            .is_some_and(|p| mapped["projectId"] != p)
+                    {
                         return Err("Conflicting persisted Orchestrator Project mapping".into());
                     }
-                    let pending = s["pendingHandoff"].clone();
-                    if !pending.is_null()
-                        && mapped["threadId"] == pending["nextThreadId"]
-                        && mapped["orchestratorGeneration"].as_u64() == generation.checked_add(1)
-                        && pending["previousThreadId"] == head
-                        && pending["expectedGeneration"].as_u64() == Some(generation)
+                    if mapped
+                        .as_object_mut()
+                        .unwrap()
+                        .remove("orchestratorGeneration")
+                        .is_some()
                     {
-                        s["threadId"] = pending["nextThreadId"].clone();
-                        s["generation"] = json!(generation + 1);
-                        s["lastCommittedHandoff"] = pending;
-                        s.as_object_mut().unwrap().remove("pendingHandoff");
-                    } else if mapped["threadId"] == head
-                        && mapped["orchestratorGeneration"].as_u64().unwrap_or(0) == generation
-                    {
-                        s.as_object_mut().unwrap().remove("pendingHandoff");
-                        if mapped.get("orchestratorGeneration").is_none() {
-                            mapped["orchestratorGeneration"] = json!(generation);
-                            tx.put_session(&mapped)?;
-                        }
-                    } else {
-                        return Err(
-                            "Conflicting persisted Orchestrator Codex/head generation".into()
-                        );
+                        tx.put_session(&mapped)?;
                     }
                 }
             }
+            // Migration is restart-safe: mapping is written first, then
+            // retire legacy duplicate ownership fields from adapter state.
+            for field in [
+                "threadId",
+                "projectId",
+                "generation",
+                "pendingHandoff",
+                "lastCommittedHandoff",
+            ] {
+                s.as_object_mut().unwrap().remove(field);
+            }
+            drop(tx);
             for r in s["requests"]
                 .as_object_mut()
                 .ok_or("invalid Orchestrator requests")?
@@ -272,7 +250,6 @@ impl Orchestrator {
             dir,
             state: Mutex::new(state),
             client,
-            verifier,
             notifier,
             busy: AtomicBool::new(false),
             notifying: AtomicBool::new(false),
@@ -325,7 +302,7 @@ impl Orchestrator {
     pub fn health(&self) -> Value {
         self.with_state(|s|{
             let tx=self.store.transaction()?;
-            let ready=tx.resolve(None,None,Some(text(s,"codexThreadId")?))?.is_some_and(|m|m["threadId"]==s["threadId"]&&m["projectId"]==s["projectId"]&&m["orchestratorGeneration"].as_u64().unwrap_or(0)==s["generation"].as_u64().unwrap_or(0));
+            let ready=tx.resolve(None,None,Some(text(s,"codexThreadId")?))?.is_some_and(|m|valid_mapping(&m));
             let all=requests(s)?;
             let count=|status:&str|all.values().filter(|r|r["status"]==status).count();
             Ok(json!({"ready":ready,"mapping":if ready{"verified"}else{"conflict"},"queued":count("queued"),"processing":count("processing"),"uncertain":count("uncertain"),"unacknowledged":all.values().filter(|r|r["ack"]!=true).count(),"apnsPending":all.values().filter(|r|r["notification"]["status"]=="pending").count(),"retentionAvailable":10000usize.saturating_sub(all.len())}))
@@ -480,9 +457,6 @@ impl Orchestrator {
                 .as_str()
                 .ok_or("missing reply text")?;
             let envelope = parse_envelope(raw)?;
-            if !envelope["control"].is_null() {
-                self.replace_thread(&envelope["control"])?;
-            }
             self.settle(request, "completed", envelope["message"].clone())
         })();
         if let Err(error) = result {
@@ -557,7 +531,7 @@ impl Orchestrator {
                     .join(", "),
             );
         }
-        let enforcement=format!("{}\nCurrent verified Orchestrator Project: {}\nCurrent ChatGPT Thread: {}\nCurrent handoff generation: {}\nOnly server-authorized handoffs may change the head.",include_str!("orchestrator-enforcement.txt").trim(),text(&s,"projectId")?,text(&s,"threadId")?,s["generation"]);
+        let enforcement = include_str!("orchestrator-enforcement.txt").trim();
         let body = json!({"model":"neo","stream":true,"reasoning":{"effort":"low"},"input":[{"role":"user","content":[{"type":"input_text","text":prompt}]}],"enforcement_context":enforcement});
         let result = self
             .client
@@ -577,69 +551,6 @@ impl Orchestrator {
             })?,
         }
         Ok(true)
-    }
-    pub fn replace_thread(&self, c: &Value) -> Result<u64> {
-        let envelope =
-            parse_envelope(&json!({"schema":"neo.orchestrator.reply.v1","control":c}).to_string())?;
-        let c = &envelope["control"];
-        let previous = text(c, "previousThreadId")?;
-        let next = text(c, "nextThreadId")?;
-        let expected = c["expectedGeneration"]
-            .as_u64()
-            .ok_or("invalid generation")?;
-        let (project, owner, replay) = self.with_state(|s| {
-            let replay = s["lastCommittedHandoff"] == *c
-                && s["threadId"] == next
-                && s["generation"].as_u64() == expected.checked_add(1);
-            if !replay
-                && (s["threadId"] != previous
-                    || s["generation"].as_u64() != Some(expected)
-                    || previous == next)
-            {
-                return Err("stale or conflicting head replacement".into());
-            }
-            Ok((
-                text(s, "projectId")?.to_owned(),
-                text(s, "codexThreadId")?.to_owned(),
-                replay,
-            ))
-        })?;
-        if replay {
-            let tx = self.store.transaction()?;
-            let m = tx
-                .resolve(None, None, Some(&owner))?
-                .ok_or("missing mapping")?;
-            if m["threadId"] == next
-                && m["projectId"] == project
-                && m["orchestratorGeneration"].as_u64() == expected.checked_add(1)
-            {
-                return Ok(expected + 1);
-            }
-            return Err("Orchestrator committed handoff mapping mismatch".into());
-        }
-        self.verifier
-            .as_ref()
-            .ok_or("Independent thread/handoff verifier unavailable")?
-            .verify(&project, c)?;
-        // Serialize state and ModelStore CAS; persist a recovery marker before CAS.
-        let mut g = self
-            .state
-            .lock()
-            .map_err(|_| "Orchestrator state lock poisoned")?;
-        let s = g.as_mut().ok_or("Orchestrator unavailable")?;
-        if s["threadId"] != previous || s["generation"].as_u64() != Some(expected) {
-            return Err("head changed during verification".into());
-        }
-        s["pendingHandoff"] = c.clone();
-        store::write(&self.dir.join("state.json"), s)?;
-        let tx = self.store.transaction()?;
-        let generation = tx.cas_orchestrator(&owner, &project, previous, next, expected)?;
-        s["threadId"] = json!(next);
-        s["generation"] = json!(generation);
-        s["lastCommittedHandoff"] = c.clone();
-        s.as_object_mut().unwrap().remove("pendingHandoff");
-        store::write(&self.dir.join("state.json"), s)?;
-        Ok(generation)
     }
     pub fn flush_one(&self) -> Result<bool> {
         let Some(notifier) = &self.notifier else {

@@ -18,8 +18,9 @@ The generic `/v1/responses` model API has a separate [Model Service design](../s
   cannot assume access to it.
 - **Neo Models** (`services/models/src/main.rs`, loopback `127.0.0.1:8769`)
   owns request acceptance, durable operational queue/events, strict
-  idempotency, the fixed Codex-to-ChatGPT Thread mapping, verified Project
-  head, and generation-checked successor handoff. It does **not** own a second
+  idempotency, the Codex-to-ChatGPT Session mapping and automatic successor handoff.
+  The adapter retains the Codex owner identity only; Models Session mapping
+  is the sole authority for the current Project and Thread. It does **not** own a second
   permanent phone transcript.
 - **WebHelm** submits the turn to the existing verified ChatGPT head. Orchestrator
   requests low reasoning effort, mapped to ChatGPT Instant; generic model
@@ -53,14 +54,12 @@ The envelope is validated server-side:
 ```
 
 `level` is `info` or `attention`; `needs` is `none`, `phone`,
-`work_node`, or `retry`; `jobId` is optional. A *control* envelope may
-request `replace-thread-id` only after the Orchestrator creates a real
-successor in the **same ChatGPT Project**, with its first user turn containing
-`neo.orchestrator.handoff.v1`, the exact `previousThreadId`,
-`expectedGeneration`, and a unique `handoffReceipt`. Models independently
-verifies both successor Project URL and receipt in the same browser Session,
-then performs persisted compare-and-swap. A control claim is never proof of
-successful handoff. Do not manually edit the head mapping.
+`work_node`, or `retry`; `jobId` is optional. Thread lifecycle is owned by Models, not by the reply envelope.
+The old `replace-thread-id` control is retired; a non-null control is rejected.
+Models uses the same state-driven recovery for Mobile and generic clients.
+On maximum it sends a successor the previous conversation URL and commits
+the verified successor receipt against the predecessor mapping. The response
+ID and reply sequence remain unchanged. No adapter head update is required.
 
 ## Mobile delivery and notifications
 
@@ -91,7 +90,7 @@ The November 21 physical-phone check confirmed a short `qa` request reached
 relaunch. The generic Models Codex CLI release gate is documented separately
 in [`services/models/MVP_GATE.md`](../services/models/MVP_GATE.md); a mobile
 REST/SSE smoke test does not replace that gate, nor prove a complete real
-A→B→C WebHelm browser handoff or background APNs display.
+URL-based conversation handoff or background APNs display.
 
 The canonical live Models service is launchd `com.neo.models.gateway`; use
 its existing source-backed configuration and restart that **one** service only

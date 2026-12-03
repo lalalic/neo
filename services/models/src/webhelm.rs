@@ -17,15 +17,59 @@ use std::{
 };
 use url::Url;
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ThreadState {
+    Running,
+    Completed,
+    Timeout,
+    Maximum,
+    RateLimit,
+    Unexpected,
+}
+impl ThreadState {
+    fn parse(value: &Value) -> Result<Self> {
+        match value["state"].as_str() {
+            Some("running") => Ok(Self::Running),
+            Some("completed") => Ok(Self::Completed),
+            Some("timeout") => Ok(Self::Timeout),
+            Some("maximum") => Ok(Self::Maximum),
+            Some("rate-limit") => Ok(Self::RateLimit),
+            Some("unexpected") => Ok(Self::Unexpected),
+            _ => Err("invalid WebHelm thread state".into()),
+        }
+    }
+}
+
+pub struct Handoff<'a> {
+    pub previous: &'a str,
+    pub project: Option<&'a str>,
+    pub response: &'a str,
+    pub next_seq: usize,
+    pub enforcement: &'a str,
+    pub thinking: Option<&'a str>,
+    pub single_envelope: bool,
+}
 pub trait Submission: Send {
     fn receipt(&self) -> &Value;
     fn heartbeat(&self) -> Result<()> {
         Ok(())
     }
-    fn recovery_ready(&self) -> Result<bool> {
-        Ok(false)
+    fn get_thread_state(&self) -> Result<ThreadState> {
+        Ok(ThreadState::Unexpected)
     }
-    fn remind(&self, _response: &str, _next_seq: usize, _attempt: usize, _single_envelope: bool) -> Result<bool> {
+    fn continue_turn(&self, _response: &str, _attempt: usize) -> Result<bool> {
+        Err("same-thread continuation is unavailable".into())
+    }
+    fn handoff(&mut self, _context: &Handoff<'_>) -> Result<()> {
+        Err("thread handoff is unavailable".into())
+    }
+    fn remind(
+        &self,
+        _response: &str,
+        _next_seq: usize,
+        _attempt: usize,
+        _single_envelope: bool,
+    ) -> Result<bool> {
         Err("same-thread recovery is unavailable".into())
     }
 }
@@ -211,13 +255,24 @@ fn verified_thread_url(value: &Value, project: Option<&str>) -> Option<(String, 
     Some((id, u.to_string()))
 }
 // Only delivery uses a prompt; recovery readiness opens only the plain Thread URL.
-fn recovery_config(thread: &str, response: &str, next_seq: usize, attempt: usize, single_envelope: bool) -> Value {
+fn recovery_config(
+    thread: &str,
+    response: &str,
+    next_seq: usize,
+    attempt: usize,
+    single_envelope: bool,
+) -> Value {
     let cadence = if single_envelope {
         "Preserve the existing Orchestrator single-envelope JSON contract: publish only the complete envelope when ready, never partial fragments."
     } else {
         "**EVERY 5 MINUTES OR SOONER, publish actual progress or partial results via reply.text and continue working. NEVER go more than 5 MINUTES between reply.text reports while executing.**"
     };
-    let message=format!("Continue the existing request {response} from your current progress, including any required tool calls or reading attachments. Do not repeat completed actions or report completion prematurely. {cadence} Publish remaining actual progress/result text to reply/models/{response} using reply.text, seq={next_seq}, with data={{\"seq\":{next_seq},\"text\":\"actual result\"}}; increment seq for further fragments. Do not repeat accepted fragments; skip reply.text if all final text was already accepted. When the entire task is complete, publish reply.completed separately with data={{}}. If unrecoverable failure prevents completion, publish reply.failed with data={{\"error\":\"actual reason\"}} instead. Verify all publish receipts. Report via Events Bus only, not chat.");
+    let reporting = if single_envelope && next_seq > 1 {
+        format!("The complete Orchestrator envelope was already accepted at reply/models/{response}. Do not publish another reply.text.")
+    } else {
+        format!("Publish remaining actual progress/result text to reply/models/{response} using reply.text, seq={next_seq}, with data={{\"seq\":{next_seq},\"text\":\"actual result\"}}; increment seq for further fragments only when permitted by the reply contract. Do not repeat accepted fragments; skip reply.text if all final text was already accepted.")
+    };
+    let message=format!("Continue the existing request {response} from your current progress, including any required tool calls or reading attachments. Do not repeat completed actions or report completion prematurely. {cadence} {reporting} When the entire task is complete, publish reply.completed separately with data={{}}. If unrecoverable failure prevents completion, publish reply.failed with data={{\"error\":\"actual reason\"}} instead. Verify all publish receipts. Report via Events Bus only, not chat.");
 
     json!({"thread_id":thread,"message":message,"thinking_level":"","mergeable":false,"idempotency_key":format!("{response}-recovery-{attempt}")})
 }
@@ -235,9 +290,9 @@ impl Submission for Held {
         }
         Ok(())
     }
-    fn recovery_ready(&self) -> Result<bool> {
+    fn get_thread_state(&self) -> Result<ThreadState> {
         let Some(session) = self.session.as_deref() else {
-            return Ok(false);
+            return Ok(ThreadState::Unexpected);
         };
         let thread = self.receipt["thread_id"]
             .as_str()
@@ -253,7 +308,7 @@ impl Submission for Held {
                 "platform",
                 "run",
                 &self.platform,
-                "validate_last_turn_completed",
+                "get_thread_state",
                 "--session-id",
                 session,
                 "--config",
@@ -261,41 +316,153 @@ impl Submission for Held {
             ]),
             35,
         )?;
-        result
-            .as_bool()
-            .ok_or("invalid recovery readiness result".into())
+        ThreadState::parse(&result)
     }
-    fn remind(&self, response: &str, next_seq: usize, attempt: usize, single_envelope: bool) -> Result<bool> {
-        // The ordinary new-turn action owns Send readiness and delivery.
-        let session = self.session.as_deref().ok_or("no owned session")?;
+    fn continue_turn(&self, response: &str, attempt: usize) -> Result<bool> {
         let thread = self.receipt["thread_id"]
             .as_str()
             .ok_or("no verified thread")?;
-        let mut config = recovery_config(thread, response, next_seq, attempt, single_envelope);
-        if let Some(p) = self.receipt["project_id"].as_str() {
-            config["project_id"] = json!(p);
+        self.send_recovery(json!({
+            "thread_id":thread, "message":"continue", "thinking_level":"",
+            "mergeable":false, "idempotency_key":format!("{response}-recovery-{attempt}")
+        }))
+    }
+    fn handoff(&mut self, context: &Handoff<'_>) -> Result<()> {
+        let session = self.session.as_deref().ok_or("no owned session")?;
+        if self.receipt["thread_id"] != context.previous {
+            return Err("handoff predecessor does not match submission".into());
         }
+        let config = handoff_config(context)?;
+        let mut receipt = self.run_action("new-thread", &config, session)?;
+        if receipt["status"] == "submitted"
+            && receipt["receipt_pending"] == true
+            && receipt["verified_by"] == "send-clicked"
+        {
+            receipt = self.recover_receipt(context.project)?;
+        }
+        verify_successor(&receipt, context.previous, context.project)?;
+        self.receipt = receipt;
+        Ok(())
+    }
+    fn remind(
+        &self,
+        response: &str,
+        next_seq: usize,
+        attempt: usize,
+        single_envelope: bool,
+    ) -> Result<bool> {
+        let thread = self.receipt["thread_id"]
+            .as_str()
+            .ok_or("no verified thread")?;
+        self.send_recovery(recovery_config(
+            thread,
+            response,
+            next_seq,
+            attempt,
+            single_envelope,
+        ))
+    }
+}
+
+fn handoff_config(context: &Handoff<'_>) -> Result<Value> {
+    if !thread_id(context.previous)
+        || !crate::store::response_id(context.response)
+        || context.next_seq == 0
+        || context.project.is_some_and(|p| !project_id(p))
+    {
+        return Err("invalid handoff context".into());
+    }
+    let old_url = match context.project {
+        Some(p) => format!("https://chatgpt.com/g/{p}/c/{}", context.previous),
+        None => format!("https://chatgpt.com/c/{}", context.previous),
+    };
+    let reporting = if context.single_envelope && context.next_seq > 1 {
+        format!("The complete envelope at reply/models/{} was already accepted. Do not publish another reply.text; publish only the appropriate terminal event.",context.response)
+    } else {
+        format!("Continue reporting to reply/models/{} starting at reply.text seq={}. Do not repeat accepted fragments; if all final text was already accepted, publish only the remaining terminal event.",context.response,context.next_seq)
+    };
+    let message = format!("Continue the unfinished task from the previous conversation:\n\n{old_url}\n\nRecover the task context and current progress. Continue from where it stopped. Do not repeat completed work. {reporting}");
+    let enforcement = if context.single_envelope && context.next_seq > 1 {
+        // The original complete-envelope contract is retained, with an
+        // explicit recovery exception: that envelope has already arrived.
+        format!("{}\nRecovery: reply.text seq=1 already accepted. Do not send more text reports; only the terminal event remains.",context.enforcement)
+    } else {
+        context
+            .enforcement
+            .replacen("\"seq\":1", &format!("\"seq\":{}", context.next_seq), 1)
+    };
+    if enforcement.encode_utf16().count() > 1500 {
+        return Err("handoff enforcement_context exceeds WebHelm limit".into());
+    }
+    let mut config = json!({"message":message,"enforcement_context":enforcement,
+        "source_thread_id":context.previous,"mode":"chat","temporary":false,
+        "recover_thread_receipt":true});
+    if let Some(p) = context.project {
+        config["project_id"] = json!(p);
+    }
+    if let Some(t) = context.thinking {
+        config["thinking_level"] = json!(t);
+    }
+    Ok(config)
+}
+
+pub(crate) fn verify_successor(
+    receipt: &Value,
+    previous: &str,
+    project: Option<&str>,
+) -> Result<()> {
+    let id = receipt["thread_id"]
+        .as_str()
+        .filter(|s| thread_id(s) && *s != previous)
+        .ok_or("handoff returned no distinct successor ID")?;
+    if receipt["status"] != "submitted"
+        || !verified_thread_url(&receipt["thread_url"], project).is_some_and(|(t, _)| t == id)
+        || receipt["project_id"].as_str() != project
+        || !receipt["verified_by"]
+            .as_str()
+            .is_some_and(|v| !v.is_empty())
+    {
+        return Err("handoff successor receipt unverified; no resend".into());
+    }
+    Ok(())
+}
+
+impl Held {
+    fn run_action(&self, name: &str, config: &Value, session: &str) -> Result<Value> {
         let mut f = tempfile::NamedTempFile::new_in(&self.temp).map_err(|e| e.to_string())?;
-        serde_json::to_writer(&mut f, &config).map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut f, config).map_err(|e| e.to_string())?;
         f.flush().map_err(|e| e.to_string())?;
-        let r = command(
+        command(
             &self.binary,
             &self.temp,
             &strings(&[
                 "platform",
                 "run",
                 &self.platform,
-                "new-turn",
+                name,
                 "--session-id",
                 session,
                 "--config",
                 f.path().to_str().ok_or("invalid temp path")?,
             ]),
-        )?;
+        )
+    }
+    fn send_recovery(&self, mut config: Value) -> Result<bool> {
+        let session = self.session.as_deref().ok_or("no owned session")?;
+        let thread = self.receipt["thread_id"]
+            .as_str()
+            .ok_or("no verified thread")?;
+        if let Some(p) = self.receipt["project_id"].as_str() {
+            config["project_id"] = json!(p);
+        }
+        let r = self.run_action("new-turn", &config, session)?;
         if r["status"] == "not_ready" {
             return Ok(false);
         }
-        if r["status"] != "submitted" || r["thread_id"] != thread {
+        if r["status"] != "submitted"
+            || r["thread_id"] != thread
+            || !r["verified_by"].as_str().is_some_and(|v| !v.is_empty())
+        {
             return Err("same-thread recovery submission unconfirmed".into());
         }
         Ok(true)
@@ -303,7 +470,9 @@ impl Submission for Held {
 }
 impl WebHelm {
     pub fn from_env(home: &Path, base: &Path) -> Result<Self> {
-        let cfg = neo_paths::NeoPaths::for_home(home)?.service_config().join("models/chatgpt-project.json");
+        let cfg = neo_paths::NeoPaths::for_home(home)?
+            .service_config()
+            .join("models/chatgpt-project.json");
         let project = match crate::store::read(&cfg)? {
             None => None,
             Some(v) => {
@@ -353,37 +522,6 @@ impl WebHelm {
             return Err("Model transport requires the default WebHelm workspace".into());
         }
         Ok(id.to_owned())
-    }
-    pub(crate) fn inspect(&self, thread: &str, script: &str) -> Result<Value> {
-        if !thread_id(thread) {
-            return Err("invalid ChatGPT thread".into());
-        }
-        let session = self.open(&format!("https://chatgpt.com/c/{thread}"))?;
-        let result = (|| {
-            let mut file =
-                tempfile::NamedTempFile::new_in(&self.temp).map_err(|e| e.to_string())?;
-            file.write_all(script.as_bytes())
-                .map_err(|e| e.to_string())?;
-            file.flush().map_err(|e| e.to_string())?;
-            let result = command_timeout(
-                &self.binary,
-                &self.temp,
-                &strings(&[
-                    "session",
-                    "exec",
-                    &session,
-                    "--code-file",
-                    file.path().to_str().ok_or("invalid temp path")?,
-                ]),
-                35,
-            )?;
-            if result["ok"] != true {
-                return Err("WebHelm inspection not verified".into());
-            }
-            Ok(result["value"].clone())
-        })();
-        close(&self.binary, &self.temp, &session);
-        result
     }
     fn action(
         &self,
@@ -489,6 +627,9 @@ impl Transport for WebHelm {
                 return Err("new-turn returned no verified direct or durable queue receipt".into());
             }
             held.receipt = receipt;
+            if let Some(p) = project {
+                held.receipt["project_id"] = json!(p);
+            }
         } else {
             config["mode"] = json!("chat");
             config["temporary"] = json!(false);
@@ -581,9 +722,76 @@ mod recovery_tests {
         assert_eq!(first["mergeable"], false);
         assert_eq!(first["thinking_level"], "");
         assert!(first.get("recovery_response_id").is_none());
-        assert_eq!(first["message"].as_str().unwrap().matches("5 MINUTES").count(), 2);
+        assert_eq!(
+            first["message"]
+                .as_str()
+                .unwrap()
+                .matches("5 MINUTES")
+                .count(),
+            2
+        );
         let mobile = recovery_config("thread123456", &response, 1, 1, true);
-        assert!(mobile["message"].as_str().unwrap().contains("single-envelope JSON contract"));
+        assert!(mobile["message"]
+            .as_str()
+            .unwrap()
+            .contains("single-envelope JSON contract"));
         assert!(!mobile["message"].as_str().unwrap().contains("5 MINUTES"));
+        let terminal = recovery_config("thread123456", &response, 2, 2, true);
+        assert!(terminal["message"]
+            .as_str()
+            .unwrap()
+            .contains("Do not publish another reply.text"));
+        assert!(!terminal["message"].as_str().unwrap().contains("seq=2"));
+    }
+    #[test]
+    fn strict_thread_state_and_tool_agnostic_handoff() {
+        for (wire, state) in [
+            ("running", ThreadState::Running),
+            ("completed", ThreadState::Completed),
+            ("timeout", ThreadState::Timeout),
+            ("maximum", ThreadState::Maximum),
+            ("rate-limit", ThreadState::RateLimit),
+            ("unexpected", ThreadState::Unexpected),
+        ] {
+            assert_eq!(ThreadState::parse(&json!({"state":wire})).unwrap(), state);
+        }
+        assert!(ThreadState::parse(&json!(true)).is_err());
+        assert!(ThreadState::parse(&json!({"state":"unavailable"})).is_err());
+        let response = format!("resp_{}", "a".repeat(40));
+        let generic = Handoff {
+            previous: "fixture_thread_123",
+            project: None,
+            response: &response,
+            next_seq: 2,
+            enforcement: r#"{"seq":1}"#,
+            thinking: None,
+            single_envelope: false,
+        };
+        let cfg = handoff_config(&generic).unwrap();
+        assert!(cfg["message"]
+            .as_str()
+            .unwrap()
+            .contains("https://chatgpt.com/c/fixture_thread_123"));
+        assert!(!cfg["message"]
+            .as_str()
+            .unwrap()
+            .to_lowercase()
+            .contains("webhelm"));
+        assert_eq!(cfg["enforcement_context"], r#"{"seq":2}"#);
+        let mobile = Handoff {
+            single_envelope: true,
+            project: Some("g-p-fixtureproject"),
+            ..generic
+        };
+        let cfg = handoff_config(&mobile).unwrap();
+        assert!(cfg["message"]
+            .as_str()
+            .unwrap()
+            .contains("Do not publish another reply.text"));
+        assert!(cfg["enforcement_context"]
+            .as_str()
+            .unwrap()
+            .contains("seq=1 already accepted"));
+        assert_eq!(cfg["project_id"], "g-p-fixtureproject");
     }
 }

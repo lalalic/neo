@@ -281,35 +281,22 @@ impl Transaction<'_> {
         self.put_session(&s)?;
         Ok(s)
     }
-    pub fn cas_orchestrator(
+
+    /// Model Service alone commits a verified successor against its predecessor.
+    pub(crate) fn replace_thread(
         &self,
-        codex: &str,
-        project: &str,
+        sid: &str,
         previous: &str,
-        next: &str,
-        generation: u64,
-    ) -> Result<u64> {
-        if !codex_id(codex)
-            || !project_id(project)
-            || !thread_id(previous)
-            || !thread_id(next)
-            || previous == next
-        {
-            return Err("Invalid private Orchestrator CAS".into());
+        project: Option<&str>,
+        receipt: &Value,
+    ) -> Result<()> {
+        crate::webhelm::verify_successor(receipt, previous, project)?;
+        let mut mapping = self.session(sid)?.ok_or("thread mapping vanished")?;
+        if mapping["threadId"] != previous || mapping["projectId"].as_str() != project {
+            return Err("handoff mapping changed; no resend".into());
         }
-        let mut s = self
-            .resolve(None, None, Some(codex))?
-            .ok_or("Orchestrator CAS has no unique Codex owner")?;
-        if s["threadId"] != previous
-            || s["projectId"] != project
-            || s["orchestratorGeneration"].as_u64().unwrap_or(0) != generation
-        {
-            return Err("Orchestrator CAS mapping or generation mismatch".into());
-        }
-        let next_generation = generation.checked_add(1).ok_or("generation overflow")?;
-        s["threadId"] = json!(next);
-        s["orchestratorGeneration"] = json!(next_generation);
-        self.put_session(&s)?;
-        Ok(next_generation)
+        mapping["threadId"] = receipt["thread_id"].clone();
+        mapping["threadUrl"] = receipt["thread_url"].clone();
+        self.put_session(&mapping)
     }
 }

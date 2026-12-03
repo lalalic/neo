@@ -33,8 +33,8 @@ The same running Models service also exposes authenticated
 `/orchestrator-chat/*` REST/SSE routes to the existing Neo.app/Core HTTPS
 facade. The phone uses its **already paired Master bearer**; it does not need
 an independent Chat Gateway provider, new public listener, or a second
-credential. Models imports the existing verified Orchestrator Project/head
-mapping once rather than creating a competing ChatGPT Thread.
+credential. Models imports the existing verified Orchestrator Project/thread mapping once. Only the Models
+Session mapping owns the current thread; the adapter retains the Codex owner.
 
 - `POST /orchestrator-chat/messages`: durable 202 receipt only; client supplies
   stable `requestId` and matching `Idempotency-Key`. Duplicate acceptance
@@ -59,7 +59,7 @@ The permanent display transcript belongs to Neo Mobile, not Models.
 See [the current Orchestrator contract](../../docs/models-orchestrator.md)
 and [the generic Model CLI release gate](MVP_GATE.md). Verified phone
 Send/receive and relaunch recovery do not substitute for a separate real
-A→B→C browser handoff or this generic model gate.
+URL-based browser handoff or this generic model gate.
 
 ## Stateful ChatGPT Thread contract
 
@@ -88,7 +88,18 @@ One client conversation corresponds to one persistent ChatGPT Thread:
    validates the ID and sequence and updates the in-memory response.
    No model reply routes to Neo Mobile. See the canonical
    [channel developer contract](../../docs/reply-protocol.md).
-6. WebHelm owns submission, thread concurrency and completion readiness. The Gateway maintains independent in-memory responses, not a conversation state machine. While awaiting a terminal reply, Models checks transport readiness every 120 seconds and sends a same-response-ID continuation only when the transport authorizes it. An unconfirmed or unfinished turn remains pending until its explicit terminal event or a real transport failure. A disconnected client does not itself terminate the response; the same exact user-item request can reattach without another browser submission. A failed or interrupted turn terminates only its own response and is never automatically replayed. A distinct next user turn may use the same verified Thread mapping. Only first-thread establishment is serialized until a verified mapping exists.
+6. WebHelm owns browser submission and state observation. While waiting for
+   an Events Bus terminal reply, Models calls `get_thread_state` every 120
+   seconds: running/rate-limit/unexpected wait; completed sends the existing
+   reminder; timeout sends `continue`; maximum sends a new thread a tool-agnostic
+   previous-conversation URL handoff prompt, preserving response ID, next
+   sequence and enforcement context. Models commits the verified successor
+   receipt to the existing Session, preserving client identity and Project.
+   Mobile and generic clients share this policy. Recovery rechecks replies
+   and mapping and reserves the Session during side effects. Uncertain
+   submissions are never blindly replayed. Only Events Bus terminal events
+   complete a response; there is no independent reply inactivity deadline.
+   Disconnected clients may reattach to the same retained user item.
 
 **Codex Thread identity and resume.** The Codex HTTP Responses client sends its
 stable UUID as `thread-id` (or legacy `thread_id`). This ID is the primary,
@@ -119,7 +130,7 @@ Neither the input nor the output is size-routed through Gateway-generated files.
 - Persist **only** the conversation identity mapping for generic model transport: Codex Thread ID, verified ChatGPT Thread ID/URL, optional Project/client identity and mapping metadata.
 - Every OpenAI-compatible response, reply fragments, SSE cursor, terminal status and short-lived idempotency entry lives **in memory**. No response JSON files, conversation state machine, or disk replay. Terminal cache entries expire after 15 minutes (or earlier under the bounded cache limit); active turns are retained until they settle.
 - A Codex process exiting or restarting does not invalidate the mapping or block a new turn. A Model Service restart starts with an empty response cache; late events for unknown response IDs are ignored. An old response can no longer be fetched; it must never be recreated from disk. WebHelm owns browser submission safety.
-- The separate Neo Mobile Orchestrator retains its existing durable request/outbox/handoff contract. Its operational records are not a generic model response journal; an interrupted Orchestrator turn with no verified completion remains uncertain, never blindly replayed.
+- The separate Neo Mobile Orchestrator retains its existing durable request/outbox contract. Its operational records are not a generic model response journal; an interrupted Orchestrator turn with no verified completion remains uncertain, never blindly replayed.
 
 ## Inline top instructions (no ChatGPT Project required)
 
