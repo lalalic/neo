@@ -21,7 +21,9 @@ The generic `/v1/responses` model API has a separate [Model Service design](../s
   idempotency, the fixed Codex-to-ChatGPT Thread mapping, verified Project
   head, and generation-checked successor handoff. It does **not** own a second
   permanent phone transcript.
-- **WebHelm** submits the turn to the existing verified ChatGPT head. A new
+- **WebHelm** submits the turn to the existing verified ChatGPT head. Orchestrator
+  requests low reasoning effort, mapped to ChatGPT Instant; generic model
+  callers retain their own reasoning effort. A new
   head is never inferred from text similarity, a reply claim, or an unverified
   Project URL.
 - **Events Bus** `publish` is the reply transport. There is no Orchestrator

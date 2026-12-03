@@ -558,7 +558,7 @@ impl Orchestrator {
             );
         }
         let enforcement=format!("{}\nCurrent verified Orchestrator Project: {}\nCurrent ChatGPT Thread: {}\nCurrent handoff generation: {}\nOnly server-authorized handoffs may change the head.",include_str!("orchestrator-enforcement.txt").trim(),text(&s,"projectId")?,text(&s,"threadId")?,s["generation"]);
-        let body = json!({"model":"neo","stream":true,"input":[{"role":"user","content":[{"type":"input_text","text":prompt}]}],"enforcement_context":enforcement});
+        let body = json!({"model":"neo","stream":true,"reasoning":{"effort":"low"},"input":[{"role":"user","content":[{"type":"input_text","text":prompt}]}],"enforcement_context":enforcement});
         let result = self
             .client
             .run(body, text(&s, "codexThreadId")?, files, &mut |response| {

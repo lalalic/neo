@@ -266,6 +266,7 @@ else: sys.exit(2)
             rows=wait_action(9)
             config=rows[8]["config"]
             assert config["thread_id"]=="fixture_thread_123"
+            assert config["thinking_level"]=="instant"
             assert len(config["file"])==1 and Path(config["file"][0]).read_bytes()==data,config
             assert "mobile turn" in config["message"]
             assert "5 MINUTES" not in config["enforcement_context"]
