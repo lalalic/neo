@@ -15,7 +15,6 @@ import sys
 import time
 import uuid
 import urllib.request
-import pexpect
 
 
 def response_evidence():
@@ -58,34 +57,48 @@ def validate_response(state, marker, started_ms, answer, expected_reports):
     return session, response
 
 
-def codex_exec(label, prompt, expected, config, state, cwd, folder, started_ms, expected_reports):
+def codex_exec(label, prompt, expected, config, state, cwd, folder, started_ms, expected_reports,
+               resume_id=None):
+    # All turns are real non-interactive CLI processes. Pass sandbox/profile
+    # options to the parent exec command, and resume only the exact first UUID.
     cmd = ['codex', 'exec', '-p', 'neo', '-c', config, '-c', HEADER_CONFIG, '--json',
-           '--sandbox', 'read-only', '--skip-git-repo-check', '-C', str(cwd), prompt]
-    result = subprocess.run(cmd, stdin=subprocess.DEVNULL, text=True, capture_output=True, cwd=str(cwd), timeout=210)
-    (folder / (label + '.jsonl')).write_text(result.stdout)
-    (folder / (label + '.stderr')).write_text(result.stderr)
+           '--sandbox', 'read-only', '--skip-git-repo-check', '-C', str(cwd)]
+    if resume_id is not None:
+        cmd += ['resume', resume_id]
+    cmd.append(prompt)
+    # Write evidence directly so even a timed-out process leaves its JSONL.
+    stdout = folder / (label + '.jsonl')
+    stderr = folder / (label + '.stderr')
+    with stdout.open('w') as out, stderr.open('w') as err:
+        result = subprocess.run(cmd, stdin=subprocess.DEVNULL, stdout=out, stderr=err,
+                                cwd=str(cwd), timeout=210)
     if result.returncode != 0:
-        raise RuntimeError(f'{label} Codex CLI failed exit={result.returncode}: {result.stderr[-300:]}')
-    events = [json.loads(x) for x in result.stdout.splitlines() if x.strip().startswith('{')]
+        raise RuntimeError(f'{label} Codex CLI failed exit={result.returncode}: {stderr.read_text()[-300:]}')
+    events = [json.loads(x) for x in stdout.read_text().splitlines() if x.strip().startswith('{')]
     answer_events = [x['item']['text'] for x in events if x.get('type') == 'item.completed'
                      and x.get('item', {}).get('type') == 'agent_message']
-    if not any(x.get('type') == 'turn.completed' for x in events) or expected not in answer_events:
-        raise RuntimeError(f'{label} Codex did not report final exact answer and turn.completed')
-    session, response = validate_response(state, label, started_ms, expected, expected_reports)
+    if sum(x.get('type') == 'turn.completed' for x in events) != 1 or expected not in answer_events:
+        raise RuntimeError(f'{label} Codex did not report final exact answer and one turn.completed')
     codex_ids = [x.get('thread_id') for x in events if x.get('type') == 'thread.started']
-    if len(codex_ids) != 1 or codex_ids[0] != session['codexThreadId']:
+    if len(codex_ids) != 1 or not codex_ids[0]:
+        raise RuntimeError(f'{label} missing exact Codex CLI Thread ID')
+    codex_id = str(uuid.UUID(codex_ids[0]))
+    if resume_id is not None and codex_id != resume_id:
+        raise RuntimeError(f'{label} resumed a different Codex Thread')
+    session, response = validate_response(state, label, started_ms, expected, expected_reports)
+    if codex_id != session['codexThreadId']:
         raise RuntimeError(f'{label} Codex CLI Thread ID does not match persisted Gateway mapping')
     return {'codex_completed': True, 'model_status': response['status'],
-            'reports': len(expected_reports), 'session': session['id'], 'thread': session['threadId']}
+            'reports': len(expected_reports), 'session': session['id'], 'thread': session['threadId'],
+            'codex_thread': codex_id, 'response_id': response['id']}
 
 
-def validate_native_turn_count(state, session_id, started_ms):
-    # A native two-turn CLI run must issue exactly two Gateway Responses.
-    # Matching is by the explicit Session ID, never message contents.
-    responses = [r['id'] for r in response_evidence()
-                 if r.get('sessionId') == session_id and r.get('created_at', 0) * 1000 >= started_ms - 1000]
-    if len(responses) != 2:
-        raise RuntimeError(f'Native two-turn CLI submitted {len(responses)} requests; expected exactly 2')
+def validate_turns(session_id, expected_ids):
+    # Count by the explicit Session ID, not prompt content. The endpoint is
+    # already isolated to this release run; every response must be accounted for.
+    responses = [r['id'] for r in response_evidence() if r.get('sessionId') == session_id]
+    if sorted(responses) != sorted(expected_ids):
+        raise RuntimeError(f'CLI session {session_id} response IDs {responses}; expected {expected_ids}')
 
 
 def source_fingerprint(native_binary=None):
@@ -119,7 +132,7 @@ def source_fingerprint(native_binary=None):
     return h.hexdigest()
 
 
-def native_two_turns(config, state, cwd, folder, started_ms, nonce):
+def resumed_two_turns(config, state, cwd, folder, started_ms, nonce):
     m1 = f'MVP2_NATIVE_{nonce}_T1'
     m2 = f'MVP2_NATIVE_{nonce}_T2'
     a1 = f'EVENT_NATIVE_FIRST_PASS_{nonce}'
@@ -128,70 +141,18 @@ def native_two_turns(config, state, cwd, folder, started_ms, nonce):
           'Use the connected Events Bus publish tool with reply.text seq 1 then separate reply.completed. No chat_report.')
     p2 = (m2 + f'. Second turn in the SAME Codex session. Answer exactly the words EVENT, NATIVE, SECOND, PASS, {nonce} joined by underscores. '
           'Publish reply.text and separate reply.completed. Do not edit files.')
-    argv = ['-p', 'neo', '-c', config, '-c', HEADER_CONFIG, '-s', 'read-only', '-C', str(cwd), p1]
-    child = pexpect.spawn('codex', argv, cwd=str(cwd), env={**os.environ,
-        'TERM':'xterm-256color', 'COLUMNS':'120', 'LINES':'38'},
-        encoding='utf-8', timeout=0.5, dimensions=(38, 120))
-    output = ''; sent = False; title_done = False; second_prefilled_at = None
-    first = None; second = None
-    try:
-        with (folder / 'mvp2-tui.log').open('w', buffering=1) as log:
-            deadline = time.monotonic() + 210
-            while time.monotonic() < deadline and child.isalive():
-                try:
-                    chunk = child.read_nonblocking(size=16384, timeout=0.2)
-                    output = (output + chunk)[-250000:]
-                    log.write(chunk)
-                except (pexpect.TIMEOUT, pexpect.EOF):
-                    pass
-                first = find_response(state, m1, started_ms) or first
-                second = find_response(state, m2, started_ms) or second
-                if not title_done:
-                    title_done = any(text.startswith('Generate a concise, single-line task title')
-                                     and r.get('created_at', 0) * 1000 >= started_ms - 1000
-                                     and r.get('status') in ('completed', 'failed')
-                                     for text, s, r in sessions(state))
-                if (first and first[1].get('status') == 'completed' and title_done
-                        and a1 in output and second_prefilled_at is None):
-                    # Wait for the completed first Turn to leave the TUI idle,
-                    # then type the second request without pressing Enter yet.
-                    time.sleep(2)
-                    child.send(p2)
-                    second_prefilled_at = time.monotonic()
-                if second_prefilled_at is not None and not sent:
-                    # Terminal writes are asynchronous. Pressing Enter before
-                    # the entire request is rendered can be silently ignored.
-                    # Match the fixed final words (not the request history) to
-                    # confirm the Codex input field received all characters.
-                    # Codex redraws spaces via ANSI cursor positioning, so
-                    # the entire human sentence is not contiguous in TUI logs.
-                    echo = 'files.' in output[output.find(a1):]
-                    if echo and time.monotonic() - second_prefilled_at >= 1.5:
-                        child.send('\r')
-                        # Exactly one Enter per Turn. Never speculative retries.
-                        sent = True
-                    elif time.monotonic() - second_prefilled_at > 20:
-                        raise RuntimeError('Native TUI did not echo complete Turn 2 before the only Enter')
-                if sent and second and second[1].get('status') == 'completed' and a2 in output:
-                    s1, r1 = first
-                    s2, r2 = second
-                    validate_native_turn_count(state, s1['id'], started_ms)
-                    if r1.get('reports') != [a1] or r2.get('reports') != [a2]:
-                        raise RuntimeError('Native Codex TUI reports did not match the expected autonomous responses')
-                    if s1['id'] != s2['id'] or s1.get('threadId') != s2.get('threadId') or s1.get('codexThreadId') != s2.get('codexThreadId'):
-                        raise RuntimeError('Native Codex TUI did not reuse Gateway session / Codex Thread / ChatGPT Thread')
-                    return {'codex_completed': True, 'same_session': True, 'same_thread': True,
-                            'session':s1['id'], 'thread':s1['threadId']}
-            raise RuntimeError('Native TUI did not finish two turns: '+str({
-                'first':first[1].get('status') if first else None,
-                'second':second[1].get('status') if second else None,
-                'title_done':title_done,'submitted_second':sent,'visible_first':a1 in output,
-                'visible_second':a2 in output}))
-    finally:
-        if child.isalive():
-            child.sendcontrol('c')
-            try: child.expect(pexpect.EOF, timeout=3)
-            except (pexpect.TIMEOUT, pexpect.EOF): child.terminate(force=True)
+    first = codex_exec(m1, p1, a1, config, state, cwd, folder, started_ms, [a1])
+    validate_turns(first['session'], [first['response_id']])
+    second = codex_exec(m2, p2, a2, config, state, cwd, folder, int(time.time()*1000), [a2],
+                        resume_id=first['codex_thread'])
+    if any(first[key] != second[key] for key in ('session', 'thread', 'codex_thread')):
+        raise RuntimeError('Codex exec resume did not reuse Gateway Session / Codex Thread / ChatGPT Thread')
+    if first['response_id'] == second['response_id']:
+        raise RuntimeError('Codex exec resume did not create a distinct second Response')
+    validate_turns(first['session'], [first['response_id'], second['response_id']])
+    return {'codex_completed': True, 'same_session': True, 'same_thread': True,
+            'session': first['session'], 'thread': first['thread'], 'codex_thread': first['codex_thread'],
+            'first_response_id': first['response_id'], 'second_response_id': second['response_id']}
 
 
 def main():
@@ -247,7 +208,7 @@ def main():
     print(json.dumps({'gate':'MVP1_PASS',**r1}),flush=True)
 
     started=int(time.time()*1000)
-    r2=native_two_turns(config,args.state_dir,cwd,folder,started,nonce)
+    r2=resumed_two_turns(config,args.state_dir,cwd,folder,started,nonce)
     print(json.dumps({'gate':'MVP2_PASS',**r2}),flush=True)
 
     m3=f'MVP3_STREAM_{nonce}'
