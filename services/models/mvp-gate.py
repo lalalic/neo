@@ -87,7 +87,7 @@ def validate_native_turn_count(state, session_id, started_ms):
         raise RuntimeError(f'Native two-turn CLI submitted {len(responses)} requests; expected exactly 2')
 
 
-def source_fingerprint(native_binary=None):
+def source_fingerprint(native_binary=None, actions_dir=None):
     folder = Path(__file__).parent
     files = sorted(p for p in folder.iterdir() if p.is_file() and p.suffix in ('.mjs', '.md', '.py'))
     if native_binary is not None:
@@ -100,16 +100,22 @@ def source_fingerprint(native_binary=None):
         h.update(file.read_bytes())
     # The WebHelm ChatGPT Actions are independently installed and directly
     # control the Send/Stop UI. Their bytes are part of this release contract.
-    actions = Path.home() / '.local' / 'webhelm' / 'platforms' / 'chatgpt'
-    for name in ('actions/_action-common.mjs', 'actions/_new_thread.mjs',
-                 'actions/_new_turn.mjs', 'actions/_validate_new_turn_ready.mjs',
-                 'actions/_get_thread_state.mjs', 'queues/new-turn.mjs',
-                 'manifest.yaml', 'runtime/lifecycle-common.mjs'):
+    actions = actions_dir or Path.home() / '.local' / 'webhelm' / 'platforms' / 'chatgpt'
+    for directory in ('actions', 'runtime', 'queues'):
+        if not (actions / directory).is_dir():
+            raise RuntimeError('Missing ChatGPT action directory: ' + str(actions / directory))
+    names = sorted(p.relative_to(actions) for directory in ('actions', 'runtime', 'queues')
+                   for p in (actions / directory).rglob('*.mjs'))
+    for name in names + [Path('manifest.yaml')]:
         path = actions / name
-        if not path.is_file():
-            raise RuntimeError('Missing installed WebHelm action: ' + str(path))
-        h.update(name.encode() + b'\0')
-        h.update(path.read_bytes())
+        data = path.read_bytes()
+        if name == Path('manifest.yaml'):
+            # The isolated candidate is registered under a distinct platform
+            # name; only this registration label may differ from live.
+            data = b'\n'.join(b'platform: chatgpt' if line == b'platform: chatgpt-resume-candidate'
+                               else line for line in data.split(b'\n'))
+        h.update(str(name).encode() + b'\0')
+        h.update(data)
     if native_binary is not None:
         h.update(b'native-executable\0')
         with native_binary.open('rb') as f:
@@ -132,10 +138,11 @@ def native_two_turns(config, state, cwd, folder, started_ms, nonce):
     ids = [e.get('thread_id') for e in first_events if e.get('type') == 'thread.started']
     if len(ids) != 1:
         raise RuntimeError('Native Codex exec returned no unique stable Thread UUID')
-    uuid = ids[0]
+    thread_uuid = ids[0]
     second_started = int(time.time() * 1000)
-    cmd = ['codex', '-p', 'neo', 'exec', 'resume', '--json', '-c', config, '-c', HEADER_CONFIG,
-           '--skip-git-repo-check', uuid, p2]
+    resume_header = HEADER_CONFIG[:-1] + ',"x-neo-resume-token"="' + thread_uuid + ':' + str(uuid.uuid4()) + '"}'
+    cmd = ['codex', '-p', 'neo', 'exec', 'resume', '--json', '-c', config, '-c', resume_header,
+           '--skip-git-repo-check', thread_uuid, p2]
     result = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
                             cwd=str(cwd), timeout=210)
     (folder / (m2 + '.jsonl')).write_text(result.stdout)
@@ -146,13 +153,13 @@ def native_two_turns(config, state, cwd, folder, started_ms, nonce):
     resumes = [e.get('thread_id') for e in events if e.get('type') == 'thread.started']
     messages = [e['item']['text'] for e in events if e.get('type') == 'item.completed'
                 and e.get('item', {}).get('type') == 'agent_message']
-    if resumes != [uuid] or not any(e.get('type') == 'turn.completed' for e in events) or a2 not in messages:
+    if resumes != [thread_uuid] or not any(e.get('type') == 'turn.completed' for e in events) or a2 not in messages:
         raise RuntimeError('Native Codex resume did not complete second real Turn in SAME UUID')
     s1,r1 = validate_response(state, m1, started_ms, a1, [a1])
     s2,r2 = validate_response(state, m2, second_started, a2, [a2])
     validate_native_turn_count(state, s1['id'], started_ms)
     if s1['id'] != s2['id'] or s1.get('threadId') != s2.get('threadId') or (
-        s1.get('codexThreadId') != s2.get('codexThreadId') or s1.get('codexThreadId') != uuid):
+        s1.get('codexThreadId') != s2.get('codexThreadId') or s1.get('codexThreadId') != thread_uuid):
         raise RuntimeError('Resumed Codex exec did not reuse exact Gateway Session and ChatGPT Thread')
     return {'codex_completed': True, 'same_session': True, 'same_thread': True,
             'same_codex_uuid': True, 'transport': 'codex-exec-resume',
@@ -168,10 +175,15 @@ def main():
     parser.add_argument('--candidate-evidence', type=Path,
                         help='Required for live: the verified candidate result file')
     parser.add_argument('--native-binary', type=Path, help='Exact Rust Gateway executable being tested; required for native candidate/live release evidence')
+    parser.add_argument('--actions-dir', type=Path, help='Isolated candidate platform directory')
     args = parser.parse_args()
+    if args.actions_dir:
+        expected = Path.home() / '.local/webhelm/platforms/chatgpt-resume-candidate'
+        if args.phase != 'candidate' or args.actions_dir.resolve() != expected.resolve():
+            raise RuntimeError('--actions-dir requires the isolated registered candidate platform')
     if not args.state_dir.joinpath('sessions').is_dir():
         raise RuntimeError('state-dir has no Gateway sessions directory')
-    fingerprint = source_fingerprint(args.native_binary)
+    fingerprint = source_fingerprint(args.native_binary, args.actions_dir)
     if args.phase == 'live':
         if not args.candidate_evidence or not args.candidate_evidence.is_file():
             raise RuntimeError('live gate requires a prior ALL_3_MVPS_PASS candidate evidence file')

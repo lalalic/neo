@@ -8,6 +8,7 @@ pub fn public(r: &Value) -> Value {
             "inputPreview",
             "mvpRun",
             "requiresThreadMapping",
+            "submissionPending",
         "recoverySuperseded",
             "reports",
             "last_activity_at",

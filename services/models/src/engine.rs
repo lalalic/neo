@@ -6,7 +6,7 @@ use crate::{
 };
 use serde_json::{json, Value};
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     path::PathBuf,
     sync::{Arc, Mutex},
     thread,
@@ -18,6 +18,8 @@ pub struct Engine {
     transport: Arc<dyn Transport>,
     creating: Arc<Mutex<HashSet<String>>>,
     recovering: Arc<Mutex<HashSet<String>>>,
+    // Latest managed resume invocation per session; never persisted.
+    resume_tokens: Arc<Mutex<HashMap<String, (String, bool)>>>,
 }
 pub struct Admission {
     pub id: String,
@@ -33,6 +35,8 @@ struct Work {
     thinking: Option<String>,
     attachments: Vec<PathBuf>,
     single_envelope: bool,
+    resume_takeover: bool,
+    resume_token: Option<String>,
 }
 #[derive(Clone, Copy)]
 struct RecoveryContext<'a> {
@@ -74,6 +78,7 @@ impl Engine {
             transport,
             creating: Arc::new(Mutex::new(HashSet::new())),
             recovering: Arc::new(Mutex::new(HashSet::new())),
+            resume_tokens: Arc::new(Mutex::new(HashMap::new())),
         }
     }
     pub fn start(
@@ -146,7 +151,7 @@ impl Engine {
         input::prompt_for(&id, &latest, &[], enforcement.as_deref(), single_envelope)?;
         // Serialize only the initial mapping establishment, never known-thread turns.
         // WebHelm owns browser leases, submission safety and thread concurrency.
-        let recovering = self
+        let mut recovering = self
             .recovering
             .lock()
             .map_err(|_| "recovery lock poisoned")?;
@@ -186,13 +191,34 @@ impl Engine {
         if needs_mapping && !attachments.is_empty() {
             return Err("verified attachment delivery requires an existing ChatGPT thread".into());
         }
+        let prior_responses = tx.responses()?;
+        let mut tokens = self.resume_tokens.lock().map_err(|_| "resume token lock poisoned")?;
+        let resume_token = body["_neoResumeToken"].as_str().filter(|token|
+            token.split_once(':').is_some_and(|(thread, nonce)|
+                owner == Some(thread) && codex_id(thread) && codex_id(nonce)));
+        let new_resume = match resume_token {
+            Some(token) => match tokens.get(&sid) {
+                Some((used, false)) if used == token =>
+                    return Err("previous resume submission unverified; no resend".into()),
+                Some((used, true)) if used == token => None,
+                _ => Some(token.to_owned()),
+            },
+            None => None,
+        };
+        let resume_takeover = !needs_mapping && new_resume.is_some();
+        // A fenced resume may supersede an abandoned generation, not an
+        // initial submission whose receipt is still unresolved.
+        if resume_takeover && prior_responses.iter().any(|r| r["sessionId"] == sid &&
+            r["submissionPending"] == true) {
+            return Err("previous same-thread submission still awaiting receipt".into());
+        }
         let input_preview: String = latest["text"]
             .as_str()
             .unwrap_or("")
             .chars()
             .take(96)
             .collect();
-        let response = json!({"mvpRun":body["_neoMvpRun"],"inputPreview":if body["_neoMvpRun"].is_string(){Some(input_preview)}else{None},"id":id,"object":"response","model":"neo","created_at":now_ms()/1000,"status":"in_progress","output":[],"sessionId":sid,"userItemId":raw_id,"requiresThreadMapping":needs_mapping,"usage":null,"metadata":body["metadata"]});
+        let response = json!({"mvpRun":body["_neoMvpRun"],"inputPreview":if body["_neoMvpRun"].is_string(){Some(input_preview)}else{None},"id":id,"object":"response","model":"neo","created_at":now_ms()/1000,"status":"in_progress","output":[],"sessionId":sid,"userItemId":raw_id,"requiresThreadMapping":needs_mapping,"submissionPending":true,"usage":null,"metadata":body["metadata"]});
         let work = Work {
             sid: sid.clone(),
             id: id.clone(),
@@ -203,11 +229,13 @@ impl Engine {
             thinking,
             attachments,
             single_envelope,
+            resume_takeover,
+            resume_token: new_resume.clone(),
         };
         tx.put_response(&response)?;
         // A later admitted turn owns the conversation's recovery decision.
         // Older responses may still report, but must never recover the new turn.
-        for mut older in tx.responses()? {
+        for mut older in prior_responses {
             if older["sessionId"] == sid && older["id"] != id && older["status"] == "in_progress" {
                 older["recoverySuperseded"] = json!(true);
                 tx.put_response(&older)?;
@@ -216,6 +244,13 @@ impl Engine {
         if needs_mapping {
             creating.insert(sid.clone());
         }
+        if let Some(token) = new_resume {
+            tokens.insert(sid.clone(), (token, false));
+        }
+        if resume_takeover {
+            recovering.insert(sid.clone());
+        }
+        drop(tokens);
         drop(tx);
         drop(creating);
         drop(recovering);
@@ -235,6 +270,9 @@ impl Engine {
                 }
             })
         {
+            if resume_takeover {
+                self.recovering.lock().map_err(|_| "recovery lock poisoned")?.remove(&error_sid);
+            }
             self.fail(&error_sid, &error_id, &e.to_string())?;
             if needs_mapping {
                 self.creating
@@ -250,6 +288,9 @@ impl Engine {
         })
     }
     fn execute(&self, w: &Work) -> Result<()> {
+        let takeover_lease = w.resume_takeover.then(|| RecoveryLease {
+            set: &self.recovering, sid: w.sid.clone(),
+        });
         let files = input::materialize_latest(
             &w.latest,
             &self.store.base.join("attachments").join(&w.sid),
@@ -273,7 +314,14 @@ impl Engine {
             &all,
             &w.id,
             w.thinking.as_deref(),
+            w.resume_takeover,
         )?;
+        {
+            let tx = self.store.transaction()?;
+            let mut response = tx.response(&w.id)?.ok_or("response vanished after submit")?;
+            response["submissionPending"] = json!(false);
+            tx.put_response(&response)?;
+        }
         if w.thread.is_none() {
             let tx = self.store.transaction()?;
             let mut mapping = tx.session(&w.sid)?.ok_or("thread mapping vanished")?;
@@ -289,6 +337,15 @@ impl Engine {
             }
             tx.put_session(&mapping)?;
         }
+        if let Some(token) = &w.resume_token {
+            let mut tokens = self.resume_tokens.lock().map_err(|_| "resume token lock poisoned")?;
+            if let Some((current, verified)) = tokens.get_mut(&w.sid) {
+                if current == token {
+                    *verified = true;
+                }
+            }
+        }
+        drop(takeover_lease);
         self.await_terminal(
             &w.id,
             submission.as_mut(),
@@ -461,6 +518,10 @@ impl Engine {
         let tx = self.store.transaction()?;
         let mut r = tx.response(id)?.ok_or("response vanished")?;
         let mapping = tx.session(sid)?.ok_or("thread mapping vanished")?;
+        if r["submissionPending"] == true {
+            r["submissionPending"] = json!(false);
+            tx.put_response(&r)?;
+        }
         // An early reply cannot establish the first thread without its receipt.
         if r["status"] == "completed" && mapping["threadId"].as_str().is_some() {
             return Ok(());
@@ -562,6 +623,7 @@ mod continuation_tests {
             _: &[PathBuf],
             _: &str,
             _: Option<&str>,
+            _: bool,
         ) -> Result<Box<dyn Submission>> {
             Err("unexpected submit".into())
         }

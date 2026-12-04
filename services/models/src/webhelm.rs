@@ -83,6 +83,7 @@ pub trait Transport: Send + Sync {
         files: &[PathBuf],
         response: &str,
         thinking: Option<&str>,
+        resume_takeover: bool,
     ) -> Result<Box<dyn Submission>>;
 }
 pub struct WebHelm {
@@ -546,6 +547,32 @@ impl WebHelm {
         command(&self.binary, &self.temp, &args)
     }
 }
+// Observe transient unavailable states before the first resumed submission.
+// A timeout still needs the new execution binding in its actual Resume prompt;
+// never substitute an old response's generic "continue" during initial takeover.
+fn prepare_resume(
+    thread: &str,
+    mut action: impl FnMut(&str) -> Result<Value>,
+    mut wait: impl FnMut() -> Result<()>,
+) -> Result<()> {
+    for attempt in 0..3 {
+        let state = ThreadState::parse(&action("get_thread_state")?)?;
+        match state {
+            ThreadState::Running => {
+                let receipt = action("stop_conversation")?;
+                if receipt["thread_id"] != thread ||
+                    !matches!(receipt["status"].as_str(), Some("stopped" | "already_stopped")) {
+                    return Err("resume stop outcome unverified; no new turn".into());
+                }
+                return Ok(());
+            }
+            ThreadState::Completed | ThreadState::Timeout => return Ok(()),
+            ThreadState::RateLimit | ThreadState::Unexpected if attempt < 2 => wait()?,
+            _ => return Err(format!("resume thread not ready: {state:?}; no new turn")),
+        }
+    }
+    unreachable!()
+}
 impl Transport for WebHelm {
     fn submit(
         &self,
@@ -556,6 +583,7 @@ impl Transport for WebHelm {
         files: &[PathBuf],
         response: &str,
         thinking: Option<&str>,
+        resume_takeover: bool,
     ) -> Result<Box<dyn Submission>> {
         if files.len() > 4 || files.iter().any(|p| !p.is_absolute()) {
             return Err("invalid ChatGPT attachment paths".into());
@@ -595,6 +623,18 @@ impl Transport for WebHelm {
             receipt: Value::Null,
             platform: self.platform.clone(),
         };
+        // Explicit managed Resume only. The same owned browser Session is
+        // used for observation, a single verified Stop, and the new turn.
+        if resume_takeover {
+            let t = thread.ok_or("resume takeover requires an existing thread")?;
+            let session = held.session.as_deref().ok_or("resume takeover requires an owned session")?;
+            let state_config = json!({"thread_id":t});
+            prepare_resume(t, |action| self.action(action, &state_config, Some(session), false), || {
+                held.heartbeat()?;
+                thread::sleep(Duration::from_secs(10));
+                Ok(())
+            })?;
+        }
         let mut config = json!({"message":prompt,"enforcement_context":enforcement});
         if let Some(level) = thinking {
             config["thinking_level"] = json!(level);
@@ -675,6 +715,45 @@ impl Transport for WebHelm {
 #[cfg(test)]
 mod recovery_tests {
     use super::*;
+
+    #[test]
+    fn resume_stops_only_running_and_requires_verified_receipt() {
+        for (state, should_stop, success) in [
+            ("running", true, true), ("completed", false, true),
+            ("timeout", false, true), ("maximum", false, false),
+            ("rate-limit", false, false), ("unexpected", false, false),
+        ] {
+            let mut calls = vec![];
+            let result = prepare_resume("fixture_thread", |action| {
+                calls.push(action.to_owned());
+                Ok(if action == "get_thread_state" { json!({"state":state}) }
+                   else { json!({"thread_id":"fixture_thread","status":"stopped"}) })
+            }, || Ok(()));
+            assert_eq!(result.is_ok(), success, "{state}");
+            assert_eq!(calls.iter().filter(|a| *a == "stop_conversation").count(), usize::from(should_stop));
+            assert_eq!(calls.iter().filter(|a| *a == "get_thread_state").count(),
+                if matches!(state, "rate-limit" | "unexpected") { 3 } else { 1 });
+        }
+        let mut calls = vec![];
+        let result = prepare_resume("fixture_thread", |action| {
+            calls.push(action.to_owned());
+            Ok(if action == "get_thread_state" { json!({"state":"running"}) }
+               else { json!({"thread_id":"other_thread","status":"stopped"}) })
+        }, || Ok(()));
+        assert!(result.is_err());
+        assert_eq!(calls, ["get_thread_state","stop_conversation"]);
+    }
+    #[test]
+    fn resume_waits_for_transient_rate_limit_then_stops_once() {
+        let mut states = ["rate-limit","running"].into_iter();
+        let mut stops = 0;
+        let mut waits = 0;
+        prepare_resume("fixture_thread", |action| {
+            if action == "get_thread_state" { Ok(json!({"state":states.next().unwrap()})) }
+            else { stops += 1; Ok(json!({"thread_id":"fixture_thread","status":"already_stopped"})) }
+        }, || { waits += 1; Ok(()) }).unwrap();
+        assert_eq!((stops, waits), (1,1));
+    }
 
     #[test]
     fn recovery_accepts_only_durable_chatgpt_urls() {

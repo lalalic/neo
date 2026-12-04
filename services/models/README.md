@@ -111,6 +111,18 @@ ChatGPT Thread, including when the request contains only the latest user turn.
 Codex's `session-id`/`session_id` header can represent cache affinity rather
 than stable conversation identity; never use it for routing without `thread-id`.
 
+Managed Relay `codex exec resume` supplies an authenticated, thread-bound
+`x-neo-resume-token` (one nonce per invocation). Only its first distinct
+submission on an existing mapped Thread performs takeover: reserve that
+Session, reject unresolved prior submissions, inspect the thread, and stop
+an old running generation once. Verify the Stop receipt and composer
+readiness before sending the new execution's prompt. Rate-limit/unexpected
+states are re-observed up to three times; persistent unavailable or maximum
+states fail without Send. Existing post-submission recovery/handoff behavior
+is unchanged. Ordinary turns, reattachment to an identical user item, and
+unmarked clients never auto-stop. The nonce guard is process-local, not
+persisted in the Session mapping.
+
 Binding order: a retained `previous_response_id` (with owner ID validation), exact Codex
 `thread-id`, then explicit `metadata.session_id` for non-Codex clients.
 `metadata.codex_thread_id` is an explicit alternative for callers not using

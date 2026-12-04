@@ -72,6 +72,10 @@ fn apply_enforcement_header(input: &mut Value, headers: &[&str]) -> Result<()> {
     body.insert("enforcement_context".into(), json!(text));
     Ok(())
 }
+fn valid_resume_token(token: &str, owner: Option<&str>) -> bool {
+    token.split_once(':').is_some_and(|(thread, nonce)|
+        owner == Some(thread) && codex_id(thread) && codex_id(nonce))
+}
 fn valid_mvp_run(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
 }
@@ -537,7 +541,10 @@ pub fn handle(mut r: Request, app: &App) {
     if chat_path {
         input["input"] = input["messages"].clone();
     }
-    input.as_object_mut().map(|m| m.remove("_neoMvpRun"));
+    input.as_object_mut().map(|m| {
+        m.remove("_neoMvpRun");
+        m.remove("_neoResumeToken");
+    });
     if let Some(run) = header(&r, "x-neo-mvp-run").filter(|s| valid_mvp_run(s)) {
         input["_neoMvpRun"] = json!(run);
     }
@@ -579,6 +586,20 @@ pub fn handle(mut r: Request, app: &App) {
             "invalid_request_error",
         );
         return;
+    }
+    let resume_headers = r.headers().iter()
+        .filter(|h| h.field.as_str().as_str().eq_ignore_ascii_case("x-neo-resume-token"))
+        .map(|h| h.value.as_str()).collect::<Vec<_>>();
+    if !resume_headers.is_empty() {
+        match resume_headers.as_slice() {
+            [token] if !chat_path && valid_resume_token(token, owner.as_deref()) => {
+                input["_neoResumeToken"] = json!(token);
+            }
+            _ => {
+                error(r, 400, "invalid Codex resume ownership token", "invalid_request_error");
+                return;
+            }
+        }
     }
     let single_envelope = header(&r, "x-neo-orchestrator-grant").is_some();
     let files = if let Some(grant) = header(&r, "x-neo-orchestrator-grant") {
@@ -685,4 +706,19 @@ pub fn serve(server: Server, app: App) -> Result<()> {
         });
     }
     Ok(())
+}
+
+
+#[cfg(test)]
+mod resume_token_tests {
+    use super::*;
+    #[test]
+    fn token_is_bound_to_exact_codex_owner() {
+        let owner = "01a237f6-3fdf-7751-8af3-e3e0a648faa4";
+        let token = format!("{owner}:01a237f6-3fdf-7751-8af3-e3e0a648faa5");
+        assert!(valid_resume_token(&token, Some(owner)));
+        assert!(!valid_resume_token(&token, None));
+        assert!(!valid_resume_token(&token, Some("01a237f6-3fdf-7751-8af3-e3e0a648faa6")));
+        assert!(!valid_resume_token(&format!("{owner}:invalid"), Some(owner)));
+    }
 }

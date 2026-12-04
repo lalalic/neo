@@ -73,6 +73,13 @@ elif args[:3]==["platform","run","chatgpt"]:
  if args[3]=="new-turn" and "fail before Send" in config["message"]:
   print(json.dumps({"ok":False,"error":"ChatGPT prompt.md upload was not observed ready"}))
   sys.exit(1)
+ if args[3]=="get_thread_state":
+  print(json.dumps({"state":"running","evidence":"fixture"}))
+  sys.exit(0)
+ if args[3]=="stop_conversation":
+  wrong=Path(os.environ["FIXTURE_ACTIONS"]).with_suffix(".wrong-stop").exists()
+  print(json.dumps({"status":"stopped","thread_id":"wrong_thread" if wrong else config["thread_id"]}))
+  sys.exit(0)
  if args[3]=="new-thread":
   assert config["recover_thread_receipt"] is True
   print(json.dumps({"status":"submitted","thread_id":None,"thread_url":None,"verified_by":"send-clicked","receipt_pending":True}))
@@ -299,6 +306,36 @@ else: sys.exit(2)
             assert json.load(request(port,"/v1/responses/"+mobile_id))["output"]==[]
             assert request(port,"/v1/responses",{"model":"neo","input":"forged"},headers={"thread-id":CODEX,"x-neo-orchestrator-grant":"forged"}).status==403
             print("PASS native Orchestrator cursor replay, ACK privacy cleanup and forged grant rejection",flush=True)
+            # A managed Resume is explicitly fenced by its exact Codex owner
+            # and invocation nonce; ordinary new-turn requests stay unchanged.
+            nonce="33333333-3333-4333-8333-333333333333"
+            resumed_headers={**headers,"x-neo-resume-token":CODEX+":"+nonce}
+            assert request(port,"/v1/responses",turn("wrong_resume","wrong owner"),
+                headers={**resumed_headers,"thread-id":"44444444-4444-4444-8444-444444444444"}).status==400
+            resumed_body=turn("resume_fixture_one","resume this execution")
+            resumed=json.load(request(port,"/v1/responses",resumed_body,headers=resumed_headers))["id"]
+            rows=wait_action(12)
+            assert [r["action"] for r in rows[9:12]]==["get_thread_state","stop_conversation","new-turn"],rows[9:12]
+            assert all(r["config"]["thread_id"]=="fixture_thread_123" for r in rows[9:12])
+            assert "resume this execution" in rows[11]["config"]["message"]
+            publish(nats_port,"test.models.native",resumed,"reply.text",{"seq":1,"text":"resume takeover verified"})
+            publish(nats_port,"test.models.native",resumed,"reply.completed",{})
+            await_status(resumed,"completed")
+            assert json.load(request(port,"/v1/responses",resumed_body,headers=resumed_headers))["id"]==resumed
+            next_id=json.load(request(port,"/v1/responses",turn("resume_fixture_two","next user turn"),headers=resumed_headers))["id"]
+            assert wait_action(13)[12]["action"]=="new-turn"
+            publish(nats_port,"test.models.native",next_id,"reply.text",{"seq":1,"text":"normal turn verified"})
+            publish(nats_port,"test.models.native",next_id,"reply.completed",{})
+            await_status(next_id,"completed")
+            actions.with_suffix(".wrong-stop").touch()
+            blocked_headers={**headers,"x-neo-resume-token":CODEX+":55555555-5555-4555-8555-555555555555"}
+            blocked=json.load(request(port,"/v1/responses",turn("resume_fixture_blocked","must not send"),headers=blocked_headers))["id"]
+            failure=await_status(blocked,"failed")
+            assert "stop outcome unverified" in failure["error"]["message"],failure
+            assert [r["action"] for r in wait_action(15)[13:]]==["get_thread_state","stop_conversation"]
+            assert request(port,"/v1/responses",turn("resume_fixture_no_repeat","must not resend"),headers=blocked_headers).status==400
+            assert len(wait_action(15))==15
+            print("PASS explicit Resume fence, Stop before Send, once per invocation, unverified Stop blocks delivery",flush=True)
 
 
 if __name__=="__main__":
