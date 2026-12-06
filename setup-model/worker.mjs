@@ -1,5 +1,5 @@
 // Dedicated setup-only inference; no access to the owner's generic model API.
-const PREFIX="/neo-setup/v1",MODEL="@cf/meta/llama-3.3-70b-instruct-fp8-fast",ALIAS="neo-setup";
+const PREFIX="/neo-setup/v1",MODEL="deepseek/deepseek-v4-flash",ALIAS="neo-setup";
 const LIMIT=Object.freeze({leases:10,ipLeases:6,turns:8,dayTurns:40,body:32768,output:768,ttl:300000});
 const TOOL={type:"function",function:{name:"neo_setup_browser",description:"Inspect or operate the borrowed connector setup browser. No consent, arbitrary code or credentials.",parameters:{type:"object",properties:{operation:{type:"string",enum:["inspect","open_settings","click","fill_endpoint"]},label:{type:"string",maxLength:80}},required:["operation"],additionalProperties:false}}};
 const headers={"Cache-Control":"no-store","Content-Type":"application/json"};
@@ -55,22 +55,20 @@ export function validate(body){
   const result={role:m.role==="developer"?"system":m.role,content};
   if(m.role==="tool"){
    if(typeof m.tool_call_id!=="string"||m.tool_call_id.length>128)throw Error("Invalid tool result");
-   // The native traditional-function transcript uses role=tool + content.
-   // OpenAI IDs are validated at this adapter boundary, not sent upstream.
    if(!m.tool_call_id)throw Error("Missing tool call id");
+   result.tool_call_id=m.tool_call_id;
   }
   if(m.tool_calls!==undefined){
    if(m.role!=="assistant"||!Array.isArray(m.tool_calls)||m.tool_calls.length>2)throw Error("Invalid tool calls");
-   const calls=m.tool_calls.map(c=>{
+   result.tool_calls=m.tool_calls.map(c=>{
     const args=toolArgs(c.function?.arguments);
     if(c.function?.name!==TOOL.function.name||!args||typeof c.id!=="string"||c.id.length>128)throw Error("Invalid tool call");
-    return {name:TOOL.function.name,arguments:args};
+    return {id:c.id,type:"function",function:{name:TOOL.function.name,arguments:JSON.stringify(args)}};
    });
-   result.content=(content?content+"\n":"")+JSON.stringify(calls.length===1?calls[0]:calls);
   }
   return result;
  });
- return {messages,tools:[TOOL.function],tool_choice:messages.some(m=>m.role==="tool")?"auto":"required",temperature:0.1,max_tokens:LIMIT.output,stream:false};
+ return {model:MODEL,messages,tools:[TOOL],tool_choice:messages.some(m=>m.role==="tool")?"auto":"required",temperature:0.1,max_tokens:LIMIT.output,stream:false,reasoning:{enabled:false},parallel_tool_calls:false,provider:{require_parameters:true}};
 }
 export function completion(out){
  const choice=out?.choices?.[0],msg=choice?.message??out;
@@ -79,7 +77,8 @@ export function completion(out){
  const calls=raw.map(c=>{
   const f=c.function??c,args=toolArgs(f.arguments);
   if(f.name!==TOOL.function.name||!args)throw Error("Invalid model tool");
-  return {id:"call_"+crypto.randomUUID().replaceAll("-",""),type:"function",function:{name:TOOL.function.name,arguments:JSON.stringify(args)}};
+  if(typeof c.id!=="string"||!c.id||c.id.length>128)throw Error("Invalid upstream tool ID");
+  return {id:c.id,type:"function",function:{name:TOOL.function.name,arguments:JSON.stringify(args)}};
  });
  if(!calls.length&&!text.trim())throw Error("Empty inference");
  return {id:"chatcmpl-"+crypto.randomUUID(),object:"chat.completion",created:Math.floor(Date.now()/1000),model:ALIAS,choices:[{index:0,message:{role:"assistant",content:text||null,...(calls.length?{tool_calls:calls}:{})},finish_reason:calls.length?"tool_calls":"stop"}],usage:out.usage??{prompt_tokens:0,completion_tokens:0,total_tokens:0}};
@@ -89,10 +88,11 @@ function sse(c){
  const chunks=[{...base,choices:[{index:0,delta:{role:"assistant",...(ch.message.content?{content:ch.message.content}:{}),...(ch.message.tool_calls?{tool_calls:ch.message.tool_calls.map((t,index)=>({...t,index}))}:{})},finish_reason:null}]},{...base,choices:[{index:0,delta:{},finish_reason:ch.finish_reason}]},{...base,choices:[],usage:c.usage}];
  return new Response(chunks.map(x=>"data: "+JSON.stringify(x)+"\n\n").join("")+"data: [DONE]\n\n",{headers:{"Content-Type":"text/event-stream","Cache-Control":"no-store"}});
 }
-export default {async fetch(req,env){
+export async function handle(req,env,fetcher=fetch){
  const url=new URL(req.url);
- if(req.method==="GET"&&url.pathname===PREFIX+"/health")return json({status:"ready",model:ALIAS});
+ if(req.method==="GET"&&url.pathname===PREFIX+"/health")return json({status:env.OPENROUTER_API_KEY?"ready":"unconfigured",model:ALIAS,provider:"openrouter",upstream_model:MODEL},env.OPENROUTER_API_KEY?200:503);
  if(req.method!=="POST"||![PREFIX+"/session",PREFIX+"/chat/completions"].includes(url.pathname))return err(404,"Not found");
+ if(!env.OPENROUTER_API_KEY)return err(503,"Setup model not configured");
  const ip=req.headers.get("CF-Connecting-IP");
  if(!ip)return err(403,"Cloudflare connection required");
  const key=await sha(day()+":"+ip);
@@ -111,6 +111,15 @@ export default {async fetch(req,env){
  const r=await reserve({kind:"turn",hash:await sha(bearer[1]),ip:key});
  if(!r.ok)return r;
  let out;
- try{out=await env.AI.run(MODEL,request)}catch{return err(502,"Setup inference provider failed")}
+ try{
+  const upstream=await fetcher("https://openrouter.ai/api/v1/chat/completions",{
+   method:"POST",redirect:"error",signal:AbortSignal.timeout(45000),
+   headers:{Authorization:"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json"},
+   body:JSON.stringify(request)
+  });
+  if(!upstream.ok)return err(502,"Setup inference provider failed (HTTP "+upstream.status+")");
+  out=await upstream.json();
+ }catch{return err(502,"Setup inference provider failed")}
  try{const c=completion(out);return body.stream===true?sse(c):json(c)}catch{return err(502,"Setup inference result invalid")}
-}};
+}
+export default {fetch:(req,env)=>handle(req,env)};
