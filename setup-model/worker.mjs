@@ -1,7 +1,7 @@
 // Dedicated setup-only inference; no access to the owner's generic model API.
 const PREFIX="/neo-setup/v1",MODEL="deepseek/deepseek-v4-flash",ALIAS="neo-setup";
 const LIMIT=Object.freeze({leases:10,ipLeases:6,turns:8,dayTurns:40,body:32768,output:768,ttl:300000});
-const TOOL={type:"function",function:{name:"neo_setup_browser",description:"Inspect or operate the borrowed connector setup browser. No consent, arbitrary code or credentials.",parameters:{type:"object",properties:{operation:{type:"string",enum:["inspect","open_settings","click","fill_endpoint"]},label:{type:"string",maxLength:80}},required:["operation"],additionalProperties:false}}};
+const TOOL={type:"function",function:{name:"webhelm_exec",description:"Run WebHelm Session JavaScript in the original setup Session. Use console.log for relevant, non-sensitive observations. Do not read credentials, grant permissions, or create/switch/close tabs or sessions.",parameters:{type:"object",properties:{code:{type:"string",minLength:1,maxLength:12000}},required:["code"],additionalProperties:false}}};
 const headers={"Cache-Control":"no-store","Content-Type":"application/json"};
 const json=(x,status=200)=>Response.json(x,{status,headers});
 const err=(status,message)=>json({error:{message,type:"setup_model_error"}},status);
@@ -42,7 +42,7 @@ async function bounded(req){
 }
 function toolArgs(v){
  let p;try{p=typeof v==="string"?JSON.parse(v):v}catch{return null}
- if(!p||typeof p!=="object"||Array.isArray(p)||!["inspect","open_settings","click","fill_endpoint"].includes(p.operation)||Object.keys(p).some(k=>!["operation","label"].includes(k))||("label"in p&&(typeof p.label!=="string"||p.label.length>80)))return null;
+ if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).length!==1||typeof p.code!=="string"||!p.code.trim()||new TextEncoder().encode(p.code).byteLength>12000)return null;
  return p;
 }
 export function validate(body){
