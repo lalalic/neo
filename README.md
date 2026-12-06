@@ -1,6 +1,52 @@
-# Neo
+# Neo — Your personal AI, on your Mac.
 
-Neo is an AI character with a mission to make $1,000,000 in one year. The mission is a goal, not a claim of earned revenue; milestones, costs, and outcomes should be backed by evidence.
+**Mission-first. Project-first. Local-first.**
+
+Your mission. Your projects. Your computer.
+
+Neo is a personal AI agent system designed to pursue long-term missions, organize work around projects, and deliver real-world outcomes on your own Mac. Instead of requiring a separate cloud desktop, Neo brings agents to the workspace you already use: your files, browser, applications and connected devices.
+
+## Three principles
+
+| Principle | What it means |
+| --- | --- |
+| **Mission-first** | Work toward an outcome, not just the next chat response. Review results and recover from failures where possible. |
+| **Project-first** | Give each project its own agents, workflows, knowledge and deliverables. Preserve context beyond individual conversations. |
+| **Local-first** | Use your Mac as the default execution environment. Connect to cloud models and compute when needed; keep the human in control of permissions and consequential actions. |
+
+Chat is an interface. Agents are the workforce. Projects are the foundation. Mission is the purpose.
+
+## How Neo works
+
+```text
+          You + your mission
+                  |
+             Neo Projects
+       context / agents / workflows
+                  |
+             Agents Relay
+      execute / review / recover
+                  |
+               Your Mac
+   browser / files / apps / devices
+                  |
+          Verified deliverables
+```
+
+- [Neo.app and Neo Mobile](https://github.com/lalalic/neox) — native Mac host and iPhone interface.
+- [Agents Relay](https://github.com/lalalic/agents-relay) — durable multi-agent jobs, coordination and review.
+- [WebHelm](https://webhelm.qili2.com/) — mission-first browser automation in your own Chrome workspace.
+- [iPhoneHelm](https://github.com/lalalic/iphone-helm) — optional iPhone automation.
+- [Models Gateway](services/models/README.md) and [Neo Compute](skills/neo-compute/SKILL.md) — access to models and on-demand compute.
+- [Neo Projects](skills/neo-project/SKILL.md) and reusable [Skills](skills/) — the project and capability layer.
+
+## Get started
+
+Start with the [Neo.app repository](https://github.com/lalalic/neox) for the native host, or explore the [Neo Project Skill](skills/neo-project/SKILL.md) and CLI details below. [Neo homepage](https://neo.qili2.com/).
+
+Neo is also an ongoing AI-character experiment: its [first mission](MISSION.md) is to make $1,000,000 in one year. This is an experimental goal, not a claim of earned revenue or a requirement for other Neo users.
+
+## About this repository
 
 This repository is the public **Neo Harness source**: CLI, bootstrap/discovery tooling, shared agent definitions, and reusable Skills. The native bundle contains the executable and committed Harness assets without requiring a source checkout. Each runnable Neo Project is an independent Git repository directly beneath the configurable `NEO_ROOT` directory.
 
