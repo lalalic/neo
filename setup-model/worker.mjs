@@ -160,16 +160,17 @@ export async function handle(req,env,fetcher=(...args)=>fetch(...args)){
 
  try{
   upstream=await fetcher("https://openrouter.ai/api/v1/chat/completions",{
-   method:"POST",redirect:"error",
+   method:"POST",redirect:"manual",
    headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
    body:JSON.stringify(request)
   });
+  if(upstream.status>=300&&upstream.status<400){await finish();return err(502,"Setup inference upstream redirect refused");}
   if(!upstream.ok){await finish();return err(502,"Setup inference provider failed (HTTP "+upstream.status+")");}
  }catch(e){
   // Do not log exception messages: headers or credentials may be present.
   const msg=String(e?.message??"");
-  const kind=/illegal invocation|incorrect this|incompatible receiver/i.test(msg)?"Fetch receiver binding":/invalid.*header|header.*invalid|byte.?string|character.*(header|latin)|invalid.*value|header.*value/i.test(msg)?"Invalid request header":
-   /redirect/i.test(msg)?"Redirect rejected":/connection|connect|network|dns|fetch failed|socket|ssl|tls/i.test(msg)?"Network connection":
+  const kind=/illegal invocation|incorrect this|incompatible receiver/i.test(msg)?"Fetch receiver binding":/redirect/i.test(msg)?"Redirect rejected":/invalid.*header|header.*invalid|byte.?string|character.*(header|latin)|header.*value/i.test(msg)?"Invalid request header":
+   /connection|connect|network|dns|fetch failed|socket|ssl|tls/i.test(msg)?"Network connection":
    e instanceof TypeError?"TypeError":e instanceof DOMException?"DOMException":"Error";
   console.error("Setup upstream fetch failed",kind);
   await finish();return err(502,"Setup inference upstream connection failed ("+kind+")");

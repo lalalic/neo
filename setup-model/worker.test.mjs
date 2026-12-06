@@ -22,7 +22,7 @@ function fixture(){
  }},OPENROUTER_API_KEY:"test-secret"};
  const request=(path,ip="192.0.2.1",token,b)=>handle(new Request("https://api.qili2.com/neo-setup/v1/"+path,{method:"POST",headers:{"CF-Connecting-IP":ip,...(token?{Authorization:"Bearer "+token}:{} )},...(b?{body:JSON.stringify(b)}:{})}),env,async(url,init)=>{
   const sent=JSON.parse(init.body);calls++;
-  assert.equal(url,"https://openrouter.ai/api/v1/chat/completions");assert.equal(init.headers.Authorization,"Bearer test-secret");assert.equal(sent.model,"deepseek/deepseek-v4-flash");assert.equal(sent.tools.map(t=>t.function.name).join(","),"read,webhelm_exec");assert.equal(sent.max_tokens,undefined);
+  assert.equal(url,"https://openrouter.ai/api/v1/chat/completions");assert.equal(init.headers.Authorization,"Bearer test-secret");assert.equal(sent.model,"deepseek/deepseek-v4-flash");assert.equal(sent.tools.map(t=>t.function.name).join(","),"read,webhelm_exec");assert.equal(sent.max_tokens,undefined);assert.equal(init.redirect,"manual");
   assert.equal(sent.messages.filter(m=>m.role==="system").length,1);
   assert.ok(sent.messages[0].content.startsWith(SYSTEM_PROMPT));
   assert.ok(sent.messages[0].content.includes('"platform":"chatgpt"'));
