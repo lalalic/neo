@@ -49,6 +49,11 @@ class XChatHarnessContractTests(unittest.TestCase):
         self.assertIn("REST GET", ref)
         self.assertNotIn("neoy.qili2.com", BOOTSTRAP)
 
+    def test_chatgpt_submission_is_discovered_through_webhelm(self):
+        self.assertIn("use the discovered `webhelm` Skill and its platform Action contracts", BOOTSTRAP)
+        self.assertIn("Use `chatgpt.self` only for current conversation identity", BOOTSTRAP)
+        self.assertNotIn("Neo ChatGPT turn/thread commands", BOOTSTRAP)
+
     def test_skill_catalog_and_tools_not_duplicated(self):
         self.assertIn("neo skill list", BOOTSTRAP)
         self.assertIn("MCP already provides tools", BOOTSTRAP)
