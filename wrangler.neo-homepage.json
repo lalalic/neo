@@ -1,0 +1,8 @@
+{
+  "name": "neo-homepage-site",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": false,
+  "preview_urls": false,
+  "assets": {"directory": "./website"},
+  "routes": [{"pattern": "neo.qili2.com", "custom_domain": true}]
+}

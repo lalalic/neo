@@ -50,6 +50,10 @@ Neo is also an ongoing AI-character experiment: its [first mission](MISSION.md) 
 
 This repository is the public **Neo Harness source**: CLI, bootstrap/discovery tooling, shared agent definitions, and reusable Skills. The native bundle contains the executable and committed Harness assets without requiring a source checkout. Each runnable Neo Project is an independent Git repository directly beneath the configurable `NEO_ROOT` directory.
 
+## Homepage deployment
+
+The public homepage at https://neo.qili2.com/ is served by Cloudflare Workers Static Assets. From the repository root, deploy the `website/` directory with `wrangler deploy --config wrangler.neo-homepage.json`. The existing Pages address is a legacy preview, not the production deployment target. The authenticated Neo MCP hostname is independent.
+
 ## Native Rust CLI
 
 The native Rust Harness uses the independently installed Agents Relay CLI (`agents-relay` on PATH) for Prompt Parts and Eval. Neo validates the JSON interface, not a matching binary revision; `NEO_RELAY_EXECUTABLE` is an optional absolute executable override for integration tests or explicit installations. Bootstrap and Eval fail clearly if Relay is absent or incompatible. Build and stage Neo independently with `cargo build --release --locked -p neo-harness-cli --bin neo-rs` followed by `NEO_HARNESS_ROOT="$PWD" target/release/neo-rs package stage /absolute/new/version-directory`. The Neo package does not contain Relay binaries or resources. Rust is the only Harness implementation in this repository. Rollback uses a previous versioned Rust bundle. JavaScript remains only for independent workloads, container internals, Skills and test drivers; it is not a second CLI. Neo.app installer migration from its historical npm distribution is owned by the separate neox repository. See the [live-trial contract](specs/003-neo-harness-rust-port/contracts/cli-live-trial.md).
