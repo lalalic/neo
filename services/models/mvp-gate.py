@@ -101,21 +101,63 @@ def source_fingerprint(native_binary=None, actions_dir=None):
     # The WebHelm ChatGPT Actions are independently installed and directly
     # control the Send/Stop UI. Their bytes are part of this release contract.
     actions = actions_dir or Path.home() / '.local' / 'webhelm' / 'platforms' / 'chatgpt'
-    for directory in ('actions', 'runtime', 'queues'):
-        if not (actions / directory).is_dir():
-            raise RuntimeError('Missing ChatGPT action directory: ' + str(actions / directory))
-    names = sorted(p.relative_to(actions) for directory in ('actions', 'runtime', 'queues')
-                   for p in (actions / directory).rglob('*.mjs'))
-    for name in names + [Path('manifest.yaml')]:
-        path = actions / name
-        data = path.read_bytes()
-        if name == Path('manifest.yaml'):
-            # The isolated candidate is registered under a distinct platform
-            # name; only this registration label may differ from live.
-            data = b'\n'.join(b'platform: chatgpt' if line == b'platform: chatgpt-resume-candidate'
-                               else line for line in data.split(b'\n'))
-        h.update(str(name).encode() + b'\0')
-        h.update(data)
+    if actions_dir or (actions / 'runtime').is_dir():
+        # Historical source-form action pack, including isolated candidates.
+        for directory in ('actions', 'runtime', 'queues'):
+            if not (actions / directory).is_dir():
+                raise RuntimeError('Missing ChatGPT action directory: ' + str(actions / directory))
+        paths = sorted(p.relative_to(actions) for directory in ('actions', 'runtime', 'queues')
+                       for p in (actions / directory).rglob('*.mjs'))
+        for name in paths + [Path('manifest.yaml')]:
+            data = (actions / name).read_bytes()
+            if name == Path('manifest.yaml'):
+                data = b'\n'.join(b'platform: chatgpt' if line == b'platform: chatgpt-resume-candidate'
+                                   else line for line in data.split(b'\n'))
+            h.update(('legacy-chatgpt/' + str(name)).encode() + b'\0')
+            h.update(data)
+    else:
+        # Modern WebHelm's Official actions live in a signed, immutable,
+        # versioned bundle. The local platform folder is only a small overlay.
+        # Verify the actual runtime's registration (including signature) rather
+        # than fingerprinting nonexistent legacy runtime/queue directories.
+        profile = subprocess.run(['webhelm', 'platform', 'profile', 'chatgpt'],
+                                 capture_output=True, text=True, timeout=15)
+        if profile.returncode:
+            raise RuntimeError('Installed ChatGPT Official action verification failed')
+        manifest = json.loads(profile.stdout)
+        resolved = {r.get('name'): r.get('source') for r in manifest.get('actions', [])}
+        required = ('new-thread', 'new-turn', 'get-thread-state', 'stop-conversation')
+        if any(resolved.get(name) != 'Official' for name in required):
+            raise RuntimeError('Missing verified Official ChatGPT delivery/Resume actions')
+        bundle_root = (Path.home() / '.local/webhelm/registry-packs/webhelm-actions/current')
+        dev = bundle_root.parent / 'development.json'
+        if dev.is_file():
+            checkout = json.loads(dev.read_text()).get('checkout')
+            if not checkout or Path(checkout).resolve() != bundle_root.resolve():
+                raise RuntimeError('Official development checkout receipt mismatch')
+            bundle_root = bundle_root / 'dist/current'
+        bundle = bundle_root.resolve(strict=True)
+        info = json.loads((bundle / 'manifest.json').read_text())
+        if (bundle.name != info.get('version') or
+            not isinstance(info.get('manifests', {}).get('chatgpt', {}).get('actions'), dict)):
+            raise RuntimeError('Unexpected Official ChatGPT release manifest')
+        bytecode = (bundle / 'official-actions.mjs').read_bytes()
+        if hashlib.sha256(bytecode).hexdigest() != info.get('sha256'):
+            raise RuntimeError('Official action bundle content digest mismatch')
+        # The profile lookup above validates the signature against WebHelm's
+        # embedded public key. Pin its exact signed bytes for live comparison.
+        for name in ('manifest.json', 'manifest.sig', 'official-actions.mjs'):
+            h.update(('official-bundle/' + name).encode() + b'\0')
+            h.update((bundle / name).read_bytes())
+        if not (actions / 'manifest.yaml').is_file():
+            raise RuntimeError('Missing local ChatGPT overlay manifest')
+        local = [Path('manifest.yaml')]
+        for directory in ('actions', 'runtime', 'queues'):
+            if (actions / directory).is_dir():
+                local.extend(p.relative_to(actions) for p in (actions / directory).rglob('*.mjs'))
+        for name in sorted(local):
+            h.update(('local-chatgpt/' + str(name)).encode() + b'\0')
+            h.update((actions / name).read_bytes())
     if native_binary is not None:
         h.update(b'native-executable\0')
         with native_binary.open('rb') as f:

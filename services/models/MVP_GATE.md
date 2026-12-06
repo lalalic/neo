@@ -6,6 +6,8 @@ Unit/integration tests, manual `publish`/`chat_report` calls, synthetic reports,
 and MCP-injected completion events DO NOT count as MVPs.
 
 Do not create, select, or test through a dedicated **Neo Models** Tab Group.
+The release gate fingerprints WebHelm 3.x verified, signed Official ChatGPT Actions plus any local overlay (legacy source-form Actions are supported for older installations). An active developer link must point to its signed immutable `dist/current` bundle; candidate and live must have matching bytes.
+
 The Gateway only accepts WebHelm Sessions from the shared `WebHelm` workspace;
 leave user browser groups untouched. The gate itself does not configure workspaces.
 
