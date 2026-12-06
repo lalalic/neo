@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import worker,{SetupBudget,validate,completion} from "./worker.mjs";
+const body={model:"neo-setup",messages:[{role:"user",content:"Inspect Neo setup"}],tools:[{type:"function",function:{name:"neo_setup_browser"}}]};
+test("restricted model, tools and message types",()=>{
+ assert.equal(validate(body).tools[0].function.name,"neo_setup_browser");
+ for(const b of [{...body,model:"neo"},{...body,tools:[{function:{name:"bash"}}]},{...body,messages:[{role:"user",content:[{type:"image_url"}]}]}])assert.throws(()=>validate(b));
+});
+test("normalize native tool results and refuse arbitrary operations",()=>{
+ assert.equal(completion({tool_calls:[{name:"neo_setup_browser",arguments:{operation:"inspect"}}]}).choices[0].message.tool_calls[0].function.arguments,'{"operation":"inspect"}');
+ assert.throws(()=>completion({tool_calls:[{name:"bash",arguments:{}}]}));
+ assert.throws(()=>completion({tool_calls:[{name:"neo_setup_browser",arguments:{operation:"shell"}}]}));
+});
+test("real route contract and per-lease quota, no inference for rejected calls",async()=>{
+ const data=new Map();const obj=new SetupBudget({storage:{transaction:fn=>fn({get:k=>data.get(k),put:(k,v)=>data.set(k,v)})}});
+ let calls=0;const env={BUDGET:{idFromName:x=>x,get:()=>({fetch:(url,init)=>obj.fetch(new Request(url,init))})},AI:{run:async()=>{calls++;return {response:"{}"}}}};
+ const request=(path,ip="192.0.2.1",token,b)=>worker.fetch(new Request("https://api.qili2.com/neo-setup/v1/"+path,{method:"POST",headers:{"CF-Connecting-IP":ip,...(token?{Authorization:"Bearer "+token}:{} )},...(b?{body:JSON.stringify(b)}:{})}),env);
+ const lease=await(await request("session")).json();
+ assert.equal((await request("chat/completions","192.0.2.2",lease.token,body)).status,401);
+ for(let i=0;i<8;i++)assert.equal((await request("chat/completions","192.0.2.1",lease.token,{...body,stream:true})).status,200);
+ assert.equal((await request("chat/completions","192.0.2.1",lease.token,body)).status,429);
+ assert.equal(calls,8);assert.equal((await request("session")).status,200);assert.equal((await request("session")).status,429);
+});
