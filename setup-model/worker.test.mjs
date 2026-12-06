@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker,{SetupBudget,validate,completion} from "./worker.mjs";
 const body={model:"neo-setup",messages:[{role:"user",content:"Inspect Neo setup"}],tools:[{type:"function",function:{name:"neo_setup_browser"}}]};
 test("restricted model, tools and message types",()=>{
- assert.equal(validate(body).tools[0].function.name,"neo_setup_browser");
+ assert.equal(validate(body).tools[0].name,"neo_setup_browser");
  for(const b of [{...body,model:"neo"},{...body,tools:[{function:{name:"bash"}}]},{...body,messages:[{role:"user",content:[{type:"image_url"}]}]}])assert.throws(()=>validate(b));
 });
 test("normalize native tool results and refuse arbitrary operations",()=>{
@@ -16,8 +16,14 @@ test("real route contract and per-lease quota, no inference for rejected calls",
  let calls=0;const env={BUDGET:{idFromName:x=>x,get:()=>({fetch:(url,init)=>obj.fetch(new Request(url,init))})},AI:{run:async()=>{calls++;return {response:"{}"}}}};
  const request=(path,ip="192.0.2.1",token,b)=>worker.fetch(new Request("https://api.qili2.com/neo-setup/v1/"+path,{method:"POST",headers:{"CF-Connecting-IP":ip,...(token?{Authorization:"Bearer "+token}:{} )},...(b?{body:JSON.stringify(b)}:{})}),env);
  const lease=await(await request("session")).json();
- assert.equal((await request("chat/completions","192.0.2.2",lease.token,body)).status,401);
- for(let i=0;i<8;i++)assert.equal((await request("chat/completions","192.0.2.1",lease.token,{...body,stream:true})).status,200);
+ assert.equal((await request("chat/completions","192.0.2.2","0".repeat(64),body)).status,401);
+ for(let i=0;i<8;i++)assert.equal((await request("chat/completions",i%2?"192.0.2.1":"192.0.2.2",lease.token,{...body,stream:true})).status,200);
  assert.equal((await request("chat/completions","192.0.2.1",lease.token,body)).status,429);
- assert.equal(calls,8);assert.equal((await request("session")).status,200);assert.equal((await request("session")).status,429);
+ assert.equal(calls,8);for(let i=0;i<5;i++)assert.equal((await request("session")).status,200);assert.equal((await request("session")).status,429);
+});
+
+test("native tool transcript round trip",()=>{
+ const result=validate({...body,messages:[...body.messages,{role:"assistant",content:null,tool_calls:[{id:"call_123",function:{name:"neo_setup_browser",arguments:'{"operation":"inspect"}'}}]},{role:"tool",tool_call_id:"call_123",content:'{"path":"settings"}'}]});
+ assert.deepEqual(result.messages.slice(-2),[{role:"assistant",content:'{"name":"neo_setup_browser","arguments":{"operation":"inspect"}}'},{role:"tool",content:'{"path":"settings"}'}]);
+ assert.equal(result.tool_choice,"auto");
 });

@@ -1,6 +1,6 @@
 // Dedicated setup-only inference; no access to the owner's generic model API.
-const PREFIX="/neo-setup/v1",MODEL="@cf/openai/gpt-oss-20b",ALIAS="neo-setup";
-const LIMIT=Object.freeze({leases:10,ipLeases:2,turns:8,dayTurns:40,body:32768,output:768,ttl:300000});
+const PREFIX="/neo-setup/v1",MODEL="@cf/meta/llama-3.3-70b-instruct-fp8-fast",ALIAS="neo-setup";
+const LIMIT=Object.freeze({leases:10,ipLeases:6,turns:8,dayTurns:40,body:32768,output:768,ttl:300000});
 const TOOL={type:"function",function:{name:"neo_setup_browser",description:"Inspect or operate the borrowed connector setup browser. No consent, arbitrary code or credentials.",parameters:{type:"object",properties:{operation:{type:"string",enum:["inspect","open_settings","click","fill_endpoint"]},label:{type:"string",maxLength:80}},required:["operation"],additionalProperties:false}}};
 const headers={"Cache-Control":"no-store","Content-Type":"application/json"};
 const json=(x,status=200)=>Response.json(x,{status,headers});
@@ -22,10 +22,10 @@ export class SetupBudget {
    if(v.kind==="issue"){
     if(state.leases>=LIMIT.leases||(state.ips[v.ip]||0)>=LIMIT.ipLeases)return err(429,"Setup pilot daily lease limit reached");
     state.leases++;state.ips[v.ip]=(state.ips[v.ip]||0)+1;
-    state.tokens[v.hash]={ip:v.ip,exp:Date.now()+LIMIT.ttl,turns:0};
+    state.tokens[v.hash]={exp:Date.now()+LIMIT.ttl,turns:0};
    }else{
     const t=state.tokens[v.hash];
-    if(!t||t.ip!==v.ip)return err(401,"Setup lease expired or invalid");
+    if(!t)return err(401,"Setup lease expired or invalid");
     if(t.turns>=LIMIT.turns||state.turns>=LIMIT.dayTurns)return err(429,"Setup inference budget exhausted");
     t.turns++;state.turns++;
    }
@@ -55,19 +55,22 @@ export function validate(body){
   const result={role:m.role==="developer"?"system":m.role,content};
   if(m.role==="tool"){
    if(typeof m.tool_call_id!=="string"||m.tool_call_id.length>128)throw Error("Invalid tool result");
-   result.tool_call_id=m.tool_call_id;
+   // The native traditional-function transcript uses role=tool + content.
+   // OpenAI IDs are validated at this adapter boundary, not sent upstream.
+   if(!m.tool_call_id)throw Error("Missing tool call id");
   }
   if(m.tool_calls!==undefined){
    if(m.role!=="assistant"||!Array.isArray(m.tool_calls)||m.tool_calls.length>2)throw Error("Invalid tool calls");
-   result.tool_calls=m.tool_calls.map(c=>{
+   const calls=m.tool_calls.map(c=>{
     const args=toolArgs(c.function?.arguments);
     if(c.function?.name!==TOOL.function.name||!args||typeof c.id!=="string"||c.id.length>128)throw Error("Invalid tool call");
-    return {id:c.id,type:"function",function:{name:TOOL.function.name,arguments:JSON.stringify(args)}};
+    return {name:TOOL.function.name,arguments:args};
    });
+   result.content=(content?content+"\n":"")+JSON.stringify(calls.length===1?calls[0]:calls);
   }
   return result;
  });
- return {messages,tools:[TOOL],tool_choice:"auto",max_tokens:LIMIT.output,stream:false};
+ return {messages,tools:[TOOL.function],tool_choice:messages.some(m=>m.role==="tool")?"auto":"required",temperature:0.1,max_tokens:LIMIT.output,stream:false};
 }
 export function completion(out){
  const choice=out?.choices?.[0],msg=choice?.message??out;
@@ -107,5 +110,7 @@ export default {async fetch(req,env){
  let body,request;try{body=await bounded(req);request=validate(body)}catch(e){return err(400,e.message)}
  const r=await reserve({kind:"turn",hash:await sha(bearer[1]),ip:key});
  if(!r.ok)return r;
- try{const out=await env.AI.run(MODEL,request);const c=completion(out);return body.stream===true?sse(c):json(c)}catch{return err(502,"Setup inference unavailable")}
+ let out;
+ try{out=await env.AI.run(MODEL,request)}catch{return err(502,"Setup inference provider failed")}
+ try{const c=completion(out);return body.stream===true?sse(c):json(c)}catch{return err(502,"Setup inference result invalid")}
 }};
