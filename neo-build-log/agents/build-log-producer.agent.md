@@ -21,7 +21,7 @@ Use installed shared capabilities rather than implementing project-local engines
 - `browser-workspace` or other approved capture capabilities for real UI evidence when required;
 - `create-image-video` only for clearly explanatory/generated visuals, never as fake evidence;
 - chart/diagram capabilities when relationships or progression are clearer visually;
-- `audio-sourcing` for BGM/SFX and `tts-stt-sts` using the user's approved voice identity;
+- `sfx-sources` for optional licensed SFX, project-authorized BGM assets analyzed with `markcut inspect <audio> --music` (beat/energy profile), `markcut inspect video.md --audio` for mix diagnostics, and `tts-stt-sts` using the user's approved voice identity;
 - shared reviewer/QA roles for observable artifact review;
 - shared `post-agent` for publication when separately authorized.
 
