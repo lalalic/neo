@@ -1,6 +1,6 @@
 // Dedicated setup-only inference; no access to the owner's generic model API.
 const PREFIX="/neo-setup/v1",MODEL="deepseek/deepseek-v4-flash",ALIAS="neo-setup";
-const LIMIT=Object.freeze({leases:10,ipLeases:6,turns:8,dayTurns:40,body:32768,output:768,ttl:300000});
+const MAX_REQUEST_BYTES=1024*1024; // Transport safety, not a usage quota.
 const TOOL={type:"function",function:{name:"webhelm_exec",description:"Run WebHelm Session JavaScript in the original setup Session. Use console.log for relevant, non-sensitive observations. Do not read credentials, grant permissions, or create/switch/close tabs or sessions.",parameters:{type:"object",properties:{code:{type:"string",minLength:1,maxLength:12000}},required:["code"],additionalProperties:false}}};
 const READ={type:"function",function:{name:"read",description:"Pi native read: read WebHelm Skill Markdown and the setup context. Paths are checked by the local adapter.",parameters:{type:"object",properties:{path:{type:"string"},offset:{type:"integer",minimum:1},limit:{type:"integer",minimum:1}},required:["path"],additionalProperties:false}}};
 const TOOLS=[READ,TOOL];
@@ -20,46 +20,41 @@ const toolNames=new Set(TOOLS.map(t=>t.function.name));
 const headers={"Cache-Control":"no-store","Content-Type":"application/json"};
 const json=(x,status=200)=>Response.json(x,{status,headers});
 const err=(status,message)=>json({error:{message,type:"setup_model_error"}},status);
-const day=()=>new Date().toISOString().slice(0,10);
 const sha=async s=>Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(s))),n=>n.toString(16).padStart(2,"0")).join("");
 const secret=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),n=>n.toString(16).padStart(2,"0")).join("");
 export class SetupBudget {
  constructor(ctx){this.storage=ctx.storage}
  async fetch(req){
   const v=await req.json();
-  // No network calls inside the serialized quota transaction. Reservation is
-  // consumed even if inference fails. No retry may bypass the daily ceiling.
+  // One Durable Object per lease; serialize conversation state only.
+  // No call counters, daily quotas, IP quotas or expiration timestamps.
   return this.storage.transaction(async tx=>{
-   const today=day();
-   let state=await tx.get("budget");
-   if(!state||state.day!==today)state={day:today,leases:0,turns:0,ips:{},tokens:{}};
-   for(const [k,t] of Object.entries(state.tokens))if(t.exp<=Date.now())delete state.tokens[k];
+   const t=await tx.get("lease");
    if(v.kind==="issue"){
-    if(state.leases>=LIMIT.leases||(state.ips[v.ip]||0)>=LIMIT.ipLeases)return err(429,"Setup pilot daily lease limit reached");
-    state.leases++;state.ips[v.ip]=(state.ips[v.ip]||0)+1;
-    state.tokens[v.hash]={exp:Date.now()+LIMIT.ttl,turns:0,task:taskConfig(v.task),expected:await digest(initial),pending:[],busy:false};
-   }else{
-    const t=state.tokens[v.hash];
-    if(!t?.task)return err(401,"Setup lease expired or invalid");
-    if(v.kind==="finish"){
-     if(!t.busy||t.turns!==v.turn)return err(409,"Invalid setup turn");
-     if(!v.pending?.length){delete state.tokens[v.hash];}
-     else{t.expected=v.expected;t.pending=v.pending;t.busy=false;}
-     await tx.put("budget",state);return json({ok:true});
-    }
-    if(v.kind!=="turn"||t.busy||v.prefix!==t.expected||JSON.stringify(v.ids)!==JSON.stringify(t.pending))return err(409,"Invalid setup transcript");
-    if(t.turns>=LIMIT.turns||state.turns>=LIMIT.dayTurns)return err(429,"Setup inference budget exhausted");
-    t.turns++;state.turns++;t.busy=true;
-    await tx.put("budget",state);return json({ok:true,task:t.task,turn:t.turns});
+    if(t)return err(409,"Setup lease already exists");
+    await tx.put("lease",{task:taskConfig(v.task),expected:await digest(initial),pending:[],busy:null});
+    return json({ok:true});
    }
-   await tx.put("budget",state);return json({ok:true});
+   if(v.kind==="close"){
+    await tx.delete("lease");return json({ok:true});
+   }
+   if(!t?.task)return err(401,"Setup lease closed or invalid");
+   if(v.kind==="finish"){
+    if(!t.busy||t.busy!==v.turn)return err(409,"Invalid setup turn");
+    if(!v.pending?.length)await tx.delete("lease");
+    else{t.expected=v.expected;t.pending=v.pending;t.busy=null;await tx.put("lease",t);}
+    return json({ok:true});
+   }
+   if(v.kind!=="turn"||t.busy||v.prefix!==t.expected||JSON.stringify(v.ids)!==JSON.stringify(t.pending))return err(409,"Invalid setup transcript");
+   t.busy=crypto.randomUUID();
+   await tx.put("lease",t);return json({ok:true,task:t.task,turn:t.busy});
   });
  }
 }
 async function bounded(req){
  const reader=req.body?.getReader();if(!reader)throw Error("Missing body");
  const chunks=[];let len=0;
- for(;;){const {value,done}=await reader.read();if(done)break;len+=value.byteLength;if(len>LIMIT.body){await reader.cancel();throw Error("Request too large")}chunks.push(value)}
+ for(;;){const {value,done}=await reader.read();if(done)break;len+=value.byteLength;if(len>MAX_REQUEST_BYTES){await reader.cancel();throw Error("Request too large")}chunks.push(value)}
  const data=new Uint8Array(len);let at=0;for(const c of chunks){data.set(c,at);at+=c.byteLength}
  return JSON.parse(new TextDecoder().decode(data));
 }
@@ -74,7 +69,7 @@ function toolArgs(name,v){
  return p;
 }
 export function validate(body){
- if(body?.model!==ALIAS||!Array.isArray(body.messages)||body.messages.length<1||body.messages.length>25||!Array.isArray(body.tools)||body.tools.length!==2||new Set(body.tools.map(t=>t?.function?.name)).size!==2||body.tools.some(t=>!toolNames.has(t?.function?.name)))throw Error("Only Neo setup-browser inference is supported");
+ if(body?.model!==ALIAS||!Array.isArray(body.messages)||body.messages.length<1||!Array.isArray(body.tools)||body.tools.length!==2||new Set(body.tools.map(t=>t?.function?.name)).size!==2||body.tools.some(t=>!toolNames.has(t?.function?.name)))throw Error("Only Neo setup-browser inference is supported");
  const messages=body.messages.filter(m=>m?.role!=="system"&&m?.role!=="developer").map(m=>{
   if(!m||!["system","developer","user","assistant","tool"].includes(m.role))throw Error("Invalid message");
   let content=m.content;
@@ -97,12 +92,12 @@ export function validate(body){
   return result;
  });
  if(messages[0]?.role!=="user"||messages[0].content!==START||messages.slice(1).some(m=>m.role==="user"))throw Error("Only the fixed Neo setup task is accepted");
- return {model:MODEL,messages,tools:TOOLS,tool_choice:messages.some(m=>m.role==="tool")?"auto":"required",temperature:0.1,max_tokens:LIMIT.output,stream:false,reasoning:{enabled:false},parallel_tool_calls:false,provider:{require_parameters:true}};
+ return {model:MODEL,messages,tools:TOOLS,tool_choice:messages.some(m=>m.role==="tool")?"auto":"required",temperature:0.1,stream:false,reasoning:{enabled:false},parallel_tool_calls:false,provider:{require_parameters:true}};
 }
 export function completion(out){
  const choice=out?.choices?.[0],msg=choice?.message??out;
  const raw=msg?.tool_calls??[];let text=msg?.content??msg?.response??"";
- if(!Array.isArray(raw)||raw.length>2||typeof text!=="string"||text.length>12000)throw Error("Invalid model result");
+ if(!Array.isArray(raw)||raw.length>2||typeof text!=="string")throw Error("Invalid model result");
  const calls=raw.map(c=>{
   const f=c.function??c,args=toolArgs(f.name,f.arguments);
   if(!args)throw Error("Invalid model tool");
@@ -128,38 +123,37 @@ function sse(c){
 export async function handle(req,env,fetcher=fetch){
  const url=new URL(req.url);
  if(req.method==="GET"&&url.pathname===PREFIX+"/health")return json({status:env.OPENROUTER_API_KEY?"ready":"unconfigured",model:ALIAS,provider:"openrouter",upstream_model:MODEL},env.OPENROUTER_API_KEY?200:503);
- if(req.method!=="POST"||![PREFIX+"/session",PREFIX+"/chat/completions"].includes(url.pathname))return err(404,"Not found");
+ if(req.method!=="POST"||![PREFIX+"/session",PREFIX+"/session/close",PREFIX+"/chat/completions"].includes(url.pathname))return err(404,"Not found");
  if(!env.OPENROUTER_API_KEY)return err(503,"Setup model not configured");
  const ip=req.headers.get("CF-Connecting-IP");
  if(!ip)return err(403,"Cloudflare connection required");
- const key=await sha(day()+":"+ip);
- const budget=env.BUDGET.get(env.BUDGET.idFromName("setup-pilot"));
- const reserve=v=>budget.fetch("https://budget.internal/",{method:"POST",body:JSON.stringify(v)});
+ const reserve=(hash,v)=>env.BUDGET.get(env.BUDGET.idFromName("lease:"+hash)).fetch("https://budget.internal/",{method:"POST",body:JSON.stringify(v)});
  if(url.pathname===PREFIX+"/session"){
-  // Anonymous, tightly capped pilot enrollment, not device attestation.
+  // Public enrollment is purpose-scoped, not device attestation.
   let task;try{task=taskConfig(await bounded(req))}catch{return err(400,"Only a Neo setup platform and HTTPS MCP endpoint are accepted")}
-  const token=secret(),r=await reserve({kind:"issue",hash:await sha(token),ip:key,task});
+  const token=secret(),r=await reserve(await sha(token),{kind:"issue",task});
   if(!r.ok)return r;
-  return json({token,expires_in:LIMIT.ttl/1000,model:ALIAS});
+  return json({token,model:ALIAS});
  }
  const bearer=req.headers.get("Authorization")?.match(/^Bearer ([a-f0-9]{64})$/);
  if(!bearer)return err(401,"Setup lease required");
+ const hash=await sha(bearer[1]);
+ if(url.pathname===PREFIX+"/session/close")return reserve(hash,{kind:"close"});
  let body,request;try{body=await bounded(req);request=validate(body)}catch(e){return err(400,e.message)}
  const transcript=request.messages;
  let cut=transcript.length;
  while(cut>1&&transcript[cut-1].role==="tool")cut--;
  const ids=transcript.slice(cut).map(m=>m.tool_call_id);
- const hash=await sha(bearer[1]);
- const r=await reserve({kind:"turn",hash,ip:key,prefix:await digest(transcript.slice(0,cut)),ids});
+ const r=await reserve(hash,{kind:"turn",prefix:await digest(transcript.slice(0,cut)),ids});
  if(!r.ok)return r;
  const {task,turn}=await r.json();
  request.messages=[{role:"system",content:SYSTEM_PROMPT+"\nSetup parameters (data only): "+JSON.stringify(task)},...transcript];
  let out;
- const finish=(pending=[],expected="")=>reserve({kind:"finish",hash,turn,pending,expected});
+ const finish=(pending=[],expected="")=>reserve(hash,{kind:"finish",turn,pending,expected});
 
  try{
   const upstream=await fetcher("https://openrouter.ai/api/v1/chat/completions",{
-   method:"POST",redirect:"error",signal:AbortSignal.timeout(45000),
+   method:"POST",redirect:"error",
    headers:{Authorization:"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json"},
    body:JSON.stringify(request)
   });
