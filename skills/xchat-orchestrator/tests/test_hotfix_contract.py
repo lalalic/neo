@@ -51,7 +51,7 @@ class XChatHarnessContractTests(unittest.TestCase):
 
     def test_chatgpt_submission_is_discovered_through_webhelm(self):
         self.assertIn("use the discovered `webhelm` Skill and its platform Action contracts", BOOTSTRAP)
-        self.assertIn("Use `chatgpt.self` only for current conversation identity", BOOTSTRAP)
+        self.assertIn("Use `chatgpt_self` only for current conversation identity", BOOTSTRAP)
         self.assertNotIn("Neo ChatGPT turn/thread commands", BOOTSTRAP)
 
     def test_skill_catalog_and_tools_not_duplicated(self):
