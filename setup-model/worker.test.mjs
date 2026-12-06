@@ -101,3 +101,13 @@ test("native read accepts path and line range; rejects malformed tools and args"
  assert.equal(t.messages[2].tool_call_id,"c");
  for(const path of ["/tmp/secret","../SKILL.md","references/../private.md","~/.ssh/id_rsa"])assert.throws(()=>completion(mk("read",{path})));
 });
+
+test("invalid secret format fails closed without exposing the secret",async()=>{
+ for(const secret of ["first second","first\nsecond","first“second"]){
+  const r=await handle(new Request("https://api.qili2.com/neo-setup/v1/health"),{OPENROUTER_API_KEY:secret});
+  assert.equal(r.status,503);
+  assert.equal((await r.json()).status,"invalid_secret_format");
+ }
+ const r=await handle(new Request("https://api.qili2.com/neo-setup/v1/health"),{OPENROUTER_API_KEY:"  test-secret  "});
+ assert.equal(r.status,200);
+});

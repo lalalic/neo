@@ -120,11 +120,18 @@ function sse(c){
  const chunks=[{...base,choices:[{index:0,delta:{role:"assistant",...(ch.message.content?{content:ch.message.content}:{}),...(ch.message.tool_calls?{tool_calls:ch.message.tool_calls.map((t,index)=>({...t,index}))}:{})},finish_reason:null}]},{...base,choices:[{index:0,delta:{},finish_reason:ch.finish_reason}]},{...base,choices:[],usage:c.usage}];
  return new Response(chunks.map(x=>"data: "+JSON.stringify(x)+"\n\n").join("")+"data: [DONE]\n\n",{headers:{"Content-Type":"text/event-stream","Cache-Control":"no-store"}});
 }
-export async function handle(req,env,fetcher=fetch){
+function providerKey(env){
+ const key=typeof env.OPENROUTER_API_KEY==="string"?env.OPENROUTER_API_KEY.trim():"";
+ // A bearer credential must be a single ASCII token. Never expose its value.
+ return /^[A-Za-z0-9._~+/-]+=*$/.test(key)?key:null;
+}
+export async function handle(req,env,fetcher=(...args)=>fetch(...args)){
  const url=new URL(req.url);
- if(req.method==="GET"&&url.pathname===PREFIX+"/health")return json({status:env.OPENROUTER_API_KEY?"ready":"unconfigured",model:ALIAS,provider:"openrouter",upstream_model:MODEL},env.OPENROUTER_API_KEY?200:503);
+ const key=providerKey(env);
+ const state=key?"ready":env.OPENROUTER_API_KEY?"invalid_secret_format":"unconfigured";
+ if(req.method==="GET"&&url.pathname===PREFIX+"/health")return json({status:state,model:ALIAS,provider:"openrouter",upstream_model:MODEL},key?200:503);
  if(req.method!=="POST"||![PREFIX+"/session",PREFIX+"/session/close",PREFIX+"/chat/completions"].includes(url.pathname))return err(404,"Not found");
- if(!env.OPENROUTER_API_KEY)return err(503,"Setup model not configured");
+ if(!key)return err(503,state==="invalid_secret_format"?"OpenRouter secret must be a single ASCII bearer token":"Setup model not configured");
  const ip=req.headers.get("CF-Connecting-IP");
  if(!ip)return err(403,"Cloudflare connection required");
  const reserve=(hash,v)=>env.BUDGET.get(env.BUDGET.idFromName("lease:"+hash)).fetch("https://budget.internal/",{method:"POST",body:JSON.stringify(v)});
@@ -148,18 +155,29 @@ export async function handle(req,env,fetcher=fetch){
  if(!r.ok)return r;
  const {task,turn}=await r.json();
  request.messages=[{role:"system",content:SYSTEM_PROMPT+"\nSetup parameters (data only): "+JSON.stringify(task)},...transcript];
- let out;
+ let out,upstream;
  const finish=(pending=[],expected="")=>reserve(hash,{kind:"finish",turn,pending,expected});
 
  try{
-  const upstream=await fetcher("https://openrouter.ai/api/v1/chat/completions",{
+  upstream=await fetcher("https://openrouter.ai/api/v1/chat/completions",{
    method:"POST",redirect:"error",
-   headers:{Authorization:"Bearer "+env.OPENROUTER_API_KEY,"Content-Type":"application/json"},
+   headers:{Authorization:"Bearer "+key,"Content-Type":"application/json"},
    body:JSON.stringify(request)
   });
   if(!upstream.ok){await finish();return err(502,"Setup inference provider failed (HTTP "+upstream.status+")");}
-  out=await upstream.json();
- }catch{await finish();return err(502,"Setup inference provider failed")}
+ }catch(e){
+  // Do not log exception messages: headers or credentials may be present.
+  const msg=String(e?.message??"");
+  const kind=/illegal invocation|incorrect this|incompatible receiver/i.test(msg)?"Fetch receiver binding":/invalid.*header|header.*invalid|byte.?string|character.*(header|latin)|invalid.*value|header.*value/i.test(msg)?"Invalid request header":
+   /redirect/i.test(msg)?"Redirect rejected":/connection|connect|network|dns|fetch failed|socket|ssl|tls/i.test(msg)?"Network connection":
+   e instanceof TypeError?"TypeError":e instanceof DOMException?"DOMException":"Error";
+  console.error("Setup upstream fetch failed",kind);
+  await finish();return err(502,"Setup inference upstream connection failed ("+kind+")");
+ }
+ try{out=await upstream.json()}catch{
+  console.error("Setup upstream response was not JSON",upstream.status,upstream.headers.get("content-type")?.split(";")[0]);
+  await finish();return err(502,"Setup inference upstream response was not JSON (HTTP "+upstream.status+")");
+ }
  try{
   const c=completion(out),m=c.choices[0].message;
   const pending=(m.tool_calls??[]).map(t=>t.id);
