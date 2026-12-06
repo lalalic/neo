@@ -19,7 +19,7 @@ function fixture(){
    objects.set(id,new SetupBudget({storage:{transaction:fn=>fn({get:k=>data.get(k),put:(k,v)=>data.set(k,v),delete:k=>data.delete(k)})}}));
   }
   return {fetch:(url,init)=>objects.get(id).fetch(new Request(url,init))};
- }},OPENROUTER_API_KEY:"test-secret"};
+ }},OPENROUTER_SHARED:{get:async()=>"test-secret"}};
  const request=(path,ip="192.0.2.1",token,b)=>handle(new Request("https://api.qili2.com/neo-setup/v1/"+path,{method:"POST",headers:{"CF-Connecting-IP":ip,...(token?{Authorization:"Bearer "+token}:{} )},...(b?{body:JSON.stringify(b)}:{})}),env,async(url,init)=>{
   const sent=JSON.parse(init.body);calls++;
   assert.equal(url,"https://openrouter.ai/api/v1/chat/completions");assert.equal(init.headers.Authorization,"Bearer test-secret");assert.equal(sent.model,"deepseek/deepseek-v4-flash");assert.equal(sent.tools.map(t=>t.function.name).join(","),"read,webhelm_exec");assert.equal(sent.max_tokens,undefined);assert.equal(init.redirect,"manual");
@@ -104,21 +104,21 @@ test("native read accepts path and line range; rejects malformed tools and args"
 
 test("invalid secret format fails closed without exposing the secret",async()=>{
  for(const secret of ["first second","first\nsecond","first“second"]){
-  const r=await handle(new Request("https://api.qili2.com/neo-setup/v1/health"),{OPENROUTER_API_KEY:secret});
+  const r=await handle(new Request("https://api.qili2.com/neo-setup/v1/health"),{OPENROUTER_SHARED:{get:async()=>secret}});
   assert.equal(r.status,503);
   assert.equal((await r.json()).status,"invalid_secret_format");
  }
- const r=await handle(new Request("https://api.qili2.com/neo-setup/v1/health"),{OPENROUTER_API_KEY:"  test-secret  "});
+ const r=await handle(new Request("https://api.qili2.com/neo-setup/v1/health"),{OPENROUTER_SHARED:{get:async()=>"  test-secret  "}});
  assert.equal(r.status,200);
 });
 
-test('account-level shared key overrides legacy Worker-only secret',async()=>{
+test('account-level key is required even if a legacy Worker secret is provided',async()=>{
  const {handle}=await import('./worker.mjs');
  const requests=[];
- const baseEnv={OPENROUTER_API_KEY:'legacy-do-not-use',OPENROUTER_SHARED:{get:async()=>{requests.push('shared');return 'shared-test-key'}}};
+ const baseEnv={OPENROUTER_API_KEY:'ignored-legacy-fixture',OPENROUTER_SHARED:{get:async()=>{requests.push('shared');return 'shared-test-key'}}};
  const response=await handle(new Request('https://api.qili2.com/neo-setup/v1/health'),baseEnv);
  assert.equal(response.status,200);assert.equal((await response.json()).status,'ready');
  assert.deepEqual(requests,['shared']);
- const unavailable=await handle(new Request('https://api.qili2.com/neo-setup/v1/health'),{OPENROUTER_SHARED:{get:async()=>{throw Error('secret store unavailable')}},OPENROUTER_API_KEY:'legacy-do-not-use'});
+ const unavailable=await handle(new Request('https://api.qili2.com/neo-setup/v1/health'),{OPENROUTER_SHARED:{get:async()=>{throw Error('secret store unavailable')}},OPENROUTER_API_KEY:'ignored-legacy-fixture'});
  assert.equal(unavailable.status,503,'store failure cannot silently fall back to old key');
 });

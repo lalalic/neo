@@ -121,10 +121,9 @@ function sse(c){
  return new Response(chunks.map(x=>"data: "+JSON.stringify(x)+"\n\n").join("")+"data: [DONE]\n\n",{headers:{"Content-Type":"text/event-stream","Cache-Control":"no-store"}});
 }
 async function providerKey(env){
- // Account-level binding: multiple Workers fetch exactly one centrally
- // maintained secret. Existing per-Worker secret supports safe rollback only.
+ // Only the Cloudflare account Secrets Store may provide model credentials.
  let raw;
- try{raw=env.OPENROUTER_SHARED?await env.OPENROUTER_SHARED.get():env.OPENROUTER_API_KEY}
+ try{raw=await env.OPENROUTER_SHARED?.get()}
  catch{return null}
  const key=typeof raw==='string'?raw.trim():'';
  // A bearer credential must be a single ASCII token. Never expose its value.
@@ -133,7 +132,7 @@ async function providerKey(env){
 export async function handle(req,env,fetcher=(...args)=>fetch(...args)){
  const url=new URL(req.url);
  const key=await providerKey(env);
- const state=key?"ready":(env.OPENROUTER_SHARED||env.OPENROUTER_API_KEY)?"invalid_secret_format":"unconfigured";
+ const state=key?"ready":env.OPENROUTER_SHARED?"invalid_secret_format":"unconfigured";
  if(req.method==="GET"&&url.pathname===PREFIX+"/health")return json({status:state,model:ALIAS,provider:"openrouter",upstream_model:MODEL},key?200:503);
  if(req.method!=="POST"||![PREFIX+"/session",PREFIX+"/session/close",PREFIX+"/chat/completions"].includes(url.pathname))return err(404,"Not found");
  if(!key)return err(503,state==="invalid_secret_format"?"OpenRouter secret must be a single ASCII bearer token":"Setup model not configured");
