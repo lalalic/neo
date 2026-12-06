@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 270" font-family="system-ui,-apple-system,sans-serif" role="img" aria-labelledby="title desc">
+<title id="title">Cloud-first versus local-first</title><desc id="desc">A separate cloud computer versus AI agents working directly on your Mac.</desc>
+<g text-anchor="middle">
+  <rect x="8" y="8" width="340" height="254" rx="16" fill="#101920" stroke="#33434a"/>
+  <rect x="372" y="8" width="340" height="254" rx="16" fill="#14251f" stroke="#527c6e"/>
+  <text x="178" y="38" font-size="17" font-weight="600" fill="#b7c5c9">Cloud-first</text><text x="542" y="38" font-size="17" font-weight="600" fill="#86e8c0">Neo · Local-first</text>
+  <g fill="none" stroke="#647780" stroke-width="1.5">
+    <rect x="86" y="59" width="184" height="69" rx="12"/><path d="M178 128V164" stroke-dasharray="4 4"/><rect x="116" y="167" width="124" height="59" rx="7"/><path d="M106 229H250"/>
+  </g>
+  <text x="178" y="86" font-size="14" fill="#d2dce0">AI + cloud computer</text><text x="178" y="108" font-size="11" fill="#9daeb6">Separate workspace</text><text x="178" y="201" font-size="14" fill="#d2dce0">Your Mac</text>
+  <rect x="482" y="59" width="120" height="35" rx="17" fill="#1a302b" stroke="#527c6e"/><text x="542" y="81" font-size="12" fill="#b9d8cd">AI models</text>
+  <path d="M542 94V111" stroke="#86e8c0" stroke-dasharray="4 4"/>
+  <rect x="411" y="114" width="262" height="112" rx="10" fill="#192e29" stroke="#86e8c0" stroke-width="1.7"/><path d="M401 229H683" stroke="#86e8c0"/>
+  <text x="542" y="139" font-size="13" fill="#b9d8cd">Your Mac</text>
+  <rect x="425" y="153" width="110" height="51" rx="7" fill="#263d36"/><rect x="549" y="153" width="110" height="51" rx="7" fill="#263d36"/>
+  <text x="480" y="176" font-size="16" font-weight="600" fill="#eef4f2">You</text><text x="480" y="191" font-size="10" fill="#b9d8cd">Human control</text>
+  <text x="604" y="176" font-size="16" font-weight="600" fill="#86e8c0">Neo</text><text x="604" y="191" font-size="10" fill="#b9d8cd">Agent team</text>
+  <text x="178" y="249" font-size="11" fill="#9daeb6">Remote execution</text><text x="542" y="249" font-size="11" fill="#86e8c0">Shared workspace</text>
+</g></svg>

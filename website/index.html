@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Neo — Your personal AI, on your Mac</title>
-  <meta name="description" content="Neo is a mission-first, project-first, local-first personal AI agent system. Pursue missions and run projects on your own Mac.">
+  <meta name="description" content="Mission-first. Project-first. Local-first. Neo is your personal AI on your own Mac.">
   <meta property="og:title" content="Neo — Your personal AI, on your Mac">
   <meta property="og:description" content="Mission-first. Project-first. Local-first.">
   <meta property="og:type" content="website">
@@ -15,42 +15,46 @@
 <body>
 <header>
   <a class="brand" href="/" aria-label="Neo home">neo<span>.</span></a>
-  <nav aria-label="Main"><a href="#principles">Principles</a><a href="#capabilities">Capabilities</a><a href="https://github.com/lalalic/neo">GitHub</a></nav>
+  <nav aria-label="Main"><a href="#system">How it works</a><a href="https://github.com/lalalic/neo">GitHub ↗</a></nav>
 </header>
 <main>
   <section class="hero">
-    <p class="eyebrow">PERSONAL AI · MAC NATIVE</p>
-    <h1>Your mission.<br>Your projects.<br>Your computer<span>.</span></h1>
-    <p class="intro">Your personal AI, built to pursue missions, run projects, and deliver real-world outcomes on your own Mac.</p>
+    <p class="eyebrow">PERSONAL AI / MAC NATIVE</p>
+    <h1>Mission-first.<br>Project-first.<br>Local-first<span>.</span></h1>
+    <p>Your mission. Your projects. Your computer.</p>
     <a class="cta" href="https://github.com/lalalic/neox">Get started ↗</a>
-    <a class="secondary" href="https://github.com/lalalic/neo">Explore the source ↗</a>
   </section>
-  <section id="principles">
-    <p class="eyebrow">THREE PRINCIPLES</p>
-    <h2>Built around what matters.</h2>
-    <div class="grid principles">
-      <article><small>01 / WHY</small><h3>Mission-first.</h3><p>Work toward outcomes, not just the next chat response. Review results and recover from failures where possible.</p></article>
-      <article><small>02 / HOW</small><h3>Project-first.</h3><p>Organize agents, workflows, knowledge and deliverables into projects that outlast individual conversations.</p></article>
-      <article><small>03 / WHERE</small><h3>Local-first.</h3><p>Your Mac is the default workspace. Use your files, apps and browser, with cloud models and compute when needed.</p></article>
-    </div>
+  <section id="system" class="system" aria-label="The Neo system">
+    <img src="neo-system.svg" alt="Your mission guides Neo Projects. Agents plan, execute, review and recover inside your Mac using your browser, files, apps and devices. Cloud models and compute are optional resources.">
+    <p class="caption">One personal AI. Your real workspace. Verified outcomes.</p>
   </section>
-  <section class="architecture" aria-labelledby="architecture-title">
-    <div><p class="eyebrow">YOUR REAL WORKSPACE</p><h2 id="architecture-title">A personal AI.<br>Not another computer.</h2><p class="intro">Neo brings agents to the workspace you already use, with human oversight and control. Chat is an interface, not the unit of work.</p></div>
-    <ol class="stack"><li>Your mission</li><li>Neo Projects <small>Context · agents · workflows</small></li><li>Agents Relay <small>Execute · review · recover</small></li><li class="local">Your Mac <small>Browser · files · apps · devices</small></li><li>Verified deliverables</li></ol>
+  <section class="comparison">
+    <h2>Your Mac is the workspace.</h2>
+    <img src="neo-local.svg" alt="Cloud-first agents work in a separate cloud computer. Neo brings agents into your own Mac, with optional cloud intelligence and human control.">
   </section>
-  <section id="capabilities">
-    <p class="eyebrow">THE NEO SYSTEM</p><h2>One personal AI. Many capabilities.</h2>
-    <div class="grid">
-      <article><small>HOST &amp; INTERFACE</small><h3>Neo.app &amp; Mobile</h3><p>Native Mac host and iPhone interface.</p><a href="https://github.com/lalalic/neox">Explore ↗</a></article>
-      <article><small>ORCHESTRATION</small><h3>Agents Relay</h3><p>Durable multi-agent jobs, coordination and review.</p><a href="https://github.com/lalalic/agents-relay">Explore ↗</a></article>
-      <article><small>BROWSER</small><h3>WebHelm</h3><p>Mission-first browser automation in your own Chrome workspace.</p><a href="https://webhelm.qili2.com/">Explore ↗</a></article>
-      <article><small>DEVICES</small><h3>iPhoneHelm</h3><p>Optional iPhone automation. Not publicly distributed.</p></article>
-      <article><small>INTELLIGENCE</small><h3>Models &amp; Compute</h3><p>Access to models and on-demand compute when needed.</p><a href="https://github.com/lalalic/neo/tree/main/services/models">Explore ↗</a></article>
-      <article><small>FOUNDATION</small><h3>Projects &amp; Skills</h3><p>Project-owned workflows and reusable capabilities.</p><a href="https://github.com/lalalic/neo/tree/main/skills/neo-project">Explore ↗</a></article>
-    </div>
+  <section class="ecosystem" aria-label="Neo capabilities">
+    <h2>One AI. Many capabilities.</h2>
+    <svg class="links" viewBox="0 0 720 230" role="group" aria-label="Explore the Neo ecosystem">
+      <g fill="none" stroke="#33434a" stroke-width="1.5">
+        <path d="M360 115H150V52 M360 115H150V178 M360 115H570V52 M360 115H570V178"/>
+      </g>
+      <circle cx="360" cy="115" r="58" fill="#142c28" stroke="#86e8c0"/>
+      <text x="360" y="125" class="node-brand" text-anchor="middle">neo.</text>
+      <a href="https://github.com/lalalic/neox" aria-label="Neo app and Mobile">
+        <rect x="32" y="20" width="236" height="64" rx="12"/><text x="150" y="47" text-anchor="middle">Neo.app + Mobile</text><text class="sub" x="150" y="67" text-anchor="middle">Host &amp; interface ↗</text>
+      </a>
+      <a href="https://github.com/lalalic/agents-relay" aria-label="Agents Relay">
+        <rect x="452" y="20" width="236" height="64" rx="12"/><text x="570" y="47" text-anchor="middle">Agents Relay</text><text class="sub" x="570" y="67" text-anchor="middle">Orchestration ↗</text>
+      </a>
+      <a href="https://webhelm.qili2.com/" aria-label="WebHelm">
+        <rect x="32" y="146" width="236" height="64" rx="12"/><text x="150" y="173" text-anchor="middle">WebHelm</text><text class="sub" x="150" y="193" text-anchor="middle">Browser automation ↗</text>
+      </a>
+      <a href="https://github.com/lalalic/neo/tree/main/skills/neo-project" aria-label="Neo Projects and Skills">
+        <rect x="452" y="146" width="236" height="64" rx="12"/><text x="570" y="173" text-anchor="middle">Projects &amp; Skills</text><text class="sub" x="570" y="193" text-anchor="middle">Reusable capabilities ↗</text>
+      </a>
+    </svg>
   </section>
-  <section class="start"><p class="eyebrow">AN ONGOING EXPERIMENT</p><h2>Neo has a mission of its own.</h2><p>Its first experimental goal is to make $1,000,000 in one year. A goal, not a claim of earned revenue. Your Neo can pursue your own missions.</p><a href="https://github.com/lalalic/neo/blob/main/MISSION.md">Read the mission ↗</a></section>
 </main>
-<footer>Neo · Mission-first. Project-first. Local-first. · <a href="https://github.com/lalalic/neo">Source &amp; documentation</a></footer>
+<footer><span>neo.</span><a href="https://github.com/lalalic/neo/blob/main/MISSION.md">Our mission</a><a href="https://github.com/lalalic/neo">Source &amp; docs ↗</a></footer>
 </body>
 </html>

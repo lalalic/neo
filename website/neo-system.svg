@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 620" font-family="system-ui,-apple-system,sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">Neo on your Mac</title><desc id="desc">Mission guides projects and teams of agents working within your own computer. Cloud models are optional.</desc>
+  <defs>
+    <linearGradient id="screen" x2="0" y2="1"><stop stop-color="#17262d"/><stop offset="1" stop-color="#101b21"/></linearGradient>
+    <radialGradient id="glow"><stop stop-color="#86e8c0" stop-opacity=".12"/><stop offset="1" stop-color="#86e8c0" stop-opacity="0"/></radialGradient>
+    <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1" fill="#62777c" opacity=".22"/></pattern>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0 0 6 3 0 6" fill="none" stroke="#86e8c0"/></marker>
+  </defs>
+  <rect width="600" height="620" rx="30" fill="url(#glow)"/>
+  <rect x="25" y="15" width="550" height="590" fill="url(#dots)"/>
+  <g text-anchor="middle">
+    <path d="M300 63V101" stroke="#86e8c0" stroke-width="1.5" marker-end="url(#arrow)"/>
+    <circle cx="300" cy="43" r="31" fill="#142b27" stroke="#86e8c0"/>
+    <circle cx="300" cy="43" r="19" stroke="#86e8c0" stroke-opacity=".6" fill="none"/><circle cx="300" cy="43" r="7" fill="#86e8c0"/>
+    <text x="345" y="36" text-anchor="start" fill="#eef4f2" font-size="18" font-weight="700">Your mission</text>
+    <text x="345" y="56" text-anchor="start" fill="#9daeb6" font-size="12">WHY WE WORK</text>
+    <rect x="47" y="106" width="506" height="406" rx="21" fill="#10171e" stroke="#62777c" stroke-width="2"/>
+    <rect x="58" y="117" width="484" height="382" rx="12" fill="url(#screen)" stroke="#293940"/>
+    <circle cx="72" cy="132" r="3" fill="#f18383"/><circle cx="83" cy="132" r="3" fill="#e9c778"/><circle cx="94" cy="132" r="3" fill="#86e8c0"/>
+    <text x="300" y="137" font-size="13" fill="#9daeb6" letter-spacing="2">YOUR MAC</text>
+    <rect x="76" y="153" width="448" height="90" rx="11" fill="#1d3632" stroke="#527c6e"/>
+    <text x="300" y="177" font-size="22" font-weight="700" fill="#86e8c0">Neo Projects</text>
+    <g font-size="12" fill="#d1e5dd">
+      <rect x="94" y="191" width="128" height="34" rx="6" fill="#263f3b"/><text x="158" y="212">Knowledge</text>
+      <rect x="236" y="191" width="128" height="34" rx="6" fill="#263f3b"/><text x="300" y="212">Workflows</text>
+      <rect x="378" y="191" width="128" height="34" rx="6" fill="#263f3b"/><text x="442" y="212">Deliverables</text>
+    </g>
+    <path d="M300 243V260" stroke="#86e8c0" marker-end="url(#arrow)"/>
+    <rect x="76" y="267" width="448" height="105" rx="11" fill="#17242d" stroke="#455e68"/>
+    <text x="300" y="290" font-size="17" font-weight="600" fill="#eef4f2">Agents Relay</text>
+    <g stroke="#65858a" stroke-width="1.2"><path d="M135 327H245M245 327H355M355 327H465"/><path d="M465 339Q300 377 135 339" stroke-dasharray="4 4" fill="none"/></g>
+    <g fill="#233940" stroke="#86e8c0" stroke-width="1.5"><circle cx="135" cy="327" r="16"/><circle cx="245" cy="327" r="16"/><circle cx="355" cy="327" r="16"/><circle cx="465" cy="327" r="16"/></g>
+    <g font-size="12" font-weight="600" fill="#86e8c0"><text x="135" y="331">01</text><text x="245" y="331">02</text><text x="355" y="331">03</text><text x="465" y="331">04</text></g>
+    <g font-size="11" fill="#c2d0d3"><text x="135" y="356">Plan</text><text x="245" y="356">Execute</text><text x="355" y="356">Review</text><text x="465" y="356">Recover</text></g>
+    <path d="M300 372V389" stroke="#86e8c0" marker-end="url(#arrow)"/>
+    <g fill="#18272e" stroke="#455e68"><rect x="76" y="396" width="104" height="82" rx="9"/><rect x="190" y="396" width="104" height="82" rx="9"/><rect x="304" y="396" width="104" height="82" rx="9"/><rect x="418" y="396" width="106" height="82" rx="9"/></g>
+    <g fill="none" stroke="#86e8c0" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <rect x="113" y="412" width="30" height="24" rx="3"/><path d="M113 419H143M118 416H120M123 416H125"/>
+      <path d="M226 412H237L242 417H258V436H226Z"/>
+      <rect x="341" y="412" width="30" height="25" rx="5"/><path d="M350 419H362M350 425H362M350 431H359"/>
+      <rect x="460" y="410" width="21" height="29" rx="4"/><path d="M467 434H474"/>
+    </g>
+    <g font-size="12" fill="#dbe7e5"><text x="128" y="453">Browser</text><text x="242" y="453">Files</text><text x="356" y="453">Apps</text><text x="471" y="453">Devices</text></g>
+    <path d="M17 512H583L555 528H45Z" fill="#32434b" stroke="#62777c"/><path d="M252 512H348L340 519H260Z" fill="#11191e"/>
+    <path d="M300 529V560" stroke="#86e8c0" marker-end="url(#arrow)"/>
+    <rect x="177" y="566" width="246" height="39" rx="19.5" fill="#1d3632" stroke="#86e8c0"/>
+    <text x="300" y="591" font-size="15" font-weight="600" fill="#86e8c0">✓ Verified outcomes</text>
+    <path d="M553 312H580V81H517" stroke="#62777c" stroke-dasharray="4 5" fill="none"/>
+    <rect x="466" y="66" width="110" height="29" rx="14" fill="#18242b" stroke="#455e68"/><text x="521" y="84" fill="#b4c3c8" font-size="10">Cloud models</text>
+  </g>
+</svg>
