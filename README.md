@@ -36,7 +36,7 @@ Chat is an interface. Agents are the workforce. Projects are the foundation. Mis
 - [Neo.app and Neo Mobile](https://github.com/lalalic/neox) — native Mac host and iPhone interface.
 - [Agents Relay](https://github.com/lalalic/agents-relay) — durable multi-agent jobs, coordination and review.
 - [WebHelm](https://webhelm.qili2.com/) — mission-first browser automation in your own Chrome workspace.
-- [iPhoneHelm](https://github.com/lalalic/iphone-helm) — optional iPhone automation.
+- iPhoneHelm — optional iPhone automation (not publicly distributed).
 - [Models Gateway](services/models/README.md) and [Neo Compute](skills/neo-compute/SKILL.md) — access to models and on-demand compute.
 - [Neo Projects](skills/neo-project/SKILL.md) and reusable [Skills](skills/) — the project and capability layer.
 
