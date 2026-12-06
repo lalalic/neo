@@ -1,0 +1,87 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Neo Research acquisition handoff v1",
+  "description": "Normalized read-only WebHelm Research Action result; no STT or media interpretation.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "platform", "status", "scope", "coverage", "posts", "blockers"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "platform": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+    "status": {"enum": ["complete", "partial", "blocked"]},
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mode", "target"],
+      "properties": {
+        "mode": {"enum": ["post", "account", "collection", "search"]},
+        "target": {"type": "string", "minLength": 1}
+      }
+    },
+    "coverage": {"type": "string", "minLength": 1},
+    "posts": {"type": "array", "items": {"$ref": "#/definitions/post"}},
+    "blockers": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["reason"], "properties": {"source_id": {"type": ["string", "null"]}, "reason": {"type": "string", "minLength": 1}}}}
+  },
+  "allOf": [
+    {"if": {"properties": {"status": {"const": "blocked"}}}, "then": {"properties": {"posts": {"maxItems": 0}, "blockers": {"minItems": 1}}}},
+    {"if": {"properties": {"status": {"const": "partial"}}}, "then": {"properties": {"blockers": {"minItems": 1}}}}
+  ],
+  "definitions": {
+    "metric": {
+      "type": "object", "additionalProperties": false,
+      "required": ["raw", "value", "approximate"],
+      "properties": {
+        "raw": {"type": ["string", "null"]},
+        "value": {"type": ["integer", "null"], "minimum": 0},
+        "approximate": {"type": "boolean"}
+      }
+    },
+    "comment": {
+      "type": "object", "additionalProperties": false,
+      "required": ["text"],
+      "properties": {
+        "id": {"type": ["string", "null"]},
+        "text": {"type": "string", "minLength": 1},
+        "time": {"type": ["string", "null"]},
+        "is_reply": {"type": ["boolean", "null"]}
+      }
+    },
+    "media": {
+      "type": "object", "additionalProperties": false,
+      "required": ["type", "status"],
+      "properties": {
+        "type": {"enum": ["video", "audio", "image", "unknown"]},
+        "status": {"enum": ["downloaded", "reused", "not_requested", "unavailable", "failed"]},
+        "host": {"type": "string", "minLength": 1},
+        "local_path": {"type": "string", "pattern": "^/"},
+        "sha256": {"type": "string", "pattern": "^[a-fA-F0-9]{64}$"},
+        "bytes": {"type": "integer", "minimum": 1},
+        "duration_seconds": {"type": ["number", "null"], "exclusiveMinimum": 0},
+        "width": {"type": ["integer", "null"], "minimum": 1},
+        "height": {"type": ["integer", "null"], "minimum": 1},
+        "audio_stream": {"type": ["boolean", "null"]},
+        "reason": {"type": "string", "minLength": 1}
+      },
+      "allOf": [
+        {"if": {"properties": {"status": {"enum": ["downloaded", "reused"]}}}, "then": {"required": ["host", "local_path", "sha256", "bytes", "audio_stream"]}},
+        {"if": {"properties": {"status": {"enum": ["unavailable", "failed"]}}}, "then": {"required": ["reason"]}}
+      ]
+    },
+    "post": {
+      "type": "object", "additionalProperties": false,
+      "required": ["source_id", "url", "author", "title", "text", "observed_at", "metrics", "comments", "comment_coverage", "media"],
+      "properties": {
+        "source_id": {"type": "string", "minLength": 1},
+        "url": {"type": "string", "pattern": "^https://[^/?#@]+/[^#]*$"},
+        "author": {"type": ["string", "null"]},
+        "title": {"type": ["string", "null"]},
+        "text": {"type": ["string", "null"]},
+        "observed_at": {"type": "string", "format": "date-time"},
+        "metrics": {"type": "object", "additionalProperties": {"$ref": "#/definitions/metric"}},
+        "comments": {"type": "array", "items": {"$ref": "#/definitions/comment"}},
+        "comment_coverage": {"type": "string", "minLength": 1},
+        "media": {"type": "array", "items": {"$ref": "#/definitions/media"}}
+      }
+    }
+  }
+}

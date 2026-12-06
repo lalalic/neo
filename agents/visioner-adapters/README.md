@@ -23,6 +23,8 @@ explicitly choose it; it is no longer the shared default.
 
 ## Markcut execution profiles
 
+The shared Research Agent selects Markcut’s built-in `prototype` profile directly. It prioritizes timestamped speech evidence and uses sparse frame sampling (`--vtt-sample-interval 60`). Local STT runs on Worknode; any external inference requires source-specific authorization. This does not change the shared production Visioner default.
+
 The Harness ships `profiles/prototype.json`, `profiles/product.json` and `profiles/product-bailian.json` with
 its shared Visioner. Obtain the installed root using `neo workspace show`
 (`harnessRoot`, not the configurable Projects root). For example:
