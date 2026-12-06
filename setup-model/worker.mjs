@@ -2,6 +2,9 @@
 const PREFIX="/neo-setup/v1",MODEL="deepseek/deepseek-v4-flash",ALIAS="neo-setup";
 const LIMIT=Object.freeze({leases:10,ipLeases:6,turns:8,dayTurns:40,body:32768,output:768,ttl:300000});
 const TOOL={type:"function",function:{name:"webhelm_exec",description:"Run WebHelm Session JavaScript in the original setup Session. Use console.log for relevant, non-sensitive observations. Do not read credentials, grant permissions, or create/switch/close tabs or sessions.",parameters:{type:"object",properties:{code:{type:"string",minLength:1,maxLength:12000}},required:["code"],additionalProperties:false}}};
+const READ={type:"function",function:{name:"read",description:"Pi native read: read WebHelm Skill Markdown and the setup context. Paths are checked by the local adapter.",parameters:{type:"object",properties:{path:{type:"string"},offset:{type:"integer",minimum:1},limit:{type:"integer",minimum:1}},required:["path"],additionalProperties:false}}};
+const TOOLS=[READ,TOOL];
+const toolNames=new Set(TOOLS.map(t=>t.function.name));
 const headers={"Cache-Control":"no-store","Content-Type":"application/json"};
 const json=(x,status=200)=>Response.json(x,{status,headers});
 const err=(status,message)=>json({error:{message,type:"setup_model_error"}},status);
@@ -40,13 +43,18 @@ async function bounded(req){
  const data=new Uint8Array(len);let at=0;for(const c of chunks){data.set(c,at);at+=c.byteLength}
  return JSON.parse(new TextDecoder().decode(data));
 }
-function toolArgs(v){
+function toolArgs(name,v){
  let p;try{p=typeof v==="string"?JSON.parse(v):v}catch{return null}
- if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).length!==1||typeof p.code!=="string"||!p.code.trim()||new TextEncoder().encode(p.code).byteLength>12000)return null;
+ if(!p||typeof p!=="object"||Array.isArray(p))return null;
+ if(name==="read"){
+  if(Object.keys(p).some(k=>!["path","offset","limit"].includes(k))||typeof p.path!=="string"||!p.path.trim()||p.path.length>2048||["offset","limit"].some(k=>k in p&&(!Number.isSafeInteger(p[k])||p[k]<1||p[k]>1000000)))return null;
+ }else if(name==="webhelm_exec"){
+  if(Object.keys(p).length!==1||typeof p.code!=="string"||!p.code.trim()||new TextEncoder().encode(p.code).byteLength>12000)return null;
+ }else return null;
  return p;
 }
 export function validate(body){
- if(body?.model!==ALIAS||!Array.isArray(body.messages)||body.messages.length<1||body.messages.length>25||!Array.isArray(body.tools)||body.tools.length!==1||body.tools[0]?.function?.name!==TOOL.function.name)throw Error("Only Neo setup-browser inference is supported");
+ if(body?.model!==ALIAS||!Array.isArray(body.messages)||body.messages.length<1||body.messages.length>25||!Array.isArray(body.tools)||body.tools.length!==2||new Set(body.tools.map(t=>t?.function?.name)).size!==2||body.tools.some(t=>!toolNames.has(t?.function?.name)))throw Error("Only Neo setup-browser inference is supported");
  const messages=body.messages.map(m=>{
   if(!m||!["system","developer","user","assistant","tool"].includes(m.role))throw Error("Invalid message");
   let content=m.content;
@@ -61,24 +69,24 @@ export function validate(body){
   if(m.tool_calls!==undefined){
    if(m.role!=="assistant"||!Array.isArray(m.tool_calls)||m.tool_calls.length>2)throw Error("Invalid tool calls");
    result.tool_calls=m.tool_calls.map(c=>{
-    const args=toolArgs(c.function?.arguments);
-    if(c.function?.name!==TOOL.function.name||!args||typeof c.id!=="string"||c.id.length>128)throw Error("Invalid tool call");
-    return {id:c.id,type:"function",function:{name:TOOL.function.name,arguments:JSON.stringify(args)}};
+    const args=toolArgs(c.function?.name,c.function?.arguments);
+    if(!args||typeof c.id!=="string"||c.id.length>128)throw Error("Invalid tool call");
+    return {id:c.id,type:"function",function:{name:c.function.name,arguments:JSON.stringify(args)}};
    });
   }
   return result;
  });
- return {model:MODEL,messages,tools:[TOOL],tool_choice:messages.some(m=>m.role==="tool")?"auto":"required",temperature:0.1,max_tokens:LIMIT.output,stream:false,reasoning:{enabled:false},parallel_tool_calls:false,provider:{require_parameters:true}};
+ return {model:MODEL,messages,tools:TOOLS,tool_choice:messages.some(m=>m.role==="tool")?"auto":"required",temperature:0.1,max_tokens:LIMIT.output,stream:false,reasoning:{enabled:false},parallel_tool_calls:false,provider:{require_parameters:true}};
 }
 export function completion(out){
  const choice=out?.choices?.[0],msg=choice?.message??out;
  const raw=msg?.tool_calls??[],text=msg?.content??msg?.response??"";
  if(!Array.isArray(raw)||raw.length>2||typeof text!=="string"||text.length>12000)throw Error("Invalid model result");
  const calls=raw.map(c=>{
-  const f=c.function??c,args=toolArgs(f.arguments);
-  if(f.name!==TOOL.function.name||!args)throw Error("Invalid model tool");
+  const f=c.function??c,args=toolArgs(f.name,f.arguments);
+  if(!args)throw Error("Invalid model tool");
   if(typeof c.id!=="string"||!c.id||c.id.length>128)throw Error("Invalid upstream tool ID");
-  return {id:c.id,type:"function",function:{name:TOOL.function.name,arguments:JSON.stringify(args)}};
+  return {id:c.id,type:"function",function:{name:f.name,arguments:JSON.stringify(args)}};
  });
  if(!calls.length&&!text.trim())throw Error("Empty inference");
  return {id:"chatcmpl-"+crypto.randomUUID(),object:"chat.completion",created:Math.floor(Date.now()/1000),model:ALIAS,choices:[{index:0,message:{role:"assistant",content:text||null,...(calls.length?{tool_calls:calls}:{})},finish_reason:calls.length?"tool_calls":"stop"}],usage:out.usage??{prompt_tokens:0,completion_tokens:0,total_tokens:0}};
