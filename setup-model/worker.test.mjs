@@ -111,3 +111,14 @@ test("invalid secret format fails closed without exposing the secret",async()=>{
  const r=await handle(new Request("https://api.qili2.com/neo-setup/v1/health"),{OPENROUTER_API_KEY:"  test-secret  "});
  assert.equal(r.status,200);
 });
+
+test('account-level shared key overrides legacy Worker-only secret',async()=>{
+ const {handle}=await import('./worker.mjs');
+ const requests=[];
+ const baseEnv={OPENROUTER_API_KEY:'legacy-do-not-use',OPENROUTER_SHARED:{get:async()=>{requests.push('shared');return 'shared-test-key'}}};
+ const response=await handle(new Request('https://api.qili2.com/neo-setup/v1/health'),baseEnv);
+ assert.equal(response.status,200);assert.equal((await response.json()).status,'ready');
+ assert.deepEqual(requests,['shared']);
+ const unavailable=await handle(new Request('https://api.qili2.com/neo-setup/v1/health'),{OPENROUTER_SHARED:{get:async()=>{throw Error('secret store unavailable')}},OPENROUTER_API_KEY:'legacy-do-not-use'});
+ assert.equal(unavailable.status,503,'store failure cannot silently fall back to old key');
+});

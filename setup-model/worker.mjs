@@ -120,15 +120,20 @@ function sse(c){
  const chunks=[{...base,choices:[{index:0,delta:{role:"assistant",...(ch.message.content?{content:ch.message.content}:{}),...(ch.message.tool_calls?{tool_calls:ch.message.tool_calls.map((t,index)=>({...t,index}))}:{})},finish_reason:null}]},{...base,choices:[{index:0,delta:{},finish_reason:ch.finish_reason}]},{...base,choices:[],usage:c.usage}];
  return new Response(chunks.map(x=>"data: "+JSON.stringify(x)+"\n\n").join("")+"data: [DONE]\n\n",{headers:{"Content-Type":"text/event-stream","Cache-Control":"no-store"}});
 }
-function providerKey(env){
- const key=typeof env.OPENROUTER_API_KEY==="string"?env.OPENROUTER_API_KEY.trim():"";
+async function providerKey(env){
+ // Account-level binding: multiple Workers fetch exactly one centrally
+ // maintained secret. Existing per-Worker secret supports safe rollback only.
+ let raw;
+ try{raw=env.OPENROUTER_SHARED?await env.OPENROUTER_SHARED.get():env.OPENROUTER_API_KEY}
+ catch{return null}
+ const key=typeof raw==='string'?raw.trim():'';
  // A bearer credential must be a single ASCII token. Never expose its value.
  return /^[A-Za-z0-9._~+/-]+=*$/.test(key)?key:null;
 }
 export async function handle(req,env,fetcher=(...args)=>fetch(...args)){
  const url=new URL(req.url);
- const key=providerKey(env);
- const state=key?"ready":env.OPENROUTER_API_KEY?"invalid_secret_format":"unconfigured";
+ const key=await providerKey(env);
+ const state=key?"ready":(env.OPENROUTER_SHARED||env.OPENROUTER_API_KEY)?"invalid_secret_format":"unconfigured";
  if(req.method==="GET"&&url.pathname===PREFIX+"/health")return json({status:state,model:ALIAS,provider:"openrouter",upstream_model:MODEL},key?200:503);
  if(req.method!=="POST"||![PREFIX+"/session",PREFIX+"/session/close",PREFIX+"/chat/completions"].includes(url.pathname))return err(404,"Not found");
  if(!key)return err(503,state==="invalid_secret_format"?"OpenRouter secret must be a single ASCII bearer token":"Setup model not configured");

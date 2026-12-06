@@ -14,3 +14,14 @@ Test: node --test setup-model/worker.test.mjs
 Deploy: wrangler deploy --config setup-model/wrangler.json
 
 Provision the existing owner key securely using Wrangler secret put OPENROUTER_API_KEY; never commit or print the key. The upstream model is fixed server-side; reasoning is disabled for the setup loop.
+
+
+### Account-level model key
+
+The production Worker uses Cloudflare Secrets Store `qili2-shared`'s
+account-level `OPENROUTER_API_KEY`, bound as `OPENROUTER_SHARED`, with the
+same store and secret name as WebHelm Commerce. It obtains the key with
+`await env.OPENROUTER_SHARED.get()` and never sends it to clients. The old
+Worker-scoped secret remains available for rollback until this binding has
+been verified. One shared secret update rotates credentials for both Workers.
+The Secrets Store secret must be created before deploying this binding.
