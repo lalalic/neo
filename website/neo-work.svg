@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 356" role="img" aria-labelledby="title desc" font-family="system-ui,-apple-system,BlinkMacSystemFont,sans-serif">
   <title id="title">Work with Neo from anywhere</title>
-  <desc id="desc">Connect from web, mobile or chat platforms to Neo on your Mac, where it works on your projects, missions and apps.</desc>
+  <desc id="desc">Connect from ChatGPT, Claude, Gemini, Grok, WeChat or Neo Mobile via web, mobile or chat to your Neo on your Mac, where it works on your projects, missions and apps.</desc>
   <defs>
     <marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse">
       <path d="M1 1L6 4 1 7" fill="none" stroke="#86e8c0" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
@@ -14,33 +14,106 @@
   </defs>
   <rect width="1040" height="356" rx="22" fill="#101920"/>
   <rect x="1" y="1" width="1038" height="354" rx="22" fill="url(#grid)" stroke="#293940"/>
-  <text x="146" y="40" fill="#a9bac1" font-size="17" font-weight="500" text-anchor="middle">Connect from anywhere</text>
-  <text x="520" y="40" fill="#a9bac1" font-size="17" font-weight="500" text-anchor="middle">Your personal AI</text>
+  <text x="176" y="40" fill="#a9bac1" font-size="17" font-weight="500" text-anchor="middle">Connect from anywhere</text>
+  <text x="520" y="40" fill="#a9bac1" font-size="17" font-weight="500" text-anchor="middle">Your Neo</text>
   <text x="894" y="40" fill="#a9bac1" font-size="17" font-weight="500" text-anchor="middle">Your real work</text>
-  <rect x="26" y="65" width="240" height="76" rx="12" fill="#17242c" stroke="#3b5059"/>
-  <g transform="translate(42 87.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="2" y="4" width="28" height="22" rx="3"/>
-    <path d="M2 11H30M7 7.5H8M12 7.5H13M17 7.5H18"/>
+  <rect x="26" y="65" width="300" height="260" rx="16" fill="#121f26" stroke="#47615f"/>
+  <text x="176.0" y="89" font-size="14" fill="#a9bac1" font-weight="600" text-anchor="middle">Your platforms</text>
+  <!-- Platform marks: @lobehub/icons-static-svg@1.107.0 (OpenAI, Claude, Gemini, Grok); simple-icons@16.40.0 (WeChat). Neo Mobile uses the Neo wordmark.
+MIT License
+
+Copyright (c) 2023 LobeHub
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+  -->
+  <g transform="translate(64.0 104)" color="#f3f7f5" fill="#f3f7f5">
+    <g fill="currentColor" fill-rule="evenodd" color="#f3f7f5">
+      <path xmlns="http://www.w3.org/2000/svg" d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/>
+    </g>
   </g>
-  <text x="87" y="103.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Web</text>
-  <text x="87" y="122.0" fill="#a9bac1" font-size="12" font-weight="400" text-anchor="start">AI platforms &amp; browser</text>
-  <rect x="26" y="157" width="240" height="76" rx="12" fill="#17242c" stroke="#3b5059"/>
-  <g transform="translate(42 179.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <rect x="8" y="1" width="16" height="30" rx="4"/>
-    <path d="M13 5H19M14 27H18"/>
+  <text x="76.0" y="143" font-size="12" fill="#dce6e5" font-weight="500" text-anchor="middle">ChatGPT</text>
+  <g transform="translate(164.0 104)" color="#d97757" fill="#d97757">
+    <g fill="currentColor" fill-rule="evenodd" color="#d97757">
+      <path xmlns="http://www.w3.org/2000/svg" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"/>
+    </g>
   </g>
-  <text x="87" y="195.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Mobile</text>
-  <text x="87" y="214.0" fill="#a9bac1" font-size="12" font-weight="400" text-anchor="start">On the go</text>
-  <rect x="26" y="249" width="240" height="76" rx="12" fill="#17242c" stroke="#3b5059"/>
-  <g transform="translate(42 271.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M5 4H27Q30 4 30 8V21Q30 25 26 25H15L6 30V25Q2 25 2 21V8Q2 4 5 4Z"/>
-    <path d="M9 14H23M9 19H19"/>
+  <text x="176.0" y="143" font-size="12" fill="#dce6e5" font-weight="500" text-anchor="middle">Claude</text>
+  <g transform="translate(264.0 104)" color="#eef4f2" fill="#eef4f2">
+    <g fill="#eef4f2">
+      <path xmlns="http://www.w3.org/2000/svg" d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="#3186FF"/>
+      <path xmlns="http://www.w3.org/2000/svg" d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#lobe-icons-gemini-0-_R_0_)"/>
+      <path xmlns="http://www.w3.org/2000/svg" d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#lobe-icons-gemini-1-_R_0_)"/>
+      <path xmlns="http://www.w3.org/2000/svg" d="M20.616 10.835a14.147 14.147 0 01-4.45-3.001 14.111 14.111 0 01-3.678-6.452.503.503 0 00-.975 0 14.134 14.134 0 01-3.679 6.452 14.155 14.155 0 01-4.45 3.001c-.65.28-1.318.505-2.002.678a.502.502 0 000 .975c.684.172 1.35.397 2.002.677a14.147 14.147 0 014.45 3.001 14.112 14.112 0 013.679 6.453.502.502 0 00.975 0c.172-.685.397-1.351.677-2.003a14.145 14.145 0 013.001-4.45 14.113 14.113 0 016.453-3.678.503.503 0 000-.975 13.245 13.245 0 01-2.003-.678z" fill="url(#lobe-icons-gemini-2-_R_0_)"/>
+      <defs xmlns="http://www.w3.org/2000/svg">
+        <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-gemini-0-_R_0_" x1="7" x2="11" y1="15.5" y2="12">
+          <stop stop-color="#08B962"/>
+          <stop offset="1" stop-color="#08B962" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-gemini-1-_R_0_" x1="8" x2="11.5" y1="5.5" y2="11">
+          <stop stop-color="#F94543"/>
+          <stop offset="1" stop-color="#F94543" stop-opacity="0"/>
+        </linearGradient>
+        <linearGradient gradientUnits="userSpaceOnUse" id="lobe-icons-gemini-2-_R_0_" x1="3.5" x2="17.5" y1="13.5" y2="12">
+          <stop stop-color="#FABC12"/>
+          <stop offset=".46" stop-color="#FABC12" stop-opacity="0"/>
+        </linearGradient>
+      </defs>
+    </g>
   </g>
-  <text x="87" y="287.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Chat</text>
-  <text x="87" y="306.0" fill="#a9bac1" font-size="12" font-weight="400" text-anchor="start">Your usual channels</text>
-  <path d="M266 103H300V195H374" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
-  <path d="M266 195H300V195H374" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
-  <path d="M266 287H300V195H374" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <text x="276.0" y="143" font-size="12" fill="#dce6e5" font-weight="500" text-anchor="middle">Gemini</text>
+  <g transform="translate(64.0 161)" color="#eef4f2" fill="#eef4f2">
+    <g fill="currentColor" fill-rule="evenodd" color="#eef4f2">
+      <path xmlns="http://www.w3.org/2000/svg" d="M9.27 15.29l7.978-5.897c.391-.29.95-.177 1.137.272.98 2.369.542 5.215-1.41 7.169-1.951 1.954-4.667 2.382-7.149 1.406l-2.711 1.257c3.889 2.661 8.611 2.003 11.562-.953 2.341-2.344 3.066-5.539 2.388-8.42l.006.007c-.983-4.232.242-5.924 2.75-9.383.06-.082.12-.164.179-.248l-3.301 3.305v-.01L9.267 15.292M7.623 16.723c-2.792-2.67-2.31-6.801.071-9.184 1.761-1.763 4.647-2.483 7.166-1.425l2.705-1.25a7.808 7.808 0 00-1.829-1A8.975 8.975 0 005.984 5.83c-2.533 2.536-3.33 6.436-1.962 9.764 1.022 2.487-.653 4.246-2.34 6.022-.599.63-1.199 1.259-1.682 1.925l7.62-6.815"/>
+    </g>
+  </g>
+  <text x="76.0" y="200" font-size="12" fill="#dce6e5" font-weight="500" text-anchor="middle">Grok</text>
+  <g transform="translate(164.0 161)" color="#58cc66" fill="#58cc66">
+    <g fill="#58cc66">
+      <path xmlns="http://www.w3.org/2000/svg" d="M8.691 2.188C3.891 2.188 0 5.476 0 9.53c0 2.212 1.17 4.203 3.002 5.55a.59.59 0 0 1 .213.665l-.39 1.48c-.019.07-.048.141-.048.213 0 .163.13.295.29.295a.326.326 0 0 0 .167-.054l1.903-1.114a.864.864 0 0 1 .717-.098 10.16 10.16 0 0 0 2.837.403c.276 0 .543-.027.811-.05-.857-2.578.157-4.972 1.932-6.446 1.703-1.415 3.882-1.98 5.853-1.838-.576-3.583-4.196-6.348-8.596-6.348zM5.785 5.991c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178A1.17 1.17 0 0 1 4.623 7.17c0-.651.52-1.18 1.162-1.18zm5.813 0c.642 0 1.162.529 1.162 1.18a1.17 1.17 0 0 1-1.162 1.178 1.17 1.17 0 0 1-1.162-1.178c0-.651.52-1.18 1.162-1.18zm5.34 2.867c-1.797-.052-3.746.512-5.28 1.786-1.72 1.428-2.687 3.72-1.78 6.22.942 2.453 3.666 4.229 6.884 4.229.826 0 1.622-.12 2.361-.336a.722.722 0 0 1 .598.082l1.584.926a.272.272 0 0 0 .14.047c.134 0 .24-.111.24-.247 0-.06-.023-.12-.038-.177l-.327-1.233a.582.582 0 0 1-.023-.156.49.49 0 0 1 .201-.398C23.024 18.48 24 16.82 24 14.98c0-3.21-2.931-5.837-6.656-6.088V8.89c-.135-.01-.27-.027-.407-.03zm-2.53 3.274c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.97-.982zm4.844 0c.535 0 .969.44.969.982a.976.976 0 0 1-.969.983.976.976 0 0 1-.969-.983c0-.542.434-.982.969-.982z"/>
+    </g>
+  </g>
+  <text x="176.0" y="200" font-size="12" fill="#dce6e5" font-weight="500" text-anchor="middle">WeChat</text>
+  <g transform="translate(264.0 161)" color="#86e8c0" fill="#86e8c0">
+    <rect x="1" y="1" width="22" height="22" rx="6" fill="#173d35" stroke="#86e8c0"/>
+    <text x="12" y="17" font-size="15" font-weight="800" text-anchor="middle" fill="#86e8c0">n.</text>
+  </g>
+  <text x="276.0" y="200" font-size="12" fill="#dce6e5" font-weight="500" text-anchor="middle">Neo Mobile</text>
+  <path d="M41 224H311" stroke="#344850"/>
+  <rect x="37.0" y="239" width="78" height="63" rx="10" fill="#172a31" stroke="#3b5059"/>
+  <g transform="translate(63.0 248)" fill="none" stroke="#86e8c0" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="2" y="3" width="22" height="16" rx="3"/>
+    <path d="M2 8H24"/>
+  </g>
+  <text x="76.0" y="287" fill="#eef4f2" font-size="14" font-weight="600" text-anchor="middle">Web</text>
+  <rect x="137.0" y="239" width="78" height="63" rx="10" fill="#172a31" stroke="#3b5059"/>
+  <g transform="translate(163.0 248)" fill="none" stroke="#86e8c0" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+    <rect x="7" y="1" width="12" height="22" rx="3"/>
+    <path d="M11 19H15"/>
+  </g>
+  <text x="176.0" y="287" fill="#eef4f2" font-size="14" font-weight="600" text-anchor="middle">Mobile</text>
+  <rect x="237.0" y="239" width="78" height="63" rx="10" fill="#172a31" stroke="#3b5059"/>
+  <g transform="translate(263.0 248)" fill="none" stroke="#86e8c0" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+    <path d="M3 3H23V17H12L5 22V17H3Z"/>
+    <path d="M8 8H18M8 12H15"/>
+  </g>
+  <text x="276.0" y="287" fill="#eef4f2" font-size="14" font-weight="600" text-anchor="middle">Chat</text>
+  <path d="M326 195H374" fill="none" stroke="#86e8c0" stroke-width="1.6" marker-end="url(#a)"/>
   <rect x="374" y="114" width="292" height="150" rx="16" fill="#26363e" stroke="#6b8189"/>
   <rect x="383" y="123" width="274" height="132" rx="10" fill="#102c28" stroke="#527c6e"/>
   <text x="520.0" y="184.0" fill="#86e8c0" font-size="48" font-weight="800" text-anchor="middle">neo.</text>
