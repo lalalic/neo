@@ -13,7 +13,13 @@ requires:
 After installing the daemon-service-manage skill, run `events-bus setup`.
 It declares exactly `events-bus/nats` and `events-bus/history` through
 `serviceman`. Verify with `events-bus health`. Use the owning service
-manager for coordinated restarts.
+manager for coordinated restarts. First setup resolves an installed NATS
+binary or downloads a version-pinned, SHA256-verified official executable to
+`~/.local/share/events-bus/bin/` (user-owned, no Homebrew or root required).
+macOS 11/12 uses the Big Sur-compatible pinned release; macOS 13+ and Linux
+use the newer pin. A user-provided `NATS_SERVER_BIN` takes precedence and must
+pass the version probe. The download/install is owned by this Skill, not by
+Neo.app or serviceman.
 
 ## Generic publication
 

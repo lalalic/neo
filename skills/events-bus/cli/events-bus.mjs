@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEventsBusCore } from '../core/events-core.mjs';
 import { resolveRuntimeConfig, writeRuntimeConfig } from '../core/config.mjs';
+import { ensureNatsServer } from '../scripts/install-nats-server.mjs';
 
 const [,,command,...rest]=process.argv;
 const config=resolveRuntimeConfig();
@@ -28,8 +29,8 @@ try {
   } else if (command==='setup') {
     writeRuntimeConfig(config);
     const here=path.dirname(fileURLToPath(import.meta.url)); const api=path.resolve(here,'../api/server.mjs');
-    const natsBin=arg('--nats-bin', process.env.NATS_SERVER_BIN || '/opt/homebrew/opt/nats-server/bin/nats-server');
-    if (!fs.existsSync(natsBin)) throw new Error(`nats-server not found: ${natsBin}`);
+    const natsOverride = arg('--nats-bin');
+    const natsBin = ensureNatsServer({env: {...process.env, ...(natsOverride ? {NATS_SERVER_BIN: natsOverride} : {})}});
     const serviceManager = process.env.SERVICEMAN_BIN || 'serviceman';
     const define = (service, executable, args) => {
       const result = spawnSync(serviceManager, ['define','--skill','events-bus','--service',service,'--apply','--',executable,...args], {stdio:'inherit'});
