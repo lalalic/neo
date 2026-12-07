@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 590" role="img" aria-labelledby="title desc" font-family="system-ui,-apple-system,BlinkMacSystemFont,sans-serif">
+  <title id="title">Work with Neo from anywhere</title>
+  <desc id="desc">Connect from web, mobile or chat platforms to Neo on your Mac, where it works on your projects, missions and apps.</desc>
+  <defs>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse">
+      <path d="M1 1L6 4 1 7" fill="none" stroke="#86e8c0" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M1 1L6 4 1 7" fill="none" stroke="#e8bd7c" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#40535b" opacity=".32"/>
+    </pattern>
+  </defs>
+  <rect width="360" height="590" rx="22" fill="#101920"/>
+  <rect x="1" y="1" width="358" height="588" rx="22" fill="url(#grid)" stroke="#293940"/>
+  <text x="180" y="35" fill="#a9bac1" font-size="17" font-weight="500" text-anchor="middle">Connect from anywhere</text>
+  <rect x="20" y="52" width="100" height="86" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(54 64) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="2" y="4" width="28" height="22" rx="3"/>
+    <path d="M2 11H30M7 7.5H8M12 7.5H13M17 7.5H18"/>
+  </g>
+  <text x="70" y="118" fill="#eef4f2" font-size="16" font-weight="600" text-anchor="middle">Web</text>
+  <path d="M70 138V160H180V193" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <rect x="130" y="52" width="100" height="86" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(164 64) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="8" y="1" width="16" height="30" rx="4"/>
+    <path d="M13 5H19M14 27H18"/>
+  </g>
+  <text x="180" y="118" fill="#eef4f2" font-size="16" font-weight="600" text-anchor="middle">Mobile</text>
+  <path d="M180 138V160H180V193" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <rect x="240" y="52" width="100" height="86" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(274 64) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 4H27Q30 4 30 8V21Q30 25 26 25H15L6 30V25Q2 25 2 21V8Q2 4 5 4Z"/>
+    <path d="M9 14H23M9 19H19"/>
+  </g>
+  <text x="290" y="118" fill="#eef4f2" font-size="16" font-weight="600" text-anchor="middle">Chat</text>
+  <path d="M290 138V160H180V193" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <rect x="54" y="193" width="252" height="128" rx="16" fill="#26363e" stroke="#6b8189"/>
+  <rect x="63" y="202" width="234" height="110" rx="10" fill="#102c28" stroke="#527c6e"/>
+  <text x="180.0" y="252.0" fill="#86e8c0" font-size="48" font-weight="800" text-anchor="middle">neo.</text>
+  <text x="180.0" y="285.0" fill="#eef4f2" font-size="19" font-weight="600" text-anchor="middle">On your Mac</text>
+  <path d="M42 321H318L304 333H56Z" fill="#40545e" stroke="#6b8189"/>
+  <path d="M180 333V360" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <text x="180" y="382" fill="#a9bac1" font-size="17" font-weight="500" text-anchor="middle">Your real work</text>
+  <rect x="28" y="398" width="304" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(44 409.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2 8V26H30V10H16L12 5H2Z"/>
+  </g>
+  <text x="89" y="425.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Projects</text>
+  <text x="89" y="444.0" fill="#a9bac1" font-size="12" font-weight="400" text-anchor="start">Build and create</text>
+  <rect x="28" y="459" width="304" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(44 470.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="16" cy="16" r="13"/>
+    <circle cx="16" cy="16" r="8"/>
+    <circle cx="16" cy="16" r="3"/>
+  </g>
+  <text x="89" y="486.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Missions</text>
+  <text x="89" y="505.0" fill="#a9bac1" font-size="12" font-weight="400" text-anchor="start">Achieve your goals</text>
+  <rect x="28" y="520" width="304" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(44 531.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="3" width="11" height="11" rx="2"/>
+    <rect x="18" y="3" width="11" height="11" rx="2"/>
+    <rect x="3" y="18" width="11" height="11" rx="2"/>
+    <rect x="18" y="18" width="11" height="11" rx="2"/>
+  </g>
+  <text x="89" y="547.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Apps</text>
+  <text x="89" y="566.0" fill="#a9bac1" font-size="12" font-weight="400" text-anchor="start">Files, browser &amp; devices</text>
+</svg>

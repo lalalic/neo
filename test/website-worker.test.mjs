@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, {isWebsiteAsset,upstreamURL} from '../website-worker.mjs';
 test('Neo homepage assets retain their existing routes',()=>{
-  for (const route of ['/', '/setup/', '/setup/index.html', '/style.css', '/neo-local.svg'])
+  for (const route of ['/', '/setup/', '/setup/index.html', '/style.css', '/neo-local.svg', '/neo-work.svg', '/neo-work-mobile.svg', '/neo-mission.svg', '/neo-mission-mobile.svg'])
     assert.equal(isWebsiteAsset(route), true);
   for (const route of ['/mcp', '/mcp/rest/a', '/authorize', '/token', '/register',
       '/.well-known/oauth-protected-resource/mcp', '/dashboard/', '/relay/api/events', '/vnc'])

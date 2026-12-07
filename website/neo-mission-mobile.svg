@@ -1,0 +1,79 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 746" role="img" aria-labelledby="title desc" font-family="system-ui,-apple-system,BlinkMacSystemFont,sans-serif">
+  <title id="title">How Neo runs a mission</title>
+  <desc id="desc">A mission becomes a plan and task graph; agents execute in parallel, reviews verify results and approved work is delivered. Blocked steps are troubleshot with a local LLM, retried when resolved or escalated to you by phone, Neo Mobile or WeChat.</desc>
+  <defs>
+    <marker id="a" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto-start-reverse">
+      <path d="M1 1L6 4 1 7" fill="none" stroke="#86e8c0" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <marker id="b" markerWidth="8" markerHeight="8" refX="6" refY="4" orient="auto">
+      <path d="M1 1L6 4 1 7" fill="none" stroke="#e8bd7c" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+    <pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#40535b" opacity=".32"/>
+    </pattern>
+  </defs>
+  <rect width="360" height="746" rx="22" fill="#101920"/>
+  <rect x="1" y="1" width="358" height="744" rx="22" fill="url(#grid)" stroke="#293940"/>
+  <text x="180" y="33" fill="#86e8c0" font-size="18" font-weight="700" text-anchor="middle">Your project or mission</text>
+  <rect x="42" y="52" width="276" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(58 63.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="16" cy="16" r="13"/>
+    <circle cx="16" cy="16" r="8"/>
+    <circle cx="16" cy="16" r="3"/>
+  </g>
+  <text x="103" y="85.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Goal</text>
+  <path d="M180 106V116" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <rect x="42" y="119" width="276" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(58 130.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="11" y="2" width="10" height="8" rx="2"/>
+    <rect x="2" y="22" width="10" height="8" rx="2"/>
+    <rect x="20" y="22" width="10" height="8" rx="2"/>
+    <path d="M16 10V16H7V22M16 16H25V22"/>
+  </g>
+  <text x="103" y="152.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Plan / DAG</text>
+  <path d="M180 173V183" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <rect x="42" y="186" width="276" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(58 197.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="8" cy="9" r="4"/>
+    <circle cx="24" cy="9" r="4"/>
+    <path d="M1 25V21Q1 16 8 16T15 21V25M17 25V21Q17 16 24 16T31 21V25"/>
+  </g>
+  <text x="103" y="219.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Agents work</text>
+  <path d="M180 240V250" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <rect x="42" y="253" width="276" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(58 264.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="16" cy="16" r="13"/>
+    <path d="M9 16L14 21 23 11"/>
+  </g>
+  <text x="103" y="286.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Review</text>
+  <path d="M180 307V317" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" marker-end="url(#a)"/>
+  <rect x="42" y="320" width="276" height="54" rx="12" fill="#17242c" stroke="#3b5059"/>
+  <g transform="translate(58 331.0) scale(1)" fill="none" stroke="#86e8c0" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 17V28H28V17M16 23V3M8 11L16 3 24 11"/>
+  </g>
+  <text x="103" y="353.0" fill="#eef4f2" font-size="17" font-weight="600" text-anchor="start">Publish / deliver</text>
+  <text x="180" y="394" fill="#a9bac1" font-size="13" font-weight="400" text-anchor="middle">Publish when approved</text>
+  <path d="M318 280H337V440H180V465" fill="none" stroke="#e8bd7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5" marker-end="url(#b)"/>
+  <text x="180" y="433" fill="#e8bd7c" font-size="14" font-weight="500" text-anchor="middle">Blocked or failed</text>
+  <rect x="42" y="465" width="276" height="86" rx="12" fill="#25251f" stroke="#8f744a"/>
+  <g transform="translate(54 480) scale(1)" fill="none" stroke="#e8bd7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M28 13A12 12 0 1 0 27 22M28 4V13H19"/>
+    <path d="M11 16H21M16 11V21"/>
+  </g>
+  <text x="98" y="489" fill="#eef4f2" font-size="18" font-weight="600" text-anchor="start">Troubleshoot</text>
+  <text x="98" y="512" fill="#e8bd7c" font-size="13" font-weight="400" text-anchor="start">Local LLM diagnoses</text>
+  <text x="98" y="530" fill="#e8bd7c" font-size="13" font-weight="400" text-anchor="start">and recovers</text>
+  <path d="M42 508H19V213H42" fill="none" stroke="#e8bd7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5" marker-end="url(#b)"/>
+  <text x="29" y="442" fill="#e8bd7c" font-size="12" font-weight="500" text-anchor="start">Retry</text>
+  <path d="M180 551V593" fill="none" stroke="#e8bd7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5" marker-end="url(#b)"/>
+  <text x="193" y="578" fill="#e8bd7c" font-size="13" font-weight="500" text-anchor="start">Needs you</text>
+  <rect x="42" y="603" width="276" height="76" rx="12" fill="#25251f" stroke="#8f744a"/>
+  <g transform="translate(54 618) scale(1)" fill="none" stroke="#e8bd7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="16" cy="8" r="5"/>
+    <path d="M5 29V23Q5 17 16 17T27 23V29"/>
+  </g>
+  <text x="98" y="627" fill="#eef4f2" font-size="18" font-weight="600" text-anchor="start">Escalate to you</text>
+  <text x="98" y="650" fill="#e8bd7c" font-size="13" font-weight="400" text-anchor="start">Phone · Neo Mobile · WeChat</text>
+  <path d="M180 679V711H19V508" fill="none" stroke="#e8bd7c" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 5" marker-end="url(#b)"/>
+  <text x="180" y="731" fill="#e8bd7c" font-size="13" font-weight="400" text-anchor="middle">Your input helps Neo continue</text>
+</svg>

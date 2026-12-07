@@ -2,6 +2,7 @@
 // Neo.app owns the origin and OAuth; this edge only routes transport.
 const webAssets = new Set([
   '/', '/index.html', '/style.css', '/neo-local.svg', '/neo-system.svg',
+  '/neo-work.svg', '/neo-work-mobile.svg', '/neo-mission.svg', '/neo-mission-mobile.svg',
   '/robots.txt', '/sitemap.xml', '/favicon.ico', '/setup', '/setup/',
   '/setup/index.html', '/setup/setup.css'
 ]);
