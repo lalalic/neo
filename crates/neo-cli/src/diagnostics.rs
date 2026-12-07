@@ -1,3 +1,4 @@
+use crate::working_node;
 use serde_json::{json, Value};
 use std::process::{Command, Output};
 
@@ -43,6 +44,9 @@ pub fn run(category: &str, args: &[String]) -> Result<(String, i32), String> {
         "mcp_federation":"not_checked",
         "node":node,"python":python,
     });
+    if category == "status" {
+        value["working_node"] = working_node::discover();
+    }
     if category == "doctor" {
         let mut remediation = Vec::new();
         if !gateway {

@@ -22,7 +22,9 @@ const ALLOWED_COMPUTER: &[&str] = &[
 ];
 
 fn deployment_path() -> Result<PathBuf, String> {
-    Ok(neo_paths::NeoPaths::resolve()?.app_data().join("deployment.json"))
+    Ok(neo_paths::NeoPaths::resolve()?
+        .app_data()
+        .join("deployment.json"))
 }
 pub(crate) fn local_endpoint() -> Result<String, String> {
     let path = deployment_path()?;
@@ -42,14 +44,19 @@ pub(crate) fn local_endpoint() -> Result<String, String> {
     let port = if parsed == 9224 { 6767 } else { parsed };
     Ok(format!("http://127.0.0.1:{port}/mcp"))
 }
-fn rpc(method: &str, params: &Value, is_computer: bool) -> Result<Value, String> {
+fn rpc_with_timeout(
+    method: &str,
+    params: &Value,
+    is_computer: bool,
+    timeout: Duration,
+) -> Result<Value, String> {
     let endpoint = local_endpoint()?;
     if !endpoint.starts_with("http://127.0.0.1:") || !endpoint.ends_with("/mcp") {
         return Err("Neo CLI MCP requires a local Neo.app listener".into());
     }
     let request = json!({"jsonrpc":"2.0","id":1,"method":method,"params":params});
     let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_secs(120)))
+        .timeout_global(Some(timeout))
         .max_redirects(0)
         .max_redirects_will_error(true)
         .http_status_as_error(false)
@@ -88,6 +95,28 @@ fn rpc(method: &str, params: &Value, is_computer: bool) -> Result<Value, String>
     }
     Ok(decoded["result"].clone())
 }
+fn rpc(method: &str, params: &Value, is_computer: bool) -> Result<Value, String> {
+    rpc_with_timeout(method, params, is_computer, Duration::from_secs(120))
+}
+
+// Read-only cluster observations for diagnostics. Never install, pair, or
+// start nodes while trying to guess where the user is working.
+pub fn cluster_command(command: &str) -> Result<Value, String> {
+    let result = rpc_with_timeout(
+        "tools/call",
+        &json!({"name":"cluster","arguments":{"command":command}}),
+        false,
+        Duration::from_secs(4),
+    )?;
+    if result["isError"] == true {
+        return Err("Neo Cluster rejected read-only query".into());
+    }
+    let text = result["content"][0]["text"]
+        .as_str()
+        .ok_or("Neo Cluster returned no text")?;
+    serde_json::from_str(text).map_err(|_| "Neo Cluster returned invalid JSON".into())
+}
+
 fn argument_file(path: &str) -> Result<Value, String> {
     if path.is_empty() || path.starts_with('-') {
         return Err("--args-file requires a file path".into());

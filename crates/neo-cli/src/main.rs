@@ -3,6 +3,7 @@ mod bootstrap;
 mod diagnostics;
 mod project;
 mod skill;
+mod working_node;
 use neo_harness_cli::workspace;
 mod xchat_builder;
 
@@ -171,7 +172,10 @@ fn run(args: &[String]) -> Result<i32, String> {
         }
         "escalation" if rest.first().is_some_and(|s| s == "notify") => {
             let value = neo_harness_cli::escalation_notify::run(&rest[1..])?;
-            println!("{}", serde_json::to_string(&value).map_err(|e| e.to_string())?);
+            println!(
+                "{}",
+                serde_json::to_string(&value).map_err(|e| e.to_string())?
+            );
             Ok(0)
         }
         "escalation" if rest == ["--help"] || rest == ["-h"] => {
