@@ -1,10 +1,10 @@
-# Neo — Your personal AI, on your Mac.
+# Neo — Your Personal AI OS, on your Mac.
 
 **Mission-first. Project-first. Local-first.**
 
-Your mission. Your projects. Your computer.
+Connect from anywhere. Run your projects. Pursue your missions.
 
-Neo is a personal AI agent system designed to pursue long-term missions, organize work around projects, and deliver real-world outcomes on your own Mac. Instead of requiring a separate cloud desktop, Neo brings agents to the workspace you already use: your files, browser, applications and connected devices.
+Neo is a Personal AI OS: an AI operating layer on top of macOS that coordinates agents, projects, workflows, knowledge and tools to pursue your missions and deliver real-world outcomes. It runs on your Mac rather than replacing macOS. Instead of requiring a separate cloud desktop, Neo brings agents to the workspace you already use: your files, browser, applications and connected devices.
 
 ## Three principles
 
