@@ -52,7 +52,7 @@ This repository is the public **Neo Harness source**: CLI, bootstrap/discovery t
 
 ## Homepage deployment
 
-The public homepage at https://neo.qili2.com/ is served by Cloudflare Workers Static Assets. From the repository root, deploy the `website/` directory with `wrangler deploy --config wrangler.neo-homepage.json`. The existing Pages address is a legacy preview, not the production deployment target. The authenticated Neo MCP hostname is independent.
+The public homepage at https://neo.qili2.com/ is served by Cloudflare Workers Static Assets. From the repository root, deploy the `website/` directory with `wrangler deploy --config wrangler.neo-homepage.json`. The existing Pages address is a legacy preview, not the production deployment target. The same public hostname serves authenticated Neo MCP at https://neo.qili2.com/mcp: the Worker dispatches non-homepage routes to the owner-operated tunnel origin neo-origin.qili2.com. Do not route the homepage custom domain directly to a tunnel, and do not expose any unauthenticated MCP fallback.
 
 ## Native Rust CLI
 

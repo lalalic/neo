@@ -3,6 +3,19 @@
   "compatibility_date": "2026-12-06",
   "workers_dev": false,
   "preview_urls": false,
-  "assets": {"directory": "./website"},
-  "routes": [{"pattern": "neo.qili2.com", "custom_domain": true}]
+  "assets": {
+    "directory": "./website",
+    "binding": "ASSETS",
+    "run_worker_first": true
+  },
+  "routes": [
+    {
+      "pattern": "neo.qili2.com",
+      "custom_domain": true
+    }
+  ],
+  "main": "website-worker.mjs",
+  "vars": {
+    "NEO_TUNNEL_ORIGIN": "https://neo-origin.qili2.com"
+  }
 }

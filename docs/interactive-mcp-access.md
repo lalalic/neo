@@ -1,6 +1,6 @@
 # Interactive Neo MCP access
 
-Neo supports an MCP POST interface and a separate REST GET adapter. The external web-chat bootstrap is now **provider-specific**: Z.ai uses `bootstrap with neoy.qili2.com/files/z-chat/bootstrap.md` (MCP tools only), while DeepSeek uses `bootstrap with neoy.qili2.com/files/deepseek/bootstrap.md` (REST GET only). Both require real network tools and load `xchat-orchestrator` after verified Neo access. No Relay Job is created by bootstrap.
+Neo supports an MCP POST interface and a separate REST GET adapter. The external web-chat bootstrap is now **provider-specific**: Z.ai uses `bootstrap with neo.qili2.com/files/z-chat/bootstrap.md` (MCP tools only), while DeepSeek uses `bootstrap with neo.qili2.com/files/deepseek/bootstrap.md` (REST GET only). Both require real network tools and load `xchat-orchestrator` after verified Neo access. No Relay Job is created by bootstrap.
 
 ## Issue a short-lived credential
 
@@ -32,7 +32,7 @@ An interactive cloud agent must use its *actual* HTTP tool, not merely output cu
 For example, with `NEO_ACCESS_TOKEN` supplied privately within the same command:
 
 ```sh
-curl -sS --max-time 20 https://neoy.qili2.com/mcp   -H 'Content-Type: application/json'   -H 'Accept: application/json, text/event-stream'   -H "Authorization: Bearer $NEO_ACCESS_TOKEN"   --data-binary '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+curl -sS --max-time 20 https://neo.qili2.com/mcp   -H 'Content-Type: application/json'   -H 'Accept: application/json, text/event-stream'   -H "Authorization: Bearer $NEO_ACCESS_TOKEN"   --data-binary '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
 Next use `tools/call` `status`, then `tools/call` `shell` with `command=exec` and `args.command=neo bootstrap` **on Neo Master**. Discover `xchat-orchestrator` in the returned Skill catalog and read its actual `SKILL.md` using Neo `fs` or `shell`. Loading the Skill is required for this **explicit web-chat starter**; it does not itself authorize a Relay Job or source changes. Distinguish the cloud tool filesystem from the Neo Master filesystem.
@@ -45,7 +45,7 @@ For an authorized interactive web chat that can make a real POST request, while 
 
 ```sh
 # Supply the current short-lived token within this SAME Bash invocation.
-curl --fail-with-body -sS --max-time 20 -X POST https://neoy.qili2.com/token/renew \
+curl --fail-with-body -sS --max-time 20 -X POST https://neo.qili2.com/token/renew \
   -H "Authorization: Bearer $NEO_ACCESS_TOKEN" \
   -H 'Accept: application/json'
 ```
@@ -64,7 +64,7 @@ Successful revocation removes the private file. Expiration after one hour is the
 
 The canonical general rules are `neo bootstrap` (including Global AGENTS.md, XChat Harness and the live Skill catalog). This guide describes generic OAuth and HTTPS MCP mechanics.
 
-Two public web-chat adapters have separate URLs and transports: **Z.ai MCP** at `docs/z-chat/bootstrap.md` → `https://neoy.qili2.com/files/z-chat/bootstrap.md`, and **DeepSeek REST GET** at `docs/deepseek/bootstrap.md` → `https://neoy.qili2.com/files/deepseek/bootstrap.md`. Keep them separate: no REST fallback in the Z.ai file and no MCP POST in the DeepSeek file. Both public documents contain no credentials, require a private owner-provided short-lived token, and after verified Neo bootstrap load the discovered `xchat-orchestrator` Skill on Neo Master. The public read-only mounts are `setup files mount z-chat /Users/chengli/Workspace/neo/docs/z-chat` and `setup files mount deepseek /Users/chengli/Workspace/neo/docs/deepseek`. A public unauthenticated GET must be verified after publishing.
+Two public web-chat adapters have separate URLs and transports: **Z.ai MCP** at `docs/z-chat/bootstrap.md` → `https://neo.qili2.com/files/z-chat/bootstrap.md`, and **DeepSeek REST GET** at `docs/deepseek/bootstrap.md` → `https://neo.qili2.com/files/deepseek/bootstrap.md`. Keep them separate: no REST fallback in the Z.ai file and no MCP POST in the DeepSeek file. Both public documents contain no credentials, require a private owner-provided short-lived token, and after verified Neo bootstrap load the discovered `xchat-orchestrator` Skill on Neo Master. The public read-only mounts are `setup files mount z-chat /Users/chengli/Workspace/neo/docs/z-chat` and `setup files mount deepseek /Users/chengli/Workspace/neo/docs/deepseek`. A public unauthenticated GET must be verified after publishing.
 
 No remote worker should fabricate Relay source IDs or task lifecycle events in an interactive chat. No automatic refresh or permanent user session is implied.
 

@@ -37,8 +37,8 @@ class XChatHarnessContractTests(unittest.TestCase):
         self.assertIn("references/external-child-bootstrap.md", BOOTSTRAP)
         self.assertIn("different AI website", ref)
         self.assertIn("Generic WebHelm platform Actions", ref)
-        self.assertIn("neoy.qili2.com/files/z-chat/bootstrap.md", ref)
-        self.assertIn("neoy.qili2.com/files/deepseek/bootstrap.md", ref)
+        self.assertIn("neo.qili2.com/files/z-chat/bootstrap.md", ref)
+        self.assertIn("neo.qili2.com/files/deepseek/bootstrap.md", ref)
         self.assertIn("neo mcp token issue", ref)
         self.assertIn("Only after verification", ref)
         self.assertIn("same verified child thread", ref)
@@ -47,7 +47,7 @@ class XChatHarnessContractTests(unittest.TestCase):
         self.assertIn("NEO_AUTH_REQUIRED", deepseek)
         self.assertIn("MCP `tools/list` / `tools/call`", ref)
         self.assertIn("REST GET", ref)
-        self.assertNotIn("neoy.qili2.com", BOOTSTRAP)
+        self.assertNotIn("neo.qili2.com", BOOTSTRAP)
 
     def test_chatgpt_submission_is_discovered_through_webhelm(self):
         self.assertIn("use the discovered `webhelm` Skill and its platform Action contracts", BOOTSTRAP)

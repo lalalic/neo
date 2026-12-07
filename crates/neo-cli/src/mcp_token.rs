@@ -17,7 +17,7 @@ use std::{
 };
 use url::Url;
 
-const DEFAULT_ORIGIN: &str = "https://neoy.qili2.com";
+const DEFAULT_ORIGIN: &str = "https://neo.qili2.com";
 const CALLBACK: &str = "http://127.0.0.1:8765/neo/oauth/callback";
 const DEFAULT_CLIENT: &str = "Neo interactive MCP client";
 const NOTE:&str="Read the private file locally. Do not paste the token into public logs, a repository, or shared bootstrap instructions.";

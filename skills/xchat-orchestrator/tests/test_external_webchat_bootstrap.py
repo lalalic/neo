@@ -10,8 +10,8 @@ Z = (ROOT / "docs/z-chat/bootstrap.md").read_text(encoding="utf-8")
 DEEPSEEK = (ROOT / "docs/deepseek/bootstrap.md").read_text(encoding="utf-8")
 PARENT = (ROOT / "skills/xchat-orchestrator/references/external-child-bootstrap.md").read_text(encoding="utf-8")
 OPERATOR = (ROOT / "docs/interactive-mcp-access.md").read_text(encoding="utf-8")
-Z_START = "bootstrap with neoy.qili2.com/files/z-chat/bootstrap.md"
-DEEPSEEK_START = "bootstrap with neoy.qili2.com/files/deepseek/bootstrap.md"
+Z_START = "bootstrap with neo.qili2.com/files/z-chat/bootstrap.md"
+DEEPSEEK_START = "bootstrap with neo.qili2.com/files/deepseek/bootstrap.md"
 
 
 class ExternalWebchatBootstrapTests(unittest.TestCase):
@@ -21,13 +21,13 @@ class ExternalWebchatBootstrapTests(unittest.TestCase):
         for text in (PARENT, OPERATOR):
             self.assertIn(Z_START, text)
             self.assertIn(DEEPSEEK_START, text)
-        self.assertIn("https://neoy.qili2.com/files/z-chat/bootstrap.md", Z)
-        self.assertIn("https://neoy.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
+        self.assertIn("https://neo.qili2.com/files/z-chat/bootstrap.md", Z)
+        self.assertIn("https://neo.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
 
     def test_z_uses_mcp_tools_only_no_rest(self):
         self.assertIn('"method":"tools/list"', Z)
         self.assertIn('"method":"tools/call"', Z)
-        self.assertIn("https://neoy.qili2.com/mcp", Z)
+        self.assertIn("https://neo.qili2.com/mcp", Z)
         self.assertIn("Authorization: Bearer <TOKEN>", Z)
         self.assertNotIn("/mcp/rest/", Z)
         self.assertNotIn("/files/deepseek/", Z)
@@ -36,7 +36,7 @@ class ExternalWebchatBootstrapTests(unittest.TestCase):
     def test_deepseek_uses_rest_get_only_no_mcp_post(self):
         self.assertIn("REST GET only", DEEPSEEK)
         self.assertIn("GET-only", DEEPSEEK)
-        self.assertIn("https://neoy.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
+        self.assertIn("https://neo.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
         self.assertIn("/mcp/rest/<TOKEN>/status", DEEPSEEK)
         self.assertIn("NEO_TOOL_UNAVAILABLE", DEEPSEEK)
         self.assertNotIn('"method":"tools/list"', DEEPSEEK)

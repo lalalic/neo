@@ -10,8 +10,8 @@
 
 | Child | First message | Only supported Neo transport in its bootstrap |
 | --- | --- | --- |
-| Z.ai (`chat.z.ai`) | `bootstrap with neoy.qili2.com/files/z-chat/bootstrap.md` | MCP `tools/list` / `tools/call` over HTTP POST |
-| DeepSeek (`chat.deepseek.com`) | `bootstrap with neoy.qili2.com/files/deepseek/bootstrap.md` | REST GET `/mcp/rest/<TOKEN>/<tool>` |
+| Z.ai (`chat.z.ai`) | `bootstrap with neo.qili2.com/files/z-chat/bootstrap.md` | MCP `tools/list` / `tools/call` over HTTP POST |
+| DeepSeek (`chat.deepseek.com`) | `bootstrap with neo.qili2.com/files/deepseek/bootstrap.md` | REST GET `/mcp/rest/<TOKEN>/<tool>` |
 
 For any other provider, inspect its actual network tools and choose or create a supported provider-specific bootstrap; do not infer MCP or REST availability from the name.
 

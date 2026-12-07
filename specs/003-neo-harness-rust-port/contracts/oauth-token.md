@@ -12,7 +12,7 @@
   retain the original strict CLI argument exclusions.
 - The optional `NEO_MCP_ORIGIN` and `NEO_MCP_OPERATOR_TOKEN_FILE` are used only
   when explicit issuance or revocation is requested. Default issuer is
-  `https://neoy.qili2.com`, and the operator credential is read only for
+  `https://neo.qili2.com`, and the operator credential is read only for
   issuance, from a trusted local file. HTTPS-only, no URL credentials or paths.
 - PKCE generates a cryptographically random 32-byte verifier, derives the
   SHA-256 base64url challenge, and creates an independent random 18-byte state.
