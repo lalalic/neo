@@ -20,3 +20,5 @@ main.setup{display:flex;flex-direction:column;align-items:center;max-width:560px
 .setup-feedback[data-phase="attention"]{border-color:#b78a54;background:#2a251d}
 .setup-feedback strong{display:block;margin-bottom:5px}
 .setup-feedback p{font-size:14px;margin:0}
+
+.setup-loading-help{display:block;margin-top:8px;font-size:12px;line-height:1.5;color:#a5b6b9}

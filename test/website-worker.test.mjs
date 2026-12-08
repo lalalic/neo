@@ -36,6 +36,8 @@ test('setup selector is populated only by Neo.app and has no static platform gue
   assert.doesNotMatch(html,/data-platform="z"/);
   assert.match(html,/id="platforms"/);
   assert.match(html,/Loading platforms from Neo\.app/);
+  assert.match(html,/Opened this page directly\?/);
+  assert.match(html,/Connect Neo to/);
   assert.match(html,/setup\/setup\.js/);
   assert.match(script,/neo:setup-catalog/);
   assert.match(script,/neo\.setup\.catalog\.v1/);
