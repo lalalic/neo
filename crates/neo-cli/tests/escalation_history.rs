@@ -214,3 +214,38 @@ fn failed_attempt_view_joins_exact_retry_input_and_omits_successes() {
     assert!(filtered.status.success());
     assert_eq!(serde_json::from_slice::<Value>(&filtered.stdout).unwrap().as_array().unwrap().len(), 1);
 }
+
+#[cfg(unix)]
+#[test]
+fn local_html_report_is_private_and_raw_input_is_opt_in_and_escaped() {
+    use neo_harness_cli::escalation_ledger as ledger;
+    let f = Fixture::new();
+    f.seed();
+    let raw = "PRIVATE_RAW_FIXTURE\n<script>alert(1)</script>\n  & exact whitespace\n";
+    let token = ledger::begin(raw, Path::new("/tmp/private"), None, &f.challenges,
+        "2026-12-08T00:00:00.000Z", "44444444-4444-4444-4444-444444444444").unwrap();
+    ledger::finish(&token, &json!({"status":"failed"}), "result_parsing",
+        Some("Invalid local notification report"), "2026-12-08T00:01:00.000Z", None, None).unwrap();
+    for include_raw in [false, true] {
+        let mut args = vec!["report", "--no-open"];
+        if include_raw { args.push("--include-raw"); }
+        let out = f.invoke(&args);
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+        let path = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
+        assert!(path.starts_with(f.challenges.parent().unwrap().join("reports")));
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
+        let html = fs::read_to_string(path).unwrap();
+        assert!(html.contains("Content-Security-Policy"));
+        assert!(html.contains("invalid_notification_report"));
+        assert!(html.contains("Experience library"));
+        assert!(!html.contains("<script>"));
+        if include_raw {
+            assert!(html.contains("PRIVATE_RAW_FIXTURE\n&lt;script&gt;alert(1)&lt;/script&gt;\n  &amp; exact whitespace\n"));
+        } else {
+            assert!(!html.contains("PRIVATE_RAW_FIXTURE"));
+            assert!(!html.contains("&lt;script&gt;alert(1)"));
+        }
+    }
+    assert!(!f.invoke(&["report","--invalid"]).status.success());
+}

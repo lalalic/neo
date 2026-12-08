@@ -98,7 +98,7 @@ fn sorted_paths(dir: &Path) -> Result<Vec<PathBuf>, String> {
     items.sort();
     Ok(items)
 }
-fn cases(limit: usize, query: &str) -> Result<Value, String> {
+pub(crate) fn cases(limit: usize, query: &str) -> Result<Value, String> {
     let dir = private_root("NEO_ESCALATION_CASES_DIR", "cases")?;
     if !root_if_exists(&dir, false)? {
         return Ok(json!([]));
@@ -154,7 +154,7 @@ fn event_rank(v: &Value) -> u8 {
         _ => 3,
     }
 }
-fn challenges(limit: usize, query: &str) -> Result<Value, String> {
+pub(crate) fn challenges(limit: usize, query: &str) -> Result<Value, String> {
     let dir = private_root("NEO_ESCALATION_CHALLENGES_DIR", "challenges")?;
     if !root_if_exists(&dir, true)? {
         return Ok(json!([]));
@@ -254,6 +254,10 @@ fn challenges(limit: usize, query: &str) -> Result<Value, String> {
 /// attempt did not override it. Do not copy raw input into the Case library.
 fn failures(limit: usize, query: &str) -> Result<Value, String> {
     let history = challenges(usize::MAX, "")?;
+    Ok(failure_rows(&history, limit, query))
+}
+
+pub(crate) fn failure_rows(history: &Value, limit: usize, query: &str) -> Value {
     let mut rows = Vec::new();
     for challenge in history.as_array().into_iter().flatten() {
         let Some(events) = challenge["attempts"].as_array() else { continue };
@@ -277,7 +281,7 @@ fn failures(limit: usize, query: &str) -> Result<Value, String> {
     rows.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str())
         .then_with(|| a["attempt_id"].as_str().cmp(&b["attempt_id"].as_str())));
     rows.truncate(limit);
-    Ok(json!(rows))
+    json!(rows)
 }
 
 pub fn run(args: &[String]) -> Result<Value, String> {

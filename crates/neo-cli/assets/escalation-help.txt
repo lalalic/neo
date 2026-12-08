@@ -6,6 +6,7 @@ Usage:
   neo escalation cases [--search TEXT] [--limit N]  List private deduplicated scenarios
   neo escalation challenges [--search TEXT] [--limit N]  Inspect durable challenges and attempts
   neo escalation failures [--search TEXT] [--limit N]    Failed attempts with private raw handoff (local only)
+  neo escalation report [--include-raw] [--no-open]  Generate a private local HTML report
   neo status|doctor
   neo agent list [--project PATH] [--source project|shared|global|agency]
   neo agent search QUERY [--project PATH] [--source ...] [--limit N]
