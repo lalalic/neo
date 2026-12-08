@@ -110,7 +110,10 @@ A local backend failure must return a real error; it must never be reported as `
 
 ```sh
 neo escalation challenges --limit 30
+neo escalation failures --limit 30 # private raw input; trusted local terminal only
 neo escalation --handoff-file /absolute/handoff.md --correlation-id job/example/task/repair
 ```
 
 The Challenge stores the initial **unredacted** handoff before inference. Each Attempt stores a small start event; if a retry changes the handoff, that updated text is preserved on the retry. A single last-stage checkpoint is overwritten during execution and removed after a final result/error is stored. Complete attempts keep only concise start/finish records; duplicate handoffs, error stacks and empty diagnostic fields are omitted. `--correlation-id` keeps retries with changing handoffs together. This ledger is separate from the sanitized deduplicated Experience Library (`neo escalation cases`), never stores a full agent transcript, and never changes the existing public-result redaction. See `docs/escalation-experience.md`.
+
+The read-only `neo escalation failures` query joins each terminal failed Attempt to its exact original or retry Handoff (`raw_input.handoff`), working directory and correlation ID. New retries record changed working directories; old records without an override use the initial directory. Valid handoffs are recorded before working-directory and model preflight checks. Raw input remains exclusively in the private Challenge ledger, not reusable Cases, cloud results or transcripts. Missing/unreadable input cannot be reconstructed.

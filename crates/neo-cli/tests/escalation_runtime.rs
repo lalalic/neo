@@ -253,3 +253,44 @@ fn separately_requested_retry_preserves_challenge_identity_and_original_handoff(
     assert_eq!(attempts.len(), 2);
     assert_eq!(f.experience()["outcome"], "failed");
 }
+
+#[test]
+fn missing_working_directory_preserves_raw_input_and_classifies_failure() {
+    let mut f = Fixture::new();
+    f.request.cwd = f.request.cwd.join("missing");
+    f.request.handoff = "Goal: exact raw request\n\n  retain whitespace\n".into();
+    let result = escalation_runtime::execute_with(
+        &f.request, Ok(f.config.clone()), &f.paths,
+        |_, _, _| panic!("no model or tools should run on preflight failure"),
+    );
+    assert!(result.is_err());
+    let raw: Value = serde_json::from_slice(&fs::read(f.challenge_folder().join("challenge.json")).unwrap()).unwrap();
+    assert_eq!(raw["handoff"], f.request.handoff);
+    assert_eq!(raw["cwd"], f.request.cwd.to_string_lossy().as_ref());
+    let finished = f.entry("finished.json");
+    assert_eq!(finished["outcome"], "failed");
+    assert_eq!(finished["failure"]["code"], "working_directory_missing");
+    let case = f.experience();
+    assert_eq!(case["scenario"]["category"], "runtime");
+    assert_eq!(case["scenario"]["symptom"], "working directory missing");
+    assert!(!case.to_string().contains("retain whitespace"));
+}
+
+#[test]
+fn failed_runtime_case_keeps_observed_tool_counts_without_raw_tool_data() {
+    let f = Fixture::new();
+    let result = escalation_runtime::execute_with(
+        &f.request, Ok(f.config.clone()), &f.paths,
+        |_, _, progress| {
+            progress.tool("webhelm", false);
+            progress.tool("shell", true);
+            Err("Local agent reached the maximum tool-calling turns".into())
+        },
+    );
+    assert!(result.is_err());
+    let case = f.experience();
+    assert_eq!(case["observation"]["calls"], 2);
+    assert_eq!(case["observation"]["failures"], 1);
+    assert_eq!(case["scenario"]["symptom"], "agent budget exhausted");
+    assert_eq!(case["strategy"]["failure_reason"], "Runtime error class: agent budget exhausted");
+}

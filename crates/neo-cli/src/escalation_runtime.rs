@@ -114,9 +114,6 @@ fn execute_with_capture_and_finalize<F,N>(
 where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<CapturedRun,String>,
       N: FnOnce(Value)->Value,
 {
-    if !req.cwd.is_dir() {
-        return Err("Escalation working directory is not available".into());
-    }
     let token = escalation_ledger::begin(
         &req.handoff,
         &req.cwd,
@@ -135,6 +132,9 @@ where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<Ca
     escalation_ledger::checkpoint(&token, "preflight", &escalation_ledger::timestamp())?;
     let mut used_config: Option<Config> = None;
     let work = (|| {
+        if !req.cwd.is_dir() {
+            return Err("Escalation working directory is not available".into());
+        }
         let config = config?;
         used_config = Some(config.clone());
         progress.advance("resource_lock")?;
@@ -172,7 +172,13 @@ where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<Ca
         .cloned()
         .unwrap_or_else(|_| json!({"status":"failed"}));
     let recorded_error = final_result.as_ref().err().cloned();
-    let error_class = recorded_error.as_ref().map(|_| "Error");
+    let failure = recorded_error.as_deref()
+        .map(|error| escalation_ledger::failure_info(error, &progress.stage));
+    // Keep the precise raw diagnostic in the private Challenge only. The
+    // reusable Case receives a stable, non-sensitive category, not the error body.
+    let error_class = failure.as_ref()
+        .and_then(|v| v["code"].as_str())
+        .map(|code| code.replace('_', " "));
     let engine = used_config.as_ref().map_or("other", |c| c.engine.as_str());
     let model = used_config.as_ref().map_or("unknown", |c| c.model.as_str());
     let observed = if events.is_empty() {
@@ -181,7 +187,7 @@ where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<Ca
         escalation_experience::observed(&events)
     };
     let case: Result<Option<String>, String> = (|| {
-        let prepared = escalation_experience::prepare(&escalation_experience::Input {
+        let mut prepared = escalation_experience::prepare(&escalation_experience::Input {
             handoff: &req.handoff,
             result: &stored_result,
             experience: generated_experience
@@ -196,9 +202,14 @@ where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<Ca
             } else {
                 "executor"
             },
-            error_class,
+            error_class: error_class.as_deref(),
             captured_at: &escalation_ledger::timestamp(),
         })?;
+        prepared["observation"] = observed.clone();
+        if prepared["source"] == "fallback" && failure.is_some() {
+            prepared["scenario"]["category"] = json!("runtime");
+            prepared["scenario"]["symptom"] = json!(error_class.as_deref().unwrap_or("runtime failure"));
+        }
         let saved = escalation_experience::store(&prepared, &paths.experience_dir)?;
         if saved["stored"] == true || saved["duplicate"] == true {
             Ok(prepared["id"].as_str().map(str::to_string))

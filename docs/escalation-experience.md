@@ -77,7 +77,7 @@ Records are stored locally in `~/.local/share/neo/escalation/cases/*.json` by de
 
 A stable SHA-256 fingerprint is derived from `(scenario_key, outcome, strategy_key)`. An existing fingerprint is not rewritten. This means repeated handling of the same pattern by the same strategy is not recorded again, but success and failure, or distinct strategies for the same problem, are separate learning examples. Creation uses atomic create-if-absent semantics and tolerates concurrent calls.
 
-Automatic execution outcomes: `resolved`, `failed`, and `needs_user`. Interactive teaching uses a separate `taught` outcome. On any normal runtime/agent exception, Neo captures a minimal `failed` case with a hashed handoff fingerprint and error class. A post-run model-generated candidate is labeled `source: postrun_model`. If the recorder fails as well, an incomplete candidate is marked `source: fallback` and contains no invented solution.
+Automatic execution outcomes: `resolved`, `failed`, and `needs_user`. Interactive teaching uses a separate `taught` outcome. On any normal runtime/agent exception, Neo captures a minimal `failed` case with a hashed handoff fingerprint, classified runtime error and observed tool counts. A post-run model-generated candidate is labeled `source: postrun_model`. If the recorder fails as well, an incomplete candidate is marked `source: fallback` and contains no invented solution.
 
 ## Recorded fields
 
@@ -98,6 +98,7 @@ A second private ledger records the **original complete unredacted handoff befor
 ```sh
 neo escalation challenges
 neo escalation challenges --search Build
+neo escalation failures --search oauth # exact per-attempt raw input; local only
 neo escalation --handoff-file /absolute/handoff.md --correlation-id job/release/task/upload
 ```
 

@@ -174,3 +174,43 @@ fn private_history_rejects_symlinked_challenge_root_and_does_not_follow_events()
     assert!(result.stdout.is_empty());
     assert!(real.exists());
 }
+
+#[test]
+fn failed_attempt_view_joins_exact_retry_input_and_omits_successes() {
+    use neo_harness_cli::escalation_ledger as ledger;
+    let f = Fixture::new();
+    let first_input = "Goal: first synthetic request\n  Preserve whitespace.\n";
+    let retry_input = "Goal: second synthetic request\n\n  精确原文\n";
+    let failed = json!({"status":"failed","summary":"fixture failed"});
+    let first = ledger::begin(
+        first_input, Path::new("/tmp/first"), Some("fixture/input"),
+        &f.challenges, "2026-12-01T00:00:00.000Z", "11111111-1111-1111-1111-111111111111",
+    ).unwrap();
+    ledger::finish(&first, &failed, "result_parsing", Some("Invalid local notification report"),
+        "2026-12-01T00:01:00.000Z", None, None).unwrap();
+    let second = ledger::begin(
+        retry_input, Path::new("/tmp/second"), Some("fixture/input"),
+        &f.challenges, "2026-12-01T00:02:00.000Z", "22222222-2222-2222-2222-222222222222",
+    ).unwrap();
+    ledger::finish(&second, &failed, "agent_execution", Some("Local agent reached the maximum tool-calling turns"),
+        "2026-12-01T00:03:00.000Z", None, None).unwrap();
+    let third = ledger::begin(
+        first_input, Path::new("/tmp/first"), Some("fixture/input"),
+        &f.challenges, "2026-12-01T00:04:00.000Z", "33333333-3333-3333-3333-333333333333",
+    ).unwrap();
+    ledger::finish(&third, &json!({"status":"resolved","evidence":["fixture"]}),
+        "completed", None, "2026-12-01T00:05:00.000Z", None, None).unwrap();
+    let response = f.invoke(&["failures"]);
+    assert!(response.status.success(), "{:?}", response.stderr);
+    let rows: Value = serde_json::from_slice(&response.stdout).unwrap();
+    assert_eq!(rows.as_array().unwrap().len(), 2);
+    assert_eq!(rows[0]["raw_input"]["handoff"], retry_input);
+    assert_eq!(rows[0]["raw_input"]["cwd"], "/tmp/second");
+    assert_eq!(rows[0]["raw_input"]["correlation_id"], "fixture/input");
+    assert_eq!(rows[1]["raw_input"]["handoff"], first_input);
+    assert_eq!(rows[1]["raw_input"]["cwd"], "/tmp/first");
+    assert_eq!(rows[1]["failure"]["code"], "invalid_notification_report");
+    let filtered = f.invoke(&["failures", "--search", "精确原文"]);
+    assert!(filtered.status.success());
+    assert_eq!(serde_json::from_slice::<Value>(&filtered.stdout).unwrap().as_array().unwrap().len(), 1);
+}

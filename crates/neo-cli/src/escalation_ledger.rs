@@ -264,8 +264,8 @@ pub fn begin(
     }
     let path = folder.join("challenge.json");
     let created = immutable(&path, &record)?;
-    let original = if created {
-        handoff.to_string()
+    let (original, original_cwd) = if created {
+        (handoff.to_string(), cwd.to_string_lossy().into_owned())
     } else {
         let existing = read_private(&path)?;
         if existing["version"] != 1
@@ -277,12 +277,16 @@ pub fn begin(
         {
             return Err("Existing Challenge identity or handoff has been altered".into());
         }
-        existing["handoff"].as_str().unwrap_or_default().to_string()
+        (existing["handoff"].as_str().unwrap_or_default().to_string(),
+         existing["cwd"].as_str().unwrap_or_default().to_string())
     };
     let mut started =
         json!({"version":1,"challenge_id":id,"attempt_id":attempt,"event":"started","at":now});
     if original != handoff {
         started["handoff"] = json!(handoff);
+    }
+    if original_cwd != cwd.to_string_lossy() {
+        started["cwd"] = json!(cwd.to_string_lossy());
     }
     if !immutable(&folder.join(format!("{attempt}.started.json")), &started)? {
         return Err("Attempt start event already exists".into());
@@ -330,9 +334,24 @@ pub fn checkpoint(token: &Token, stage: &str, at: &str) -> Result<Value, String>
     )?;
     Ok(event)
 }
-fn failure_info(message: &str, phase: &str) -> Value {
+pub(crate) fn failure_info(message: &str, phase: &str) -> Value {
     use regex::Regex;
     let classifications = [
+        (
+            r"Invalid local notification report",
+            "result_parsing",
+            "invalid_notification_report",
+        ),
+        (
+            r"Escalation working directory is not available",
+            "preflight",
+            "working_directory_missing",
+        ),
+        (
+            r"NEO_ESCALATION_(?:ENGINE|MODEL|CONTEXT|BASE_URL|BUDGET_SECONDS|MAX_TURNS|STARTUP_MS)",
+            "preflight",
+            "invalid_runtime_config",
+        ),
         (
             r"model server.*(?:launch|exited|startup)|inference server startup|server.*start.*timed out",
             "model_startup",

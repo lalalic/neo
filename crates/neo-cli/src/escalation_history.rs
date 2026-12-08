@@ -58,7 +58,7 @@ fn limit_filter(options: &[String]) -> Result<(usize, String), String> {
     let mut search = String::new();
     let mut limit = 30_usize;
     if !options.len().is_multiple_of(2) {
-        return Err("usage: neo escalation cases|challenges [--search TEXT] [--limit N]".into());
+        return Err("usage: neo escalation cases|challenges|failures [--search TEXT] [--limit N]".into());
     }
     for fields in options.as_chunks::<2>().0 {
         match fields[0].as_str() {
@@ -70,7 +70,7 @@ fn limit_filter(options: &[String]) -> Result<(usize, String), String> {
             }
             _ => {
                 return Err(
-                    "usage: neo escalation cases|challenges [--search TEXT] [--limit N]".into(),
+                    "usage: neo escalation cases|challenges|failures [--search TEXT] [--limit N]".into(),
                 )
             }
         }
@@ -249,14 +249,46 @@ fn challenges(limit: usize, query: &str) -> Result<Value, String> {
     rows.truncate(limit);
     Ok(json!(rows))
 }
+/// A private, attempt-level view. Join the immutable start event to the
+/// terminal failure and use the original challenge handoff only if the
+/// attempt did not override it. Do not copy raw input into the Case library.
+fn failures(limit: usize, query: &str) -> Result<Value, String> {
+    let history = challenges(usize::MAX, "")?;
+    let mut rows = Vec::new();
+    for challenge in history.as_array().into_iter().flatten() {
+        let Some(events) = challenge["attempts"].as_array() else { continue };
+        for event in events.iter().filter(|v| v["event"] == "finished" && v["outcome"] == "failed") {
+            let started = events.iter().find(|v| v["event"] == "started" && v["attempt_id"] == event["attempt_id"]);
+            let request = started.map(|start| json!({
+                "handoff": start.get("handoff").unwrap_or(&challenge["handoff"]),
+                "cwd": start.get("cwd").unwrap_or(&challenge["cwd"]),
+                "correlation_id": challenge["correlation_id"],
+            }));
+            let mut row = event.clone();
+            row["raw_input"] = json!(request);
+            if let Some(start) = started {
+                row["started_at"] = start["at"].clone();
+            }
+            if matching(&row, query) {
+                rows.push(row);
+            }
+        }
+    }
+    rows.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str())
+        .then_with(|| a["attempt_id"].as_str().cmp(&b["attempt_id"].as_str())));
+    rows.truncate(limit);
+    Ok(json!(rows))
+}
+
 pub fn run(args: &[String]) -> Result<Value, String> {
     let (category, rest) = args
         .split_first()
-        .ok_or("usage: neo escalation cases|challenges")?;
+        .ok_or("usage: neo escalation cases|challenges|failures")?;
     let (limit, search) = limit_filter(rest)?;
     match category.as_str() {
         "cases" => cases(limit, &search),
         "challenges" => challenges(limit, &search),
-        _ => Err("usage: neo escalation cases|challenges".into()),
+        "failures" => failures(limit, &search),
+        _ => Err("usage: neo escalation cases|challenges|failures".into()),
     }
 }
