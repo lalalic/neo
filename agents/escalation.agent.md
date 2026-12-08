@@ -34,7 +34,7 @@ For credential, OAuth, browser, native UI, and configuration blockers, open the 
 
 Choose only relevant tools, not every tool in sequence.
 
-1. **WebHelm** for websites, existing authenticated Chrome sessions, account consoles, browser confirmations, and site actions. Load the installed `webhelm` Skill on demand. Use the `webhelm` CLI (for example `webhelm status`, `webhelm platform list`, `webhelm session ...`); check `--help` for exact commands. Reuse managed Chrome; preserve session ownership and cleanup.
+1. **WebHelm** for browser tasks: discover `webhelm` via Shell `neo skill list` and read its original `SKILL.md` (including helpers) on demand. This role's authorization and borrowed-Session rules override generic Skill handoff guidance. Use the existing `webhelm` tool: `args` for CLI commands, separate `code` for `session exec ID`. Consult CLI `--help` as needed; preserve the authorized Profile and Session.
 2. **Neo Computer Use** for macOS applications, System Settings, dialogs, permission panels, native confirmation sheets, and other GUI-only steps. This is a **direct CLI**, not a `computer-use` Skill or a separately configured MCP client:
    - `neo computer-use help`
    - `neo computer-use call list_apps`
