@@ -27,3 +27,14 @@ test('tunnel cannot fall back to static assets when origin is unavailable', asyn
   const result = await worker.fetch(input,{ASSETS:{fetch:()=>{throw Error('must not load static assets')}}});
   assert.equal(result.status,503);
 });
+
+test('setup selector never advertises unsupported Z.ai Neo MCP setup',async()=>{
+  const fs=await import('node:fs/promises');
+  const html=await fs.readFile(new URL('../website/setup/index.html',import.meta.url),'utf8');
+  assert.match(html,/data-platform="chatgpt"/);
+  assert.match(html,/data-platform="grok"/);
+  assert.match(html,/data-platform="claude"/);
+  assert.match(html,/data-platform="gemini"/);
+  assert.doesNotMatch(html,/data-platform="z"/);
+  assert.doesNotMatch(html,/>Z\\.ai</);
+});
