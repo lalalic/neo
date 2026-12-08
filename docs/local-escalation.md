@@ -129,3 +129,7 @@ Reports are saved under the local Escalation `reports/` directory in unique
 0700 directories with 0600 files. Raw reports may contain sensitive input;
 do not share them. No network resources or JavaScript are used. Regenerate
 to refresh the snapshot.
+
+### Versioned recording baseline
+
+New automatic Cases and Attempt start/finish events include provenance: the running installed binary manifest revision, inference engine, configured model repository plus quantization (or local artifact filename), and model identity source. External model identity and unbundled executable revisions are explicitly unknown. Repository revision/weight hashes are not inferred from model names. Automatic Cases deduplicate within the same provenance. Owner-taught lessons retain the previous identity. The HTML report groups attempts by runtime/model, shows the baseline timestamp when present, and counts owner-taught lessons separately from new automatic Experiences. Historical archives are outside the active cases/challenges roots and not included in default queries.

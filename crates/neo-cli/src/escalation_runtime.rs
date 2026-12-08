@@ -114,13 +114,15 @@ fn execute_with_capture_and_finalize<F,N>(
 where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<CapturedRun,String>,
       N: FnOnce(Value)->Value,
 {
-    let token = escalation_ledger::begin(
+    let provenance = crate::escalation_provenance::capture(config.as_ref().ok());
+    let token = escalation_ledger::begin_with_provenance(
         &req.handoff,
         &req.cwd,
         req.correlation_id.as_deref(),
         &paths.challenge_dir,
         &escalation_ledger::timestamp(),
         &escalation_ledger::new_attempt_id(),
+        Some(&provenance),
     )?;
     let mut progress = Progress {
         token: &token,
@@ -210,6 +212,7 @@ where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<Ca
             prepared["scenario"]["category"] = json!("runtime");
             prepared["scenario"]["symptom"] = json!(error_class.as_deref().unwrap_or("runtime failure"));
         }
+        escalation_experience::attach_provenance(&mut prepared, &provenance)?;
         let saved = escalation_experience::store(&prepared, &paths.experience_dir)?;
         if saved["stored"] == true || saved["duplicate"] == true {
             Ok(prepared["id"].as_str().map(str::to_string))

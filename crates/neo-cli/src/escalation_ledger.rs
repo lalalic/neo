@@ -235,6 +235,16 @@ pub fn begin(
     now: &str,
     attempt: &str,
 ) -> Result<Token, String> {
+    begin_with_provenance(handoff, cwd, correlation, dir, now, attempt, None)
+}
+
+pub(crate) fn begin_with_provenance(
+    handoff: &str, cwd: &Path, correlation: Option<&str>, dir: &Path,
+    now: &str, attempt: &str, provenance: Option<&Value>,
+) -> Result<Token, String> {
+    if provenance.is_some_and(|p| !crate::escalation_provenance::valid(p)) {
+        return Err("Invalid Escalation provenance".into());
+    }
     if handoff.trim().is_empty() {
         return Err("Challenge requires a handoff".into());
     }
@@ -287,6 +297,9 @@ pub fn begin(
     }
     if original_cwd != cwd.to_string_lossy() {
         started["cwd"] = json!(cwd.to_string_lossy());
+    }
+    if let Some(provenance) = provenance {
+        started["provenance"] = provenance.clone();
     }
     if !immutable(&folder.join(format!("{attempt}.started.json")), &started)? {
         return Err("Attempt start event already exists".into());
@@ -459,6 +472,10 @@ pub fn finish(
     }
     if let Some(id) = experience_id.filter(|s| hex64(s)) {
         event["experience_id"] = json!(id);
+    }
+    let started = read_private(&folder.join(format!("{}.started.json", token.attempt_id)))?;
+    if let Some(provenance) = started.get("provenance").filter(|p| crate::escalation_provenance::valid(p)) {
+        event["provenance"] = provenance.clone();
     }
     let path = folder.join(format!("{}.finished.json", token.attempt_id));
     if !immutable(&path, &event)? {

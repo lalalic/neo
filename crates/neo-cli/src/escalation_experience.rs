@@ -286,6 +286,23 @@ fn is_sanitized(value: &Value, max: usize) -> bool {
         .as_str()
         .is_some_and(|s| s.chars().count() <= max && sanitize(s, max) == s)
 }
+// Versioned automatic Cases are deduplicated per provenance; preserve the
+// original hash contract for old and owner-taught records.
+fn case_id(record: &Value) -> Result<String, String> {
+    let mut parts = vec![record["scenario"]["key"].clone(), record["outcome"].clone(), record["strategy"]["key"].clone()];
+    if let Some(provenance) = record.get("provenance") {
+        if !crate::escalation_provenance::valid(provenance) {
+            return Err("Invalid Experience provenance".into());
+        }
+        parts.push(provenance.clone());
+    }
+    Ok(sha(&serde_json::to_string(&parts).map_err(|e| e.to_string())?))
+}
+pub(crate) fn attach_provenance(record: &mut Value, provenance: &Value) -> Result<(), String> {
+    record["provenance"] = provenance.clone();
+    record["id"] = json!(case_id(record)?);
+    Ok(())
+}
 fn validated_prepared_record(record: &Value) -> Result<(), String> {
     if !only_keys(
         record,
@@ -299,6 +316,7 @@ fn validated_prepared_record(record: &Value) -> Result<(), String> {
             "strategy",
             "observation",
             "runtime",
+            "provenance",
             "training_reviewed",
         ],
     ) || record["training_reviewed"] != false
@@ -393,11 +411,7 @@ fn validated_prepared_record(record: &Value) -> Result<(), String> {
     {
         return Err("Experience observation must contain only tool names and counts".into());
     }
-    let expected =
-        sha(
-            &serde_json::to_string(&json!([source_key, record["outcome"], strategy_key]))
-                .map_err(|e| e.to_string())?,
-        );
+    let expected = case_id(record)?;
     if record["id"] != expected {
         return Err("Experience identifier does not match its classification".into());
     }

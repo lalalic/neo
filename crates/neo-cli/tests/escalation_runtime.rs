@@ -148,6 +148,12 @@ fn native_esc_run_durably_records_verified_tool_result_and_sanitized_case_withou
         .exists());
     let experience = f.experience();
     assert_eq!(experience["outcome"], "resolved");
+    assert_eq!(start["provenance"], finished["provenance"]);
+    assert_eq!(finished["provenance"], experience["provenance"]);
+    assert_eq!(start["provenance"]["engine"], "external");
+    assert_eq!(start["provenance"]["model_id"], "unknown");
+    assert_eq!(start["provenance"]["model_identity_source"], "external_unverified");
+
     assert!(!experience.to_string().contains("SYNTHETIC-SECRET-633"));
     assert!(!experience.to_string().contains("printf marker"));
     assert_eq!(experience["observation"]["calls"], 1);
@@ -293,4 +299,23 @@ fn failed_runtime_case_keeps_observed_tool_counts_without_raw_tool_data() {
     assert_eq!(case["observation"]["failures"], 1);
     assert_eq!(case["scenario"]["symptom"], "agent budget exhausted");
     assert_eq!(case["strategy"]["failure_reason"], "Runtime error class: agent budget exhausted");
+}
+
+#[test]
+fn automatic_cases_distinguish_configured_model_versions() {
+    let f = Fixture::new();
+    for model in ["fixture/Qwen-4B:Q4_K_M", "fixture/Qwen-4B:Q8_0"] {
+        let mut config = f.config.clone();
+        config.engine = "llama".into();
+        config.model = model.into();
+        let result = escalation_runtime::execute_with(&f.request, Ok(config), &f.paths,
+            |_, _, _| Err("Local agent reached the maximum tool-calling turns".into()));
+        assert!(result.is_err());
+    }
+    let cases = fs::read_dir(&f.paths.experience_dir).unwrap().map(|e| {
+        serde_json::from_slice::<Value>(&fs::read(e.unwrap().path()).unwrap()).unwrap()
+    }).collect::<Vec<_>>();
+    assert_eq!(cases.len(), 2);
+    assert!(cases.iter().any(|c| c["provenance"]["model_id"] == "fixture/Qwen-4B:Q4_K_M"));
+    assert!(cases.iter().any(|c| c["provenance"]["model_id"] == "fixture/Qwen-4B:Q8_0"));
 }

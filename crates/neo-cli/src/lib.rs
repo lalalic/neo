@@ -19,6 +19,7 @@ pub mod escalation_contract;
 pub mod escalation_experience;
 pub mod escalation_history;
 pub mod escalation_report;
+pub mod escalation_provenance;
 pub mod escalation_learn;
 pub mod escalation_ledger;
 pub mod escalation_lock;
