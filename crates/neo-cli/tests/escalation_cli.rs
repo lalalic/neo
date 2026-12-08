@@ -171,6 +171,9 @@ fn reply(message: Value) -> Value {
 #[test]
 fn native_cli_external_local_model_executes_one_synthetic_shell_tool_and_records_redacted_result() {
     let f = Fixture::new();
+    let skill = f.temp.path().join(".agents/skills/webhelm/SKILL.md");
+    fs::create_dir_all(skill.parent().unwrap()).unwrap();
+    fs::write(&skill, "---\nname: webhelm\ndescription: Browser fixture\n---\nPRIVATE_FIXTURE_HELPER_CONTENT").unwrap();
     let tool = reply(
         json!({"content":null,"tool_calls":[{"id":"c1","type":"function",
    "function":{"name":"shell","arguments":"{\"command\":\"echo fixture-marker confirmed\"}"}}]}),
@@ -191,6 +194,10 @@ fn native_cli_external_local_model_executes_one_synthetic_shell_tool_and_records
     assert_eq!(result["evidence"], json!(["fixture-marker confirmed"]));
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 2);
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains(&format!("cat -- '{}'", skill.canonicalize().unwrap().display())));
+    assert!(!system.contains("PRIVATE_FIXTURE_HELPER_CONTENT"));
+    assert!(!system.contains("neo skill list"));
     assert_eq!(requests[0]["tool_choice"], "auto");
     assert_eq!(requests[1]["tool_choice"], "none");
     assert_eq!(f.challenge()["outcome"], "resolved");
@@ -215,7 +222,11 @@ fn native_cli_failed_model_reports_status_two_without_fabricated_tool_execution(
     );
     let report: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(report["status"], "failed");
-    assert_eq!(model.join().unwrap().len(), 1);
+    let requests = model.join().unwrap();
+    assert_eq!(requests.len(), 1);
+    let system = requests[0]["messages"][0]["content"].as_str().unwrap();
+    assert!(system.contains("WebHelm Skill file is unavailable"));
+    assert!(!system.contains("neo skill list"));
     assert_eq!(f.challenge()["outcome"], "failed");
     assert_eq!(f.case()["observation"]["calls"], 0);
 }

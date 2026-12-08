@@ -2,9 +2,8 @@ mod agent;
 mod bootstrap;
 mod diagnostics;
 mod project;
-mod skill;
 mod working_node;
-use neo_harness_cli::workspace;
+use neo_harness_cli::{skill, workspace};
 mod xchat_builder;
 
 use std::env;

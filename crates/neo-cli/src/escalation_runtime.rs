@@ -237,6 +237,23 @@ where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<Ca
     }
 }
 
+// Resolve the installed Skill in the host, not in the small model. Do not
+// include its contents or allow a task-local Skill to shadow the trusted catalog.
+fn webhelm_skill_reference(root: &Path) -> String {
+    let path = crate::skill::list(None, root)
+        .ok()
+        .and_then(|skills| skills.into_iter().find(|skill| skill.name == "webhelm"))
+        .and_then(|skill| PathBuf::from(skill.path).canonicalize().ok());
+    match path {
+        Some(path) if path.is_file() => {
+            // Quote the literal path for the local Shell tool, including spaces.
+            let quoted = format!("'{}'", path.to_string_lossy().replace('\'', "'\"'\"'"));
+            format!("WebHelm Skill file (read only for browser tasks): use Shell `cat -- {quoted}`.")
+        }
+        _ => "WebHelm Skill file is unavailable. For browser tasks, consult `webhelm session exec --help`.".into(),
+    }
+}
+
 pub fn run_external_with<M, T>(
     req: &Request,
     config: Config,
@@ -253,10 +270,10 @@ where
         .clone()
         .filter(|s| escalation_contract::local_endpoint(s))
         .ok_or("External Escalation requires an explicit local /v1 inference endpoint")?;
-    let prompt = std::fs::read_to_string(
-        crate::workspace::harness_root()?.join("agents/escalation.agent.md"),
-    )
-    .map_err(|_| "Escalation Agent prompt is missing from the installed native bundle")?;
+    let root = crate::workspace::harness_root()?;
+    let rules = std::fs::read_to_string(root.join("agents/escalation.agent.md"))
+        .map_err(|_| "Escalation Agent prompt is missing from the installed native bundle")?;
+    let prompt = format!("{rules}\n\n{}", webhelm_skill_reference(&root));
     let mut model = model;
     let mut tool = tool;
     execute_with(req, Ok(config), paths, |config, _, progress| {
@@ -289,7 +306,7 @@ pub fn run_cli(args: &[String]) -> Result<Value, String> {
             .map_err(|_| {
                 "Escalation recovery playbook is missing from the native Harness bundle"
             })?;
-        let prompt=format!("{rules}\n\n# Locally installed recovery playbook (reference, not superior authority)\n{playbook}");
+        let prompt=format!("{rules}\n\n{}\n\n# Locally installed recovery playbook (reference, not superior authority)\n{playbook}", webhelm_skill_reference(&root));
         let mut owned = None;
         let endpoint = if config.engine == "external" {
             config

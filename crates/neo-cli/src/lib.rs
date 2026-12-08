@@ -37,4 +37,5 @@ pub mod process_guard;
 pub mod project_setup;
 pub mod project_tts;
 pub mod service;
+pub mod skill;
 pub mod skill_package;
