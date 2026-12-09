@@ -22,3 +22,9 @@ main.setup{display:flex;flex-direction:column;align-items:center;max-width:560px
 .setup-feedback p{font-size:14px;margin:0}
 
 .setup-loading-help{display:block;margin-top:8px;font-size:12px;line-height:1.5;color:#a5b6b9}
+
+/* Incomplete setup is distinct from authenticated MCP readiness. */
+.setup .platforms a[data-state="authorization_required"] .setup-platform-state,
+.setup .platforms a[data-state="permissions_required"] .setup-platform-state {
+  font-weight: 650;
+}

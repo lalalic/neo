@@ -6,6 +6,14 @@ const feedback=document.getElementById('setup-feedback');
 const description=document.getElementById('setup-description');
 const note=document.getElementById('setup-note');
 const cleanId=id=>typeof id==='string'&&/^[a-z][a-z0-9_-]{0,62}$/.test(id);
+const states=Object.freeze({
+  connected:'Connected',
+  authorization_required:'Authorize',
+  permissions_required:'Review permissions',
+  verification_required:'Verify connection',
+  not_verified:'Not verified'
+});
+
 function renderFeedback(phase,title,detail){
   feedback.replaceChildren();
   feedback.hidden=false;
@@ -24,14 +32,18 @@ function displayCatalog(data){
   for(const item of data.platforms){
     if(!item||!cleanId(item.id)||typeof item.title!=='string'||
       !item.title.trim()||item.title.length>64||typeof item.connected!=='boolean'||
+      !Object.hasOwn(states,item.state??(item.connected?'connected':'not_verified'))||
+      item.connected!==((item.state??(item.connected?'connected':'not_verified'))==='connected')||
       ids.has(item.id))return false;
-    ids.add(item.id);platforms.push(item);
+    ids.add(item.id);platforms.push({...item,
+      state:item.state??(item.connected?'connected':'not_verified')});
   }
   list.replaceChildren();
   for(const item of platforms){
     const link=document.createElement('a');
     link.dataset.platform=item.id;
     link.dataset.connected=String(item.connected);
+    link.dataset.state=item.state;
     link.href='/setup/?platform='+encodeURIComponent(item.id);
     const symbol=document.createElement('span');
     symbol.className='platform-symbol';
@@ -40,10 +52,10 @@ function displayCatalog(data){
     title.textContent=item.title;
     const state=document.createElement('span');
     state.className='setup-platform-state';
-    state.textContent=item.connected?'Connected':'Not verified';
+    state.textContent=states[item.state];
     const icon=document.createElement('span');
     icon.className='setup-platform-icon';
-    icon.setAttribute('aria-label',item.connected?'Verified':'Not verified');
+    icon.setAttribute('aria-hidden','true');
     icon.textContent=item.connected?'✓':'○';
     link.append(symbol,title,state,icon);
     list.append(link);
@@ -61,7 +73,13 @@ function displayCatalog(data){
   }else if(data.phase==='ready'&&cleanId(data.selected)){
     renderFeedback('ready','Connection verified','Neo is connected to '+(platforms.find(p=>p.id===data.selected)?.title||data.selected)+'.');
   }else if(data.phase==='attention'){
-    renderFeedback('attention','Setup needs attention',
+    const selected=platforms.find(p=>p.id===data.selected);
+    const label=selected&&selected.state==='authorization_required'
+      ?'Authorization required'
+      :selected&&selected.state==='permissions_required'
+        ?'Review permissions'
+        :'Setup needs attention';
+    renderFeedback('attention',label,
       typeof data.message==='string'&&data.message.length<=350
         ?data.message:'Your connection was not fully verified. Review Neo.app and try again.');
   }
