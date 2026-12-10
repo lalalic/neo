@@ -187,3 +187,37 @@ fn sprite_replies_are_private_to_mac_delivery_but_sse_ids_remain_contiguous_for_
     }
     assert!(sprite_terminal_seen);
 }
+
+#[test]
+fn retires_unmaterialized_prewarm_id_without_deleting_prior_mobile_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path().to_path_buf()).unwrap();
+    let runner = Arc::new(LocalFixture::default());
+    let first = Orchestrator::open_local(store.clone(), runner.clone(), None).unwrap();
+    let path = dir.path().join("orchestrator/state.json");
+    drop(first);
+    let mut state = store::read(&path).unwrap().unwrap();
+    state["localCodexThreadId"] = json!(ID);
+    // Legacy completed messages may exist before the new Codex backend, but
+    // have never used or established this local Codex thread.
+    state["requests"]["old_mobile_reply_1234"] = json!({
+        "requestId":"old_mobile_reply_1234", "text":"earlier work",
+        "status":"completed","ack":true,
+        "message":{"text":"saved response","level":"info","needs":"none","jobId":null}
+    });
+    store::write(&path, &state).unwrap();
+    let next = Orchestrator::open_local(store, runner, None).unwrap();
+    let durable = store::read(&path).unwrap().unwrap();
+    assert!(durable["localCodexThreadId"].is_null());
+    assert_eq!(
+        durable["requests"]["old_mobile_reply_1234"]["message"]["text"],
+        "saved response"
+    );
+    assert_eq!(
+        next.pending(None).unwrap()["pending"]
+            .as_array()
+            .unwrap()
+            .len(),
+        0
+    );
+}

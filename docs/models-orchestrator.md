@@ -24,6 +24,12 @@ The generic `/v1/responses` model API has a separate [Model Service design](../s
 - **Local Codex app-server** is started and retained by the existing Neo Models
   launchd service. Its sole Orchestrator thread ID is persisted separately as
   `localCodexThreadId`, while pre-migration WebHelm mappings are preserved.
+  The resident app-server process starts at service boot but does **not**
+  persist an empty thread ID: the first accepted real user turn establishes
+  the durable Codex Thread. This prevents a phantom thread created by a
+  zero-turn warmup from breaking `thread/resume` after restart. An older
+  prewarmed ID is cleared only when no new-path user turns were ever
+  submitted; existing user conversations and uncertain records are preserved.
   The `agents/sprite-orchestrator.agent.md` role is loaded as developer
   instructions on first start and resume. It talks to users and delegates
   authorized work to Neo/Agents Relay, **not** an implementation worker.

@@ -12,10 +12,21 @@ fn resident_local_codex_keeps_one_thread_and_uses_the_spoken_reply_contract() {
     let home = PathBuf::from(std::env::var("HOME").unwrap());
     let cwd = home.join("Workspace/neo");
     let runner = CodexThreadRunner::new(home.join(".local/bin/codex"), cwd.clone()).unwrap();
-    let binding = Mutex::new(None::<String>);
+    // Prewarm without user input must NOT create/persist a ghost thread.
     runner
-        .warm(None, &mut |id| {
-            *binding.lock().unwrap() = Some(id.into());
+        .warm(None, &mut |_| panic!("empty prewarm persisted a thread"))
+        .unwrap();
+    drop(runner);
+    let runner = CodexThreadRunner::new(home.join(".local/bin/codex"), cwd.clone()).unwrap();
+    runner
+        .warm(None, &mut |_| panic!("restart prewarm persisted a thread"))
+        .unwrap();
+    let binding = Mutex::new(None::<String>);
+    let prompt1 =
+        "Input channel: sprite\nUser message:\n请回答 13 + 29 是多少，直接说数字，不调用工具。";
+    let answer = runner
+        .run(prompt1, None, &[], &mut |received| {
+            *binding.lock().unwrap() = Some(received.to_owned());
             Ok(())
         })
         .unwrap();
@@ -23,16 +34,8 @@ fn resident_local_codex_keeps_one_thread_and_uses_the_spoken_reply_contract() {
         .lock()
         .unwrap()
         .clone()
-        .expect("warmup must create a persistent Codex thread");
-    println!("WARMED_THREAD={id}");
-    let prompt1 =
-        "Input channel: sprite\nUser message:\n请回答 13 + 29 是多少，直接说数字，不调用工具。";
-    let answer = runner
-        .run(prompt1, Some(&id), &[], &mut |received| {
-            assert_eq!(received, id);
-            Ok(())
-        })
-        .unwrap();
+        .expect("first real turn must bind persistent Codex thread");
+    println!("FIRST_REAL_TURN_THREAD={id}");
     let result = parse_envelope(&answer).expect("role's JSON response contract must hold");
     println!(
         "SPRITE_ANSWER={}",

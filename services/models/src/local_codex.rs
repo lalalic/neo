@@ -318,7 +318,15 @@ impl ThreadRunner for CodexThreadRunner {
         if slot.is_none() {
             *slot = Some(self.spawn()?);
         }
-        let result = self.ensure_thread(slot.as_mut().unwrap(), thread, started);
+        // Warm the long-lived Codex *process*, not an empty conversation.
+        // Codex app-server may return a Thread ID before creating a durable
+        // rollout file. Persisting that unmaterialized ID makes the next
+        // launchd restart fail `thread/resume` (no rollout found).
+        // A new thread is started by the first real accepted user turn.
+        let Some(thread) = thread else {
+            return Ok(());
+        };
+        let result = self.ensure_thread(slot.as_mut().unwrap(), Some(thread), started);
         if result.is_err() {
             *slot = None;
         }

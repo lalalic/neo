@@ -202,6 +202,20 @@ impl Orchestrator {
             if !codex_id(&owner) || s["sequence"].as_u64().is_none() || !s["events"].is_array() {
                 return Err("invalid Orchestrator state".into());
             }
+            if local.is_some() && s["localCodexThreadId"].as_str().is_some() {
+                // One-time migration from eager prewarming: thread/start can
+                // return a valid UUID without a durable rollout. If no modern
+                // Orchestrator turn has ever been accepted, this UUID has no
+                // user conversation to preserve and can safely be retired.
+                // Do NOT touch IDs once any new-path request exists, including
+                // acked/uncertain ones: never discard potentially real work.
+                let ever_submitted = requests(s)?
+                    .values()
+                    .any(|r| r["queueIndex"].as_u64().is_some());
+                if !ever_submitted {
+                    s.as_object_mut().unwrap().remove("localCodexThreadId");
+                }
+            }
             if local.is_none() {
                 let tx = store.transaction()?;
                 // Existing durable Models mapping wins, including a successor
