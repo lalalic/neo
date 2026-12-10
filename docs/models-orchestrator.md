@@ -1,4 +1,4 @@
-# Neo Orchestrator Chat — current contract (2026-11-21)
+# Neo Orchestrator Chat — resident Codex shared conversation (2026-12-10)
 
 This document supersedes the old Phase 1 instructions to manually call
 `mcp.chat-gateway chat_report`, `chat_bind`, and `chat_send` for every Neo Mobile
@@ -17,24 +17,32 @@ The generic `/v1/responses` model API has a separate [Model Service design](../s
   in-place installation of the same bundle identity; a different bundle ID
   cannot assume access to it.
 - **Neo Models** (`services/models/src/main.rs`, loopback `127.0.0.1:8769`)
-  owns request acceptance, durable operational queue/events, strict
-  idempotency, the Codex-to-ChatGPT Session mapping and automatic successor handoff.
-  The adapter retains the Codex owner identity only; Models Session mapping
-  is the sole authority for the current Project and Thread. It does **not** own a second
-  permanent phone transcript.
-- **WebHelm** submits the turn to the existing verified ChatGPT head. Orchestrator
-  requests low reasoning effort, mapped to ChatGPT Instant; generic model
-  callers retain their own reasoning effort. A new
-  head is never inferred from text similarity, a reply claim, or an unverified
-  Project URL.
-- **Events Bus** `publish` is the reply transport. There is no Orchestrator
-  `chat_report` MCP call and no chat-specific replacement publisher tool.
+  keeps the **same** authenticated queue, operational state, SSE events and
+  delivery ACK contract for both platforms. Requests may set `source=sprite`;
+  Neo Mobile's existing requests **without `source`** are treated as
+  `neo_mobile`. Requests are serialized in durable accepted FIFO order.
+- **Local Codex app-server** is started and retained by the existing Neo Models
+  launchd service. Its sole Orchestrator thread ID is persisted separately as
+  `localCodexThreadId`, while pre-migration WebHelm mappings are preserved.
+  The `agents/sprite-orchestrator.agent.md` role is loaded as developer
+  instructions on first start and resume. It talks to users and delegates
+  authorized work to Neo/Agents Relay, **not** an implementation worker.
+  Model provider is direct OpenAI using pinned `gpt-6.1-sol` and `low` reasoning (fast/Instant-style);
+  generic `/v1` model transport remains unchanged.
+- **Mac Sprite** uses the same local Orchestrator HTTP interface and subscribes
+  to the authenticated long-lived SSE feed for quick state-based color and
+  gesture reactions. It never duplicates the phone's transcript or consumes
+  another device's reply ACK. Local OpenRouter Jev may select from a safe
+  whitelist of gestures, but it never receives conversation text or secrets.
+- **Failure safety**: accepted turns are never auto-replayed after Codex
+  transport interruption. An uncertain turn is recorded for reconciliation;
+  later queued turns may continue without trying to execute it twice.
 
 Authenticated owner routes (the public HTTPS facade uses the *same* paths):
 
 | Route | Purpose |
 | --- | --- |
-| `POST /orchestrator-chat/messages` | Accept one message with stable `requestId`; require `Idempotency-Key` equal to that ID; return 202 on durable acceptance |
+| `POST /orchestrator-chat/messages` | Same durable 202 acceptance for Mac Sprite (`source=sprite`) and Neo Mobile (source omitted or `neo_mobile`); stable `requestId` and matching `Idempotency-Key` required |
 | `POST /orchestrator-chat/attachments` | Stage bounded, idempotent attachment chunks **before** accepting the message |
 | `GET /orchestrator-chat/pending` | Recover unacknowledged results and cursor; optional `?requestId=` detects an already accepted retry |
 | `GET /orchestrator-chat/events?cursor=N` | Authorized SSE stream with monotonic IDs, replay, 15-second heartbeat, and 409 on expired cursor |
@@ -43,11 +51,12 @@ Authenticated owner routes (the public HTTPS facade uses the *same* paths):
 
 ## Model-side reply contract
 
-The Orchestrator publishes **one complete JSON envelope** in `reply.text`
-`seq=1`, using source `reply/models/<response_id>`, followed by a separate
-`reply.completed`. Do not stream multiple text fragments from this Orchestrator
-adapter (generic `/v1` calls may have their own multi-segment behavior).
-The envelope is validated server-side:
+The resident Codex Orchestrator produces **one complete validated JSON reply**
+per request. Its result enters the existing durable `completed` event and
+`pending` delivery endpoint, where each device ACKs its own reply after
+persisting it or delivering the correlated speech response. The generic
+`/v1` model gateway still uses its independent `reply.text`/
+`reply.completed` protocol. The envelope is validated server-side:
 
 ```json
 {"schema":"neo.orchestrator.reply.v1","message":{"text":"Completed the requested check.","level":"info","needs":"none"}}
@@ -55,11 +64,32 @@ The envelope is validated server-side:
 
 `level` is `info` or `attention`; `needs` is `none`, `phone`,
 `work_node`, or `retry`; `jobId` is optional. Thread lifecycle is owned by Models, not by the reply envelope.
-The old `replace-thread-id` control is retired; a non-null control is rejected.
-Models uses the same state-driven recovery for Mobile and generic clients.
-On maximum it sends a successor the previous conversation URL and commits
-the verified successor receipt against the predecessor mapping. The response
-ID and reply sequence remain unchanged. No adapter head update is required.
+The old `replace-thread-id` control is retired and a non-null control is
+rejected. Local Codex thread continuity uses the persisted UUID and verified
+app-server `thread/resume`. No ChatGPT Project/Thread successor logic runs in
+this new Orchestrator path; the generic model gateway keeps its own recovery.
+
+## Cross-device reply routing and SSE compatibility
+
+The **conversation thread is shared**, but its **reply delivery receipt is
+owned by the originating input**. This prevents Neo Mobile from ACKing the
+Sprite's spoken answer before the Mac can play it.
+
+- Mac Sprite sends `source=sprite` and retrieves *its own* final reply using
+  `GET /pending?requestId=<sprite-request-id>`. It ACKs after correlated
+  voice delivery. The generic `GET /pending` excludes Sprite requests.
+- Existing Neo Mobile clients continue to use unchanged `GET /pending` and
+  `GET /events?cursor=N`, whose IDs must be strictly sequential. A Sprite
+  event is represented to these clients by a cursor-only `queued` no-op
+  with **the same event ID** but no reply text or delivery ID. Thus older
+  phones advance their cursors without displaying or ACKing Sprite replies.
+- `GET /pending?view=sprite` returns all channels' **statuses** without
+  conversation text. `GET /events?cursor=N&view=sprite` returns only safe
+  status metadata for both inputs. Only this observer feed drives colors,
+  movement and gestures; it never ACKs mobile responses.
+- After reconnecting or an expired SSE cursor, both platforms reconcile
+  pending using their own view and keep the durable original IDs. The model
+  remains one resident Codex Thread, not separate per-device conversations.
 
 ## Mobile delivery and notifications
 
@@ -91,6 +121,12 @@ relaunch. The generic Models Codex CLI release gate is documented separately
 in [`services/models/MVP_GATE.md`](../services/models/MVP_GATE.md); a mobile
 REST/SSE smoke test does not replace that gate, nor prove a complete real
 URL-based conversation handoff or background APNs display.
+
+Real two-turn resident tests must prove that one Sprite message, followed by
+one Neo Mobile-compatible message, shares context and the exact same Codex
+Thread ID after an app-server restart. Unit tests must prove FIFO ordering and
+uncertain turns are not replayed. The generic Model Gateway must still pass its
+mandatory Codex MVP1/2/3 release gate in candidate and live modes.
 
 The canonical live Models service is launchd `com.neo.models.gateway`; use
 its existing source-backed configuration and restart that **one** service only

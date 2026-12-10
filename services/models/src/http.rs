@@ -73,8 +73,9 @@ fn apply_enforcement_header(input: &mut Value, headers: &[&str]) -> Result<()> {
     Ok(())
 }
 fn valid_resume_token(token: &str, owner: Option<&str>) -> bool {
-    token.split_once(':').is_some_and(|(thread, nonce)|
-        owner == Some(thread) && codex_id(thread) && codex_id(nonce))
+    token
+        .split_once(':')
+        .is_some_and(|(thread, nonce)| owner == Some(thread) && codex_id(thread) && codex_id(nonce))
 }
 fn valid_mvp_run(s: &str) -> bool {
     s.len() == 32 && s.bytes().all(|b| b.is_ascii_hexdigit())
@@ -350,7 +351,9 @@ fn orchestrator(mut r: Request, app: &App, url: &Url) {
                 .query_pairs()
                 .find(|(k, _)| k == "requestId")
                 .map(|(_, v)| v.into_owned());
-            o.pending(id.as_deref()).map(|v| (200, v))
+            let sprite_observer = url.query_pairs().any(|(k, v)| k == "view" && v == "sprite");
+            o.pending_for(id.as_deref(), sprite_observer)
+                .map(|v| (200, v))
         }
         (&Method::Post, "/orchestrator-chat/messages") => body(&mut r).and_then(|v| {
             if header(&r, "idempotency-key").is_none()
@@ -390,10 +393,12 @@ fn orchestrator(mut r: Request, app: &App, url: &Url) {
                     return;
                 }
             };
+            let sprite_observer = url.query_pairs().any(|(k, v)| k == "view" && v == "sprite");
             let Ok(mut out) = Stream::open(r) else { return };
             let mut heartbeat = Instant::now();
             loop {
-                for v in events {
+                for raw_event in events {
+                    let v = crate::orchestrator::event_for_audience(&raw_event, sprite_observer);
                     let Some(id) = v["id"].as_u64() else {
                         out.finish();
                         return;
@@ -587,16 +592,29 @@ pub fn handle(mut r: Request, app: &App) {
         );
         return;
     }
-    let resume_headers = r.headers().iter()
-        .filter(|h| h.field.as_str().as_str().eq_ignore_ascii_case("x-neo-resume-token"))
-        .map(|h| h.value.as_str()).collect::<Vec<_>>();
+    let resume_headers = r
+        .headers()
+        .iter()
+        .filter(|h| {
+            h.field
+                .as_str()
+                .as_str()
+                .eq_ignore_ascii_case("x-neo-resume-token")
+        })
+        .map(|h| h.value.as_str())
+        .collect::<Vec<_>>();
     if !resume_headers.is_empty() {
         match resume_headers.as_slice() {
             [token] if !chat_path && valid_resume_token(token, owner.as_deref()) => {
                 input["_neoResumeToken"] = json!(token);
             }
             _ => {
-                error(r, 400, "invalid Codex resume ownership token", "invalid_request_error");
+                error(
+                    r,
+                    400,
+                    "invalid Codex resume ownership token",
+                    "invalid_request_error",
+                );
                 return;
             }
         }
@@ -643,7 +661,10 @@ pub fn handle(mut r: Request, app: &App) {
         return;
     }
     let streaming = input["stream"].as_bool().unwrap_or(false);
-    let admitted = match app.engine.start_for(input, owner.as_deref(), files, single_envelope) {
+    let admitted = match app
+        .engine
+        .start_for(input, owner.as_deref(), files, single_envelope)
+    {
         Ok(v) => v,
         Err(e) => {
             if streaming {
@@ -708,7 +729,6 @@ pub fn serve(server: Server, app: App) -> Result<()> {
     Ok(())
 }
 
-
 #[cfg(test)]
 mod resume_token_tests {
     use super::*;
@@ -718,7 +738,13 @@ mod resume_token_tests {
         let token = format!("{owner}:01a237f6-3fdf-7751-8af3-e3e0a648faa5");
         assert!(valid_resume_token(&token, Some(owner)));
         assert!(!valid_resume_token(&token, None));
-        assert!(!valid_resume_token(&token, Some("01a237f6-3fdf-7751-8af3-e3e0a648faa6")));
-        assert!(!valid_resume_token(&format!("{owner}:invalid"), Some(owner)));
+        assert!(!valid_resume_token(
+            &token,
+            Some("01a237f6-3fdf-7751-8af3-e3e0a648faa6")
+        ));
+        assert!(!valid_resume_token(
+            &format!("{owner}:invalid"),
+            Some(owner)
+        ));
     }
 }

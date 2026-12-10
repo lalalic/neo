@@ -4,6 +4,7 @@ pub mod catalog;
 pub mod engine;
 pub mod http;
 pub mod input;
+pub mod local_codex;
 pub mod nats;
 pub mod notifier;
 pub mod orchestrator;

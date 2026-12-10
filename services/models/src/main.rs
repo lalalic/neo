@@ -2,10 +2,11 @@
 use neo_models::{
     engine::Engine,
     http::{self, App},
+    local_codex::CodexThreadRunner,
     nats,
     notifier::NeoNotifier,
     orchestrator::Orchestrator,
-    orchestrator_client::{Grants, HttpClient},
+    orchestrator_client::Grants,
     store::Store,
     webhelm::WebHelm,
     Result,
@@ -30,8 +31,15 @@ fn run() -> Result<()> {
         .ok_or("candidate requires explicit NEO_MODELS_STATE_DIR")?;
     // An existing legacy service environment may still name the compatibility
     // alias. Only accept it if it resolves to the exact canonical state root.
-    if live && base != prod && base.is_absolute() &&
-        base.canonicalize().ok().zip(prod.canonicalize().ok()).is_some_and(|(a,b)| a == b) {
+    if live
+        && base != prod
+        && base.is_absolute()
+        && base
+            .canonicalize()
+            .ok()
+            .zip(prod.canonicalize().ok())
+            .is_some_and(|(a, b)| a == b)
+    {
         base = prod.clone();
     }
     let port = env::var("NEO_MODEL_GATEWAY_PORT")
@@ -108,13 +116,11 @@ fn run() -> Result<()> {
 
     let token = Arc::new(token);
     let grants = Grants::default();
-    let orchestrator = Orchestrator::open(
+    // Orchestrator uses the local Codex conversation, not the generic Neo
+    // Models -> WebHelm transport. The `/v1` API remains unchanged for others.
+    let orchestrator = Orchestrator::open_local(
         store,
-        Arc::new(HttpClient {
-            port,
-            token: token.clone(),
-            grants: grants.clone(),
-        }),
+        Arc::new(CodexThreadRunner::from_env(&home)?),
         Some(Arc::new(NeoNotifier::from_env(&home)?)),
     )?;
     if env::var("NEO_ORCHESTRATOR_RELAY_EVENTS").as_deref() == Ok("1") {
@@ -126,7 +132,7 @@ fn run() -> Result<()> {
         )?;
     }
     if orchestrator.health()["ready"] == true {
-        orchestrator.start(ready.clone());
+        orchestrator.start(Arc::new(AtomicBool::new(true)));
     }
     println!("Neo native Models gateway on loopback port {port} (live={live})");
     http::serve(

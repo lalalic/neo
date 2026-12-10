@@ -207,4 +207,26 @@ provided. Do not assume a passing URL navigation test alone proves model
 completion; every model turn still requires independent `reply.completed`.
 Do not use a dedicated Neo Models browser Tab Group.
 
-Models owns native Orchestrator helpers in `src/`. Bootstrap an existing verified head using `orchestrator/bootstrap-head.json` only if the durable mapping is absent. Optional imported watch seeds live under `orchestrator-watch-bootstrap/` in the Models state directory. No standalone Chat Gateway service or MCP is required.
+**Orchestrator Chat (2026-12-10):** The mobile/Sprite `POST /orchestrator-chat/messages`
+path now uses a **resident local Codex app-server** in this same Models launchd
+service, with one persistent `localCodexThreadId`. Calls from the Mac Sprite
+include `source=sprite`; existing Neo Mobile clients omit it and default to
+`neo_mobile`. The queue processes requests in acceptance order with strict
+idempotency. `agents/sprite-orchestrator.agent.md` is injected as Codex
+*developer instructions*; its role is conversational and task delegation,
+not task implementation. Codex is configured with direct OpenAI provider, pinned
+`gpt-6.1-sol` and `model_reasoning_effort=low`. Generic `/v1` calls still use the existing
+WebHelm model transport and retain their independent tests and release gate.
+Old Project/Thread mappings and durable request state are not deleted by the
+migration. Interrupted local turns become uncertain and are never replayed.
+Mac Sprite consumes the same SSE feed for nonverbal animations; no additional
+MCP, public listener or Node service is required. The **delivery stream is
+source-aware**: unfiltered Neo Mobile `pending` excludes Sprite requests, and
+unfiltered SSE emits redacted cursor-preserving `queued` placeholders for
+Sprite events so deployed iPhones cannot prematurely ACK Mac speech. The Mac
+uses `?view=sprite` for status-only monitoring across both devices, and
+`?requestId=<its ID>` to read its own response before sending an ACK.
+
+Models owns native Orchestrator helpers in `src/`. Legacy ChatGPT head bootstrap
+and WebHelm successor mapping remain only for the pre-migration path. No standalone
+Chat Gateway service or MCP is required.

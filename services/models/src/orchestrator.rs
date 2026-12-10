@@ -2,6 +2,7 @@
 //! the sole model execution and reply owner.
 use crate::{
     attachments::{id, Attachments},
+    local_codex::ThreadRunner,
     now_ms,
     orchestrator_client::ModelClient,
     store::{self, codex_id, project_id, thread_id, Store},
@@ -120,6 +121,20 @@ pub fn parse_envelope(raw: &str) -> Result<Value> {
     }
     Ok(json!({"schema":"neo.orchestrator.reply.v1","message":message,"control":null}))
 }
+/// Preserve the contiguous monotonic cursor for older Neo Mobile clients.
+/// A Sprite-origin record becomes a cursor-only no-op instead of a terminal
+/// event that the phone could ACK before the Mac plays the voice reply.
+/// Sprite's observer feed only needs state; it never consumes phone speech.
+pub fn event_for_audience(event: &Value, sprite_observer: bool) -> Value {
+    if sprite_observer {
+        return json!({"id":event["id"], "requestId":event["requestId"], "status":event["status"]});
+    }
+    if event["source"] == "sprite" {
+        return json!({"id":event["id"], "requestId":event["requestId"], "status":"queued"});
+    }
+    event.clone()
+}
+
 pub trait Notifier: Send + Sync {
     fn send(&self, request: &str, payload: &Value) -> Result<NotifyOutcome>;
 }
@@ -135,7 +150,8 @@ pub struct Orchestrator {
     store: Store,
     dir: PathBuf,
     state: Mutex<Option<Value>>,
-    client: Arc<dyn ModelClient>,
+    client: Option<Arc<dyn ModelClient>>,
+    local: Option<Arc<dyn ThreadRunner>>,
     notifier: Option<Arc<dyn Notifier>>,
     busy: AtomicBool,
     notifying: AtomicBool,
@@ -146,10 +162,29 @@ impl Orchestrator {
         client: Arc<dyn ModelClient>,
         notifier: Option<Arc<dyn Notifier>>,
     ) -> Result<Arc<Self>> {
+        Self::open_with(store, Some(client), None, notifier)
+    }
+    pub fn open_local(
+        store: Store,
+        runner: Arc<dyn ThreadRunner>,
+        notifier: Option<Arc<dyn Notifier>>,
+    ) -> Result<Arc<Self>> {
+        Self::open_with(store, None, Some(runner), notifier)
+    }
+    fn open_with(
+        store: Store,
+        client: Option<Arc<dyn ModelClient>>,
+        local: Option<Arc<dyn ThreadRunner>>,
+        notifier: Option<Arc<dyn Notifier>>,
+    ) -> Result<Arc<Self>> {
         let dir = store.base.join("orchestrator");
         crate::input::private_dir(&dir)?;
         let path = dir.join("state.json");
         let mut state = store::read(&path)?;
+        if state.is_none() && local.is_some() {
+            state = Some(json!({"codexThreadId":uuid()?,"sequence":0,"requests":{},"events":[]}));
+            store::write(&path, state.as_ref().unwrap())?;
+        }
         if state.is_none() {
             if let Some(head) = store::read(&dir.join("bootstrap-head.json"))? {
                 if !head["threadId"].as_str().is_some_and(thread_id)
@@ -167,58 +202,61 @@ impl Orchestrator {
             if !codex_id(&owner) || s["sequence"].as_u64().is_none() || !s["events"].is_array() {
                 return Err("invalid Orchestrator state".into());
             }
-            let tx = store.transaction()?;
-            // Existing durable Models mapping wins, including a successor
-            // committed before a legacy adapter state write or restart.
-            match tx.resolve(None, None, Some(&owner))? {
-                None => {
-                    if !requests(s)?.is_empty() || !s["pendingHandoff"].is_null() {
-                        return Err(
-                            "Orchestrator mapping missing; manual reconciliation required".into(),
-                        );
-                    }
-                    let project = text(s, "projectId")?;
-                    let head = text(s, "threadId")?;
-                    if !project_id(project) || !thread_id(head) {
-                        return Err("Existing Orchestrator Project/head not verified".into());
-                    }
-                    let mut mapped = tx.create(None, Some(&owner))?;
-                    mapped["threadId"] = json!(head);
-                    mapped["threadUrl"] =
-                        json!(format!("https://chatgpt.com/g/{project}/c/{head}"));
-                    mapped["projectId"] = json!(project);
-                    tx.put_session(&mapped)?;
-                }
-                Some(mut mapped) => {
-                    if !valid_mapping(&mapped)
-                        || s["projectId"]
-                            .as_str()
-                            .is_some_and(|p| mapped["projectId"] != p)
-                    {
-                        return Err("Conflicting persisted Orchestrator Project mapping".into());
-                    }
-                    if mapped
-                        .as_object_mut()
-                        .unwrap()
-                        .remove("orchestratorGeneration")
-                        .is_some()
-                    {
+            if local.is_none() {
+                let tx = store.transaction()?;
+                // Existing durable Models mapping wins, including a successor
+                // committed before a legacy adapter state write or restart.
+                match tx.resolve(None, None, Some(&owner))? {
+                    None => {
+                        if !requests(s)?.is_empty() || !s["pendingHandoff"].is_null() {
+                            return Err(
+                                "Orchestrator mapping missing; manual reconciliation required"
+                                    .into(),
+                            );
+                        }
+                        let project = text(s, "projectId")?;
+                        let head = text(s, "threadId")?;
+                        if !project_id(project) || !thread_id(head) {
+                            return Err("Existing Orchestrator Project/head not verified".into());
+                        }
+                        let mut mapped = tx.create(None, Some(&owner))?;
+                        mapped["threadId"] = json!(head);
+                        mapped["threadUrl"] =
+                            json!(format!("https://chatgpt.com/g/{project}/c/{head}"));
+                        mapped["projectId"] = json!(project);
                         tx.put_session(&mapped)?;
                     }
+                    Some(mut mapped) => {
+                        if !valid_mapping(&mapped)
+                            || s["projectId"]
+                                .as_str()
+                                .is_some_and(|p| mapped["projectId"] != p)
+                        {
+                            return Err("Conflicting persisted Orchestrator Project mapping".into());
+                        }
+                        if mapped
+                            .as_object_mut()
+                            .unwrap()
+                            .remove("orchestratorGeneration")
+                            .is_some()
+                        {
+                            tx.put_session(&mapped)?;
+                        }
+                    }
                 }
+                // Migration is restart-safe: mapping is written first, then
+                // retire legacy duplicate ownership fields from adapter state.
+                for field in [
+                    "threadId",
+                    "projectId",
+                    "generation",
+                    "pendingHandoff",
+                    "lastCommittedHandoff",
+                ] {
+                    s.as_object_mut().unwrap().remove(field);
+                }
+                drop(tx);
             }
-            // Migration is restart-safe: mapping is written first, then
-            // retire legacy duplicate ownership fields from adapter state.
-            for field in [
-                "threadId",
-                "projectId",
-                "generation",
-                "pendingHandoff",
-                "lastCommittedHandoff",
-            ] {
-                s.as_object_mut().unwrap().remove(field);
-            }
-            drop(tx);
             for r in s["requests"]
                 .as_object_mut()
                 .ok_or("invalid Orchestrator requests")?
@@ -250,6 +288,7 @@ impl Orchestrator {
             dir,
             state: Mutex::new(state),
             client,
+            local,
             notifier,
             busy: AtomicBool::new(false),
             notifying: AtomicBool::new(false),
@@ -284,8 +323,11 @@ impl Orchestrator {
             .checked_add(1)
             .ok_or("event sequence overflow")?;
         s["sequence"] = json!(seq);
-        let mut event =
-            json!({"id":seq,"requestId":req,"deliveryId":identity("delivery",req),"status":status});
+        let origin = s["requests"][req]["source"]
+            .as_str()
+            .unwrap_or("neo_mobile");
+        let mut event = json!({"id":seq,"requestId":req,
+            "deliveryId":identity("delivery",req),"source":origin,"status":status});
         if let Some(m) = message.filter(|v| !v.is_null()) {
             event["messageId"] = json!(identity("message", req));
             for k in ["text", "level", "needs", "jobId"] {
@@ -301,11 +343,15 @@ impl Orchestrator {
     }
     pub fn health(&self) -> Value {
         self.with_state(|s|{
-            let tx=self.store.transaction()?;
-            let ready=tx.resolve(None,None,Some(text(s,"codexThreadId")?))?.is_some_and(|m|valid_mapping(&m));
+            let ready = if let Some(local) = &self.local {
+                local.available() && s["sequence"].as_u64().is_some()
+            } else {
+                let tx=self.store.transaction()?;
+                tx.resolve(None,None,Some(text(s,"codexThreadId")?))?.is_some_and(|m|valid_mapping(&m))
+            };
             let all=requests(s)?;
             let count=|status:&str|all.values().filter(|r|r["status"]==status).count();
-            Ok(json!({"ready":ready,"mapping":if ready{"verified"}else{"conflict"},"queued":count("queued"),"processing":count("processing"),"uncertain":count("uncertain"),"unacknowledged":all.values().filter(|r|r["ack"]!=true).count(),"apnsPending":all.values().filter(|r|r["notification"]["status"]=="pending").count(),"retentionAvailable":10000usize.saturating_sub(all.len())}))
+            Ok(json!({"ready":ready,"mapping":if self.local.is_some(){"local_codex"}else if ready{"verified"}else{"conflict"},"queued":count("queued"),"processing":count("processing"),"uncertain":count("uncertain"),"unacknowledged":all.values().filter(|r|r["ack"]!=true).count(),"apnsPending":all.values().filter(|r|r["notification"]["status"]=="pending").count(),"retentionAvailable":10000usize.saturating_sub(all.len())}))
         }).unwrap_or(json!({"ready":false,"mapping":"unavailable"}))
     }
     pub fn upload(&self, v: &Value) -> Result<Value> {
@@ -323,6 +369,14 @@ impl Orchestrator {
         if !id(request) || message.trim().is_empty() || message.len() > 24000 {
             return Err("invalid orchestrator message".into());
         }
+        // Old Neo Mobile clients do not send a source; preserve their protocol.
+        let origin = v
+            .get("source")
+            .and_then(Value::as_str)
+            .unwrap_or("neo_mobile");
+        if !matches!(origin, "neo_mobile" | "sprite") {
+            return Err("invalid Orchestrator client source".into());
+        }
         let refs = v.get("attachments").cloned().unwrap_or(json!([]));
         let list = refs
             .as_array()
@@ -336,17 +390,36 @@ impl Orchestrator {
             }
             if requests(s)?.len()>=10000{return Err("Orchestrator request retention capacity exceeded; manual reconciliation required".into())}
             let files=Attachments::new(self.dir.clone()).resolve(request,list)?;
-            s["requests"][request]=json!({"requestId":request,"text":message,"deliveryId":identity("delivery",request),"dedupeHash":hash,"status":"queued","attachments":refs,"files":files,"ack":false,"createdAt":now_ms()});
+            let queue_index = s["sequence"].as_u64().ok_or("invalid Orchestrator sequence")? + 1;
+            s["requests"][request]=json!({"requestId":request,"text":message,"source":origin,"queueIndex":queue_index,"deliveryId":identity("delivery",request),"dedupeHash":hash,"status":"queued","attachments":refs,"files":files,"ack":false,"createdAt":now_ms()});
             Self::emit(s,request,"queued",None)?;
             Ok(json!({"requestId":request,"state":"accepted","status":"queued"}))
         })
     }
     pub fn pending(&self, request: Option<&str>) -> Result<Value> {
-        self.with_state(|s|{
-            let all=requests(s)?;
-            let pending=all.values().filter(|r|r["ack"]!=true).map(|r|json!({"requestId":r["requestId"],"deliveryId":r["deliveryId"],"status":r["status"],"message":r["message"],"createdAt":r["createdAt"]})).collect::<Vec<_>>();
+        self.pending_for(request, false)
+    }
+    /// Default unfiltered pending is Neo Mobile-only for backwards
+    /// compatibility. A targeted request ID always resolves its own delivery.
+    /// The sprite observer may query all sources, without reply contents.
+    pub fn pending_for(&self, request: Option<&str>, sprite_observer: bool) -> Result<Value> {
+        self.with_state(|s| {
+            let all = requests(s)?;
+            if request.is_some_and(|name| !id(name)) { return Err("Invalid request ID".into()); }
+            let pending = all.values().filter(|r| {
+                r["ack"] != true && match request {
+                    Some(name) => r["requestId"] == name,
+                    None if sprite_observer => true,
+                    None => r["source"] != "sprite",
+                }
+            }).map(|r| json!({
+                "requestId":r["requestId"], "deliveryId":r["deliveryId"],
+                "status":r["status"],
+                "message":if sprite_observer && request.is_none() { Value::Null } else { r["message"].clone() },
+                "createdAt":r["createdAt"]
+            })).collect::<Vec<_>>();
             let mut result=json!({"pending":pending,"cursor":s["sequence"]});
-            if let Some(idstr)=request{if !id(idstr){return Err("Invalid request ID".into())}result["accepted"]=json!(all.contains_key(idstr))}
+            if let Some(idstr)=request { result["accepted"]=json!(all.contains_key(idstr)); }
             Ok(result)
         })
     }
@@ -477,17 +550,84 @@ impl Orchestrator {
         let _guard = Flag(&self.busy);
         let selected = self.with_state(|s| {
             let all = requests(s)?;
-            if let Some((id, r)) = all.iter().find(|(_, r)| r["status"] == "uncertain") {
-                return Ok(Some((id.clone(), r.clone(), s.clone())));
+            // Local Codex work can be uncertain after an interruption and must
+            // never be replayed. It also must not block newer accepted turns.
+            if self.local.is_none() {
+                if let Some((id, r)) = all.iter().find(|(_, r)| r["status"] == "uncertain") {
+                    return Ok(Some((id.clone(), r.clone(), s.clone())));
+                }
             }
             Ok(all
                 .iter()
-                .find(|(_, r)| r["status"] == "queued")
+                .filter(|(_, r)| r["status"] == "queued")
+                .min_by_key(|(id, r)| {
+                    (
+                        r["queueIndex"].as_u64().unwrap_or(u64::MAX),
+                        r["createdAt"].as_u64().unwrap_or(u64::MAX),
+                        (*id).clone(),
+                    )
+                })
                 .map(|(id, r)| (id.clone(), r.clone(), s.clone())))
         });
         let Some((request, r, s)) = selected? else {
             return Ok(false);
         };
+        if let Some(runner) = &self.local {
+            if r["status"] == "uncertain" {
+                // Interrupted remote/local work cannot safely be replayed.
+                return Ok(false);
+            }
+            self.mutate(|state| {
+                req_mut(state, &request)?["status"] = json!("processing");
+                Self::emit(state, &request, "processing", None)
+            })?;
+            let files = r["files"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(PathBuf::from)
+                .collect::<Vec<_>>();
+            let source = r["source"].as_str().unwrap_or("neo_mobile");
+            let prompt = format!(
+                "Input channel: {source}\nUser message:\n{}",
+                text(&r, "text")?
+            );
+            let mut started = false;
+            let result = runner.run(
+                &prompt,
+                s["localCodexThreadId"].as_str(),
+                &files,
+                &mut |id| {
+                    started = true;
+                    self.mutate(|state| {
+                        if let Some(existing) = state["localCodexThreadId"].as_str() {
+                            if existing != id {
+                                return Err("local Codex thread conflict".into());
+                            }
+                        }
+                        state["localCodexThreadId"] = json!(id);
+                        Ok(())
+                    })
+                },
+            );
+            match result {
+                Ok(answer) => match parse_envelope(&answer) {
+                    Ok(envelope) => {
+                        self.settle(&request, "completed", envelope["message"].clone())?
+                    }
+                    Err(e) => self.fail_verified(&request, &e)?,
+                },
+                Err(error) if started => self.mutate(|state| {
+                    let row = req_mut(state, &request)?;
+                    row["status"] = json!("uncertain");
+                    row["lastError"] = json!(error.chars().take(160).collect::<String>());
+                    Self::emit(state, &request, "uncertain", None)
+                })?,
+                Err(error) => self.fail_verified(&request, &error)?,
+            }
+            return Ok(true);
+        }
         if r["status"] == "uncertain" {
             let Some(resp) = r["v1ResponseId"].as_str() else {
                 return Ok(false);
@@ -535,6 +675,8 @@ impl Orchestrator {
         let body = json!({"model":"neo","stream":true,"reasoning":{"effort":"low"},"input":[{"role":"user","content":[{"type":"input_text","text":prompt}]}],"enforcement_context":enforcement});
         let result = self
             .client
+            .as_ref()
+            .ok_or("legacy Model client unavailable")?
             .run(body, text(&s, "codexThreadId")?, files, &mut |response| {
                 self.mutate(|s| {
                     req_mut(s, &request)?["v1ResponseId"] = json!(response);
@@ -614,15 +756,37 @@ impl Orchestrator {
     }
     pub fn start(self: &Arc<Self>, ready: Arc<AtomicBool>) {
         let o = self.clone();
-        thread::spawn(move || loop {
-            if ready.load(Ordering::Acquire) {
-                match o.process_one() {
-                    Ok(true) => continue,
-                    Ok(false) => {}
-                    Err(e) => eprintln!("[orchestrator] {e}"),
+        thread::spawn(move || {
+            if let Some(local) = &o.local {
+                let existing = o.with_state(|state| {
+                    Ok(state["localCodexThreadId"].as_str().map(str::to_owned))
+                });
+                if let Ok(thread) = existing {
+                    if let Err(e) = local.warm(thread.as_deref(), &mut |id| {
+                        o.mutate(|state| {
+                            if let Some(old) = state["localCodexThreadId"].as_str() {
+                                if old != id {
+                                    return Err("local Codex warmup thread conflict".into());
+                                }
+                            }
+                            state["localCodexThreadId"] = json!(id);
+                            Ok(())
+                        })
+                    }) {
+                        eprintln!("[orchestrator-codex] warmup: {e}");
+                    }
                 }
             }
-            thread::sleep(Duration::from_millis(250));
+            loop {
+                if ready.load(Ordering::Acquire) {
+                    match o.process_one() {
+                        Ok(true) => continue,
+                        Ok(false) => {}
+                        Err(e) => eprintln!("[orchestrator] {e}"),
+                    }
+                }
+                thread::sleep(Duration::from_millis(250));
+            }
         });
         if self.notifier.is_some() {
             let o = self.clone();
