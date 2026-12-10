@@ -33,8 +33,10 @@ The same running Models service also exposes authenticated
 `/orchestrator-chat/*` REST/SSE routes to the existing Neo.app/Core HTTPS
 facade. The phone uses its **already paired Master bearer**; it does not need
 an independent Chat Gateway provider, new public listener, or a second
-credential. Models imports the existing verified Orchestrator Project/thread mapping once. Only the Models
-Session mapping owns the current thread; the adapter retains the Codex owner.
+credential. Orchestrator Chat uses a resident local Codex app-server with one persistent
+`localCodexThreadId` for both Mac Sprite and Neo Mobile. Existing historical
+WebHelm Project/thread metadata remains archival and is never consulted for
+new Orchestrator turns.
 
 - `POST /orchestrator-chat/messages`: durable 202 receipt only; client supplies
   stable `requestId` and matching `Idempotency-Key`. Duplicate acceptance
@@ -49,12 +51,18 @@ Session mapping owns the current thread; the adapter retains the Codex owner.
   ACK the stable delivery ID and scrub retained operational text/files.
 - `GET /orchestrator-chat/health`: redacted readiness and queue counters.
 
-The Orchestrator adapter requires **one complete**
-`neo.orchestrator.reply.v1` JSON envelope in an Events Bus `reply.text`
-`seq=1`, plus a separate `reply.completed`. Do not confuse this with the
-multi-fragment generic `/v1` reply protocol. Routine completed chat uses
-in-app delivery; APNs is reserved for attention, failures and owner actions.
-The permanent display transcript belongs to Neo Mobile, not Models.
+The resident Codex app-server signals **native** `item/completed` and
+`turn/completed` events. Orchestrator validates one structured
+`neo.orchestrator.reply.v1` JSON envelope after the completed native turn,
+then stores the result in its durable queue and emits its own authenticated
+`/orchestrator-chat/events` SSE status. Each originating client delivers and
+ACKs only its own response. **No Events Bus `reply.text`, `reply.completed`,
+`reply.failed`, five-minute progress-publish cadence, WebHelm submission,
+`enforcement_context`, or private `/v1` response identity applies to the
+local Codex Orchestrator.** The independent generic WebHelm `/v1` transport
+retains its complete Events Bus reply contract and tests. Routine completed
+chat uses in-app delivery; APNs is reserved for attention, failures and owner
+actions. The permanent display transcript belongs to Neo Mobile, not Models.
 
 See [the current Orchestrator contract](../../docs/models-orchestrator.md)
 and [the generic Model CLI release gate](MVP_GATE.md). Verified phone
@@ -95,7 +103,8 @@ One client conversation corresponds to one persistent ChatGPT Thread:
    previous-conversation URL handoff prompt, preserving response ID, next
    sequence and enforcement context. Models commits the verified successor
    receipt to the existing Session, preserving client identity and Project.
-   Mobile and generic clients share this policy. Recovery rechecks replies
+   Generic WebHelm model callers share this policy; local Codex Orchestrator
+   does not use it. Recovery rechecks replies
    and mapping and reserves the Session during side effects. Uncertain
    submissions are never blindly replayed. Only Events Bus terminal events
    complete a response; there is no independent reply inactivity deadline.
@@ -142,7 +151,7 @@ Neither the input nor the output is size-routed through Gateway-generated files.
 - Persist **only** the conversation identity mapping for generic model transport: Codex Thread ID, verified ChatGPT Thread ID/URL, optional Project/client identity and mapping metadata.
 - Every OpenAI-compatible response, reply fragments, SSE cursor, terminal status and short-lived idempotency entry lives **in memory**. No response JSON files, conversation state machine, or disk replay. Terminal cache entries expire after 15 minutes (or earlier under the bounded cache limit); active turns are retained until they settle.
 - A Codex process exiting or restarting does not invalidate the mapping or block a new turn. A Model Service restart starts with an empty response cache; late events for unknown response IDs are ignored. An old response can no longer be fetched; it must never be recreated from disk. WebHelm owns browser submission safety.
-- The separate Neo Mobile Orchestrator retains its existing durable request/outbox contract. Its operational records are not a generic model response journal; an interrupted Orchestrator turn with no verified completion remains uncertain, never blindly replayed.
+- Neo Mobile and Mac Sprite share the local Codex Orchestrator's durable request/outbox contract, separate from generic model responses. Interrupted native Codex turns with no verified completion become uncertain and are never blindly replayed.
 
 ## Inline top instructions (no ChatGPT Project required)
 
@@ -150,9 +159,9 @@ Every generic model Turn passes the reporting contract from `TOP_INSTRUCTIONS.md
 optional `enforcement_context` field to the WebHelm transport. WebHelm wraps
 it in `<top-instructions>` at the beginning of the ChatGPT message. The
 contract is the same for the first and all subsequent Turns; recovery reminders
-repeat the five-minute reporting rule. The authenticated private Orchestrator
-grant retains the separate single-envelope contract and its client timeout;
-no progress text fragments are requested from that channel. A ChatGPT Project is not
+repeat the five-minute reporting rule. A historical private `/v1` single-envelope grant remains a WebHelm-only
+compatibility detail, not an Orchestrator transport or progress contract.
+The local Codex Orchestrator never uses this grant. A ChatGPT Project is not
 required; an existing Project-bound Thread can still be used if configured.
 
 Clients unable to supply the JSON `enforcement_context` field can send the
@@ -219,6 +228,11 @@ not task implementation. Codex is configured with direct OpenAI provider, pinned
 WebHelm model transport and retain their independent tests and release gate.
 Old Project/Thread mappings and durable request state are not deleted by the
 migration. Interrupted local turns become uncertain and are never replayed.
+The Orchestrator has **no legacy WebHelm model-client fallback**; only the
+resident Codex runner can execute its turns. The agent still returns a
+validated JSON envelope, but native `turn/completed` replaces browser
+`reply.completed`. Orchestrator SSE and `/pending`/`ack` are transport for
+clients, not Events Bus reply events.
 Mac Sprite consumes the same SSE feed for nonverbal animations; no additional
 MCP, public listener or Node service is required. The **delivery stream is
 source-aware**: unfiltered Neo Mobile `pending` excludes Sprite requests, and

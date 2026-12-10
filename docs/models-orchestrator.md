@@ -3,7 +3,9 @@
 This document supersedes the old Phase 1 instructions to manually call
 `mcp.chat-gateway chat_report`, `chat_bind`, and `chat_send` for every Neo Mobile
 turn. **Do not paste those old instructions into the ChatGPT Project.** The
-current Models service supplies the per-turn Orchestrator enforcement context.
+current Models service owns a resident local Codex app-server and uses its
+native Turn lifecycle; no WebHelm enforcement context or Events Bus reply
+publisher is involved in Orchestrator Chat.
 The generic `/v1/responses` model API has a separate [Model Service design](../services/models/README.md) and reporting contract. Its responses are in memory; only the identity mapping persists. The Orchestrator durable outbox remains separate.
 
 ## Ownership and route
@@ -55,21 +57,27 @@ Authenticated owner routes (the public HTTPS facade uses the *same* paths):
 | `POST /orchestrator-chat/ack` | ACK terminal `deliveryId` **after** persisting the reply on the phone; scrub message/attachment data from operational state |
 | `GET /orchestrator-chat/health` | Redacted service readiness and queue counters; 503 if existing head mapping is not verified |
 
-## Model-side reply contract
+## Native Codex reply and client-delivery contract
 
-The resident Codex Orchestrator produces **one complete validated JSON reply**
-per request. Its result enters the existing durable `completed` event and
-`pending` delivery endpoint, where each device ACKs its own reply after
-persisting it or delivering the correlated speech response. The generic
-`/v1` model gateway still uses its independent `reply.text`/
-`reply.completed` protocol. The envelope is validated server-side:
+The Orchestrator processes **native Codex app-server** notifications:
+`item/completed` captures a final agent message; a matching
+`turn/completed` verifies the turn finished. The Orchestrator then validates
+**one complete `neo.orchestrator.reply.v1` JSON envelope** and stores its
+message in the durable `completed` record. It emits authenticated Orchestrator
+SSE status and delivers via `/pending` → `/ack`, with independent ownership for
+Sprite and Neo Mobile. The complete envelope is validated server-side:
 
 ```json
-{"schema":"neo.orchestrator.reply.v1","message":{"text":"Completed the requested check.","level":"info","needs":"none"}}
+{"schema":"neo.orchestrator.reply.v1","message":{"text":"I assigned your request to Neo.","level":"info","needs":"none","jobId":null},"control":null}
 ```
 
 `level` is `info` or `attention`; `needs` is `none`, `phone`,
-`work_node`, or `retry`; `jobId` is optional. Thread lifecycle is owned by Models, not by the reply envelope.
+`work_node`, or `retry`; `jobId` is an actual verified job ID or null.
+The `control` field is null. **No Events Bus `reply.text` / `reply.completed`
+is sent or awaited by the local Orchestrator.** These event types belong
+exclusively to the separate generic `/v1` WebHelm ChatGPT Thread transport,
+where they retain their own five-minute reporting cadence and completion
+protocol. Native turn completion and client delivery ACK must not be conflated.
 The old `replace-thread-id` control is retired and a non-null control is
 rejected. Local Codex thread continuity uses the persisted UUID and verified
 app-server `thread/resume`. No ChatGPT Project/Thread successor logic runs in

@@ -1,11 +1,11 @@
-//! Durable Neo Mobile Orchestrator outbox. The generic Models service remains
-//! the sole model execution and reply owner.
+//! Durable Sprite/Neo Mobile Orchestrator using native resident Codex app-server.
+//! This path does not use Events Bus reply.* or WebHelm. The separate generic
+//! `/v1` Models transport retains its own WebHelm/Event Bus reporting contract.
 use crate::{
     attachments::{id, Attachments},
     local_codex::ThreadRunner,
     now_ms,
-    orchestrator_client::ModelClient,
-    store::{self, codex_id, project_id, thread_id, Store},
+    store::{self, Store},
     Result,
 };
 use serde_json::{json, Value};
@@ -42,21 +42,6 @@ fn identity(prefix: &str, id: &str) -> String {
         "{prefix}_{}",
         &digest(format!("neo.orchestrator.{prefix}:{id}").as_bytes())[..40]
     )
-}
-fn uuid() -> Result<String> {
-    let mut b = [0u8; 16];
-    getrandom::fill(&mut b).map_err(|e| e.to_string())?;
-    b[6] = (b[6] & 15) | 64;
-    b[8] = (b[8] & 63) | 128;
-    let h: String = b.iter().map(|b| format!("{b:02x}")).collect();
-    Ok(format!(
-        "{}-{}-{}-{}-{}",
-        &h[..8],
-        &h[8..12],
-        &h[12..16],
-        &h[16..20],
-        &h[20..]
-    ))
 }
 fn requests(s: &Value) -> Result<&serde_json::Map<String, Value>> {
     s["requests"]
@@ -142,67 +127,35 @@ pub enum NotifyOutcome {
     Accepted(String),
     Suppressed,
 }
-fn valid_mapping(mapping: &Value) -> bool {
-    mapping["projectId"].as_str().is_some_and(project_id)
-        && mapping["threadId"].as_str().is_some_and(thread_id)
-}
 pub struct Orchestrator {
-    store: Store,
     dir: PathBuf,
     state: Mutex<Option<Value>>,
-    client: Option<Arc<dyn ModelClient>>,
-    local: Option<Arc<dyn ThreadRunner>>,
+    local: Arc<dyn ThreadRunner>,
     notifier: Option<Arc<dyn Notifier>>,
     busy: AtomicBool,
     notifying: AtomicBool,
 }
 impl Orchestrator {
-    pub fn open(
-        store: Store,
-        client: Arc<dyn ModelClient>,
-        notifier: Option<Arc<dyn Notifier>>,
-    ) -> Result<Arc<Self>> {
-        Self::open_with(store, Some(client), None, notifier)
-    }
+    /// Sole production Orchestrator constructor. Generic `/v1` WebHelm
+    /// execution is independent, and cannot be selected as a fallback.
     pub fn open_local(
         store: Store,
         runner: Arc<dyn ThreadRunner>,
-        notifier: Option<Arc<dyn Notifier>>,
-    ) -> Result<Arc<Self>> {
-        Self::open_with(store, None, Some(runner), notifier)
-    }
-    fn open_with(
-        store: Store,
-        client: Option<Arc<dyn ModelClient>>,
-        local: Option<Arc<dyn ThreadRunner>>,
         notifier: Option<Arc<dyn Notifier>>,
     ) -> Result<Arc<Self>> {
         let dir = store.base.join("orchestrator");
         crate::input::private_dir(&dir)?;
         let path = dir.join("state.json");
         let mut state = store::read(&path)?;
-        if state.is_none() && local.is_some() {
-            state = Some(json!({"codexThreadId":uuid()?,"sequence":0,"requests":{},"events":[]}));
+        if state.is_none() {
+            state = Some(json!({"sequence":0,"requests":{},"events":[]}));
             store::write(&path, state.as_ref().unwrap())?;
         }
-        if state.is_none() {
-            if let Some(head) = store::read(&dir.join("bootstrap-head.json"))? {
-                if !head["threadId"].as_str().is_some_and(thread_id)
-                    || !head["projectId"].as_str().is_some_and(project_id)
-                {
-                    return Err("Existing Orchestrator Project/head not verified".into());
-                }
-                state = Some(
-                    json!({"codexThreadId":uuid()?,"threadId":head["threadId"],"projectId":head["projectId"],"generation":0,"sequence":0,"requests":{},"events":[]}),
-                );
-            }
-        }
         if let Some(s) = state.as_mut() {
-            let owner = text(s, "codexThreadId")?.to_owned();
-            if !codex_id(&owner) || s["sequence"].as_u64().is_none() || !s["events"].is_array() {
+            if s["sequence"].as_u64().is_none() || !s["events"].is_array() {
                 return Err("invalid Orchestrator state".into());
             }
-            if local.is_some() && s["localCodexThreadId"].as_str().is_some() {
+            if s["localCodexThreadId"].as_str().is_some() {
                 // One-time migration from eager prewarming: thread/start can
                 // return a valid UUID without a durable rollout. If no modern
                 // Orchestrator turn has ever been accepted, this UUID has no
@@ -216,61 +169,8 @@ impl Orchestrator {
                     s.as_object_mut().unwrap().remove("localCodexThreadId");
                 }
             }
-            if local.is_none() {
-                let tx = store.transaction()?;
-                // Existing durable Models mapping wins, including a successor
-                // committed before a legacy adapter state write or restart.
-                match tx.resolve(None, None, Some(&owner))? {
-                    None => {
-                        if !requests(s)?.is_empty() || !s["pendingHandoff"].is_null() {
-                            return Err(
-                                "Orchestrator mapping missing; manual reconciliation required"
-                                    .into(),
-                            );
-                        }
-                        let project = text(s, "projectId")?;
-                        let head = text(s, "threadId")?;
-                        if !project_id(project) || !thread_id(head) {
-                            return Err("Existing Orchestrator Project/head not verified".into());
-                        }
-                        let mut mapped = tx.create(None, Some(&owner))?;
-                        mapped["threadId"] = json!(head);
-                        mapped["threadUrl"] =
-                            json!(format!("https://chatgpt.com/g/{project}/c/{head}"));
-                        mapped["projectId"] = json!(project);
-                        tx.put_session(&mapped)?;
-                    }
-                    Some(mut mapped) => {
-                        if !valid_mapping(&mapped)
-                            || s["projectId"]
-                                .as_str()
-                                .is_some_and(|p| mapped["projectId"] != p)
-                        {
-                            return Err("Conflicting persisted Orchestrator Project mapping".into());
-                        }
-                        if mapped
-                            .as_object_mut()
-                            .unwrap()
-                            .remove("orchestratorGeneration")
-                            .is_some()
-                        {
-                            tx.put_session(&mapped)?;
-                        }
-                    }
-                }
-                // Migration is restart-safe: mapping is written first, then
-                // retire legacy duplicate ownership fields from adapter state.
-                for field in [
-                    "threadId",
-                    "projectId",
-                    "generation",
-                    "pendingHandoff",
-                    "lastCommittedHandoff",
-                ] {
-                    s.as_object_mut().unwrap().remove(field);
-                }
-                drop(tx);
-            }
+            // Pre-migration WebHelm owner/Project fields in persisted state
+            // are archival. They are neither resolved nor used for new turns.
             for r in s["requests"]
                 .as_object_mut()
                 .ok_or("invalid Orchestrator requests")?
@@ -298,11 +198,9 @@ impl Orchestrator {
             store::write(&path, s)?;
         }
         Ok(Arc::new(Self {
-            store,
             dir,
             state: Mutex::new(state),
-            client,
-            local,
+            local: runner,
             notifier,
             busy: AtomicBool::new(false),
             notifying: AtomicBool::new(false),
@@ -313,8 +211,7 @@ impl Orchestrator {
             .state
             .lock()
             .map_err(|_| "Orchestrator state lock poisoned")?;
-        f(g.as_ref()
-            .ok_or("Existing Orchestrator Project/head not verified; unavailable")?)
+        f(g.as_ref().ok_or("Orchestrator local state unavailable")?)
     }
     fn mutate<T>(&self, f: impl FnOnce(&mut Value) -> Result<T>) -> Result<T> {
         let mut g = self
@@ -323,7 +220,7 @@ impl Orchestrator {
             .map_err(|_| "Orchestrator state lock poisoned")?;
         let mut next = g
             .as_ref()
-            .ok_or("Existing Orchestrator Project/head not verified; unavailable")?
+            .ok_or("Orchestrator local state unavailable")?
             .clone();
         let result = f(&mut next)?;
         store::write(&self.dir.join("state.json"), &next)?;
@@ -356,16 +253,20 @@ impl Orchestrator {
         Ok(())
     }
     pub fn health(&self) -> Value {
-        self.with_state(|s|{
-            let ready = if let Some(local) = &self.local {
-                local.available() && s["sequence"].as_u64().is_some()
-            } else {
-                let tx=self.store.transaction()?;
-                tx.resolve(None,None,Some(text(s,"codexThreadId")?))?.is_some_and(|m|valid_mapping(&m))
-            };
-            let all=requests(s)?;
-            let count=|status:&str|all.values().filter(|r|r["status"]==status).count();
-            Ok(json!({"ready":ready,"mapping":if self.local.is_some(){"local_codex"}else if ready{"verified"}else{"conflict"},"queued":count("queued"),"processing":count("processing"),"uncertain":count("uncertain"),"unacknowledged":all.values().filter(|r|r["ack"]!=true).count(),"apnsPending":all.values().filter(|r|r["notification"]["status"]=="pending").count(),"retentionAvailable":10000usize.saturating_sub(all.len())}))
+        self.with_state(|s| {
+            let ready = self.local.available() && s["sequence"].as_u64().is_some();
+            let all = requests(s)?;
+            let count = |status: &str| all.values().filter(|r| r["status"] == status).count();
+            Ok(json!({
+                "ready":ready,
+                "mapping":"local_codex",
+                "queued":count("queued"),
+                "processing":count("processing"),
+                "uncertain":count("uncertain"),
+                "unacknowledged":all.values().filter(|r|r["ack"]!=true).count(),
+                "apnsPending":all.values().filter(|r|r["notification"]["status"]=="pending").count(),
+                "retentionAvailable":10000usize.saturating_sub(all.len())
+            }))
         }).unwrap_or(json!({"ready":false,"mapping":"unavailable"}))
     }
     pub fn upload(&self, v: &Value) -> Result<Value> {
@@ -456,7 +357,7 @@ impl Orchestrator {
         })
     }
     pub fn ack(&self, delivery: &str) -> Result<Value> {
-        let (idstr, v1, owner) = self.mutate(|s| {
+        let idstr = self.mutate(|s| {
             let request = requests(s)?
                 .iter()
                 .find(|(_, r)| r["deliveryId"] == delivery)
@@ -466,7 +367,6 @@ impl Orchestrator {
             if !matches!(r["status"].as_str(), Some("completed" | "failed")) {
                 return Err("delivery not terminal".into());
             }
-            let v1 = r["v1ResponseId"].as_str().map(str::to_owned);
             r["ack"] = json!(true);
             for k in ["text", "message", "files", "attachments"] {
                 r.as_object_mut().unwrap().remove(k);
@@ -478,23 +378,8 @@ impl Orchestrator {
                     }
                 }
             }
-            Ok((request, v1, text(s, "codexThreadId")?.to_owned()))
+            Ok(request)
         })?;
-        if let Some(id) = v1 {
-            let tx = self.store.transaction()?;
-            if let (Some(mut response), Some(session)) =
-                (tx.response(&id)?, tx.resolve(None, None, Some(&owner))?)
-            {
-                if response["sessionId"] == session["id"] {
-                    response.as_object_mut().unwrap().remove("reports");
-                    response.as_object_mut().unwrap().remove("metadata");
-                    response.as_object_mut().unwrap().remove("inputPreview");
-                    response["output"] = json!([]);
-                    response["scrubbed"] = json!(true);
-                    tx.put_response(&response)?;
-                }
-            }
-        }
         Attachments::new(self.dir.clone()).scrub(&idstr)?;
         Ok(json!({"deliveryId":delivery,"acked":true}))
     }
@@ -520,37 +405,6 @@ impl Orchestrator {
     fn fail_verified(&self, request: &str, error: &str) -> Result<()> {
         self.settle(request,"failed",json!({"text":format!("Orchestrator request failed: {}",error.chars().take(240).collect::<String>()),"level":"attention","needs":"retry","jobId":null}))
     }
-    fn finish_model(&self, request: &str, response: &Value) -> Result<()> {
-        let result = (|| {
-            let id = self.with_state(|s| {
-                Ok(
-                    requests(s)?.get(request).ok_or("unknown request")?["v1ResponseId"]
-                        .as_str()
-                        .ok_or("missing internal response identity")?
-                        .to_owned(),
-                )
-            })?;
-            let recorded = self
-                .store
-                .response(&id)?
-                .ok_or("missing internal response")?;
-            if recorded["reports"].as_array().is_none_or(|a| a.len() != 1)
-                || response["id"] != id
-                || recorded["status"] != "completed"
-            {
-                return Err("Orchestrator reply must be exactly one complete reply.text".into());
-            }
-            let raw = recorded["reports"][0]
-                .as_str()
-                .ok_or("missing reply text")?;
-            let envelope = parse_envelope(raw)?;
-            self.settle(request, "completed", envelope["message"].clone())
-        })();
-        if let Err(error) = result {
-            self.fail_verified(request, &error)?;
-        }
-        Ok(())
-    }
     pub fn process_one(&self) -> Result<bool> {
         if self.busy.swap(true, Ordering::AcqRel) {
             return Ok(false);
@@ -564,13 +418,8 @@ impl Orchestrator {
         let _guard = Flag(&self.busy);
         let selected = self.with_state(|s| {
             let all = requests(s)?;
-            // Local Codex work can be uncertain after an interruption and must
-            // never be replayed. It also must not block newer accepted turns.
-            if self.local.is_none() {
-                if let Some((id, r)) = all.iter().find(|(_, r)| r["status"] == "uncertain") {
-                    return Ok(Some((id.clone(), r.clone(), s.clone())));
-                }
-            }
+            // Native Codex owns turn state. Uncertain turns must never be
+            // replayed, but must not block newer accepted requests.
             Ok(all
                 .iter()
                 .filter(|(_, r)| r["status"] == "queued")
@@ -586,88 +435,10 @@ impl Orchestrator {
         let Some((request, r, s)) = selected? else {
             return Ok(false);
         };
-        if let Some(runner) = &self.local {
-            if r["status"] == "uncertain" {
-                // Interrupted remote/local work cannot safely be replayed.
-                return Ok(false);
-            }
-            self.mutate(|state| {
-                req_mut(state, &request)?["status"] = json!("processing");
-                Self::emit(state, &request, "processing", None)
-            })?;
-            let files = r["files"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(Value::as_str)
-                .map(PathBuf::from)
-                .collect::<Vec<_>>();
-            let source = r["source"].as_str().unwrap_or("neo_mobile");
-            let prompt = format!(
-                "Input channel: {source}\nUser message:\n{}",
-                text(&r, "text")?
-            );
-            let mut started = false;
-            let result = runner.run(
-                &prompt,
-                s["localCodexThreadId"].as_str(),
-                &files,
-                &mut |id| {
-                    started = true;
-                    self.mutate(|state| {
-                        if let Some(existing) = state["localCodexThreadId"].as_str() {
-                            if existing != id {
-                                return Err("local Codex thread conflict".into());
-                            }
-                        }
-                        state["localCodexThreadId"] = json!(id);
-                        Ok(())
-                    })
-                },
-            );
-            match result {
-                Ok(answer) => match parse_envelope(&answer) {
-                    Ok(envelope) => {
-                        self.settle(&request, "completed", envelope["message"].clone())?
-                    }
-                    Err(e) => self.fail_verified(&request, &e)?,
-                },
-                Err(error) if started => self.mutate(|state| {
-                    let row = req_mut(state, &request)?;
-                    row["status"] = json!("uncertain");
-                    row["lastError"] = json!(error.chars().take(160).collect::<String>());
-                    Self::emit(state, &request, "uncertain", None)
-                })?,
-                Err(error) => self.fail_verified(&request, &error)?,
-            }
-            return Ok(true);
-        }
-        if r["status"] == "uncertain" {
-            let Some(resp) = r["v1ResponseId"].as_str() else {
-                return Ok(false);
-            };
-            let Some(response) = self.store.response(resp)? else {
-                return Ok(false);
-            };
-            if response["status"] != "completed" || response["scrubbed"] == true {
-                return Ok(false);
-            }
-            let tx = self.store.transaction()?;
-            if tx
-                .resolve(None, None, Some(text(&s, "codexThreadId")?))?
-                .is_none_or(|m| m["id"] != response["sessionId"])
-            {
-                return Ok(false);
-            }
-            drop(tx);
-            self.finish_model(&request, &response)?;
-            return Ok(true);
-        }
-        self.mutate(|s| {
-            req_mut(s, &request)?["status"] = json!("processing");
-            Self::emit(s, &request, "processing", None)
+        self.mutate(|state| {
+            req_mut(state, &request)?["status"] = json!("processing");
+            Self::emit(state, &request, "processing", None)
         })?;
-        let mut prompt = text(&r, "text")?.to_owned();
         let files = r["files"]
             .as_array()
             .into_iter()
@@ -675,36 +446,41 @@ impl Orchestrator {
             .filter_map(Value::as_str)
             .map(PathBuf::from)
             .collect::<Vec<_>>();
-        if let Some(refs) = r["attachments"].as_array().filter(|a| !a.is_empty()) {
-            prompt.push_str("\n\nAttached files (verified, available locally for this turn): ");
-            prompt.push_str(
-                &refs
-                    .iter()
-                    .filter_map(|a| a["name"].as_str())
-                    .collect::<Vec<_>>()
-                    .join(", "),
-            );
-        }
-        let enforcement = include_str!("orchestrator-enforcement.txt").trim();
-        let body = json!({"model":"neo","stream":true,"reasoning":{"effort":"low"},"input":[{"role":"user","content":[{"type":"input_text","text":prompt}]}],"enforcement_context":enforcement});
-        let result = self
-            .client
-            .as_ref()
-            .ok_or("legacy Model client unavailable")?
-            .run(body, text(&s, "codexThreadId")?, files, &mut |response| {
-                self.mutate(|s| {
-                    req_mut(s, &request)?["v1ResponseId"] = json!(response);
+        let source = r["source"].as_str().unwrap_or("neo_mobile");
+        let prompt = format!(
+            "Input channel: {source}\nUser message:\n{}",
+            text(&r, "text")?
+        );
+        let mut started = false;
+        let result = self.local.run(
+            &prompt,
+            s["localCodexThreadId"].as_str(),
+            &files,
+            &mut |id| {
+                started = true;
+                self.mutate(|state| {
+                    if let Some(existing) = state["localCodexThreadId"].as_str() {
+                        if existing != id {
+                            return Err("local Codex thread conflict".into());
+                        }
+                    }
+                    state["localCodexThreadId"] = json!(id);
                     Ok(())
                 })
-            });
+            },
+        );
         match result {
-            Ok(response) => self.finish_model(&request, &response)?,
-            Err(e) => self.mutate(|s| {
-                let r = req_mut(s, &request)?;
-                r["status"] = json!("uncertain");
-                r["lastError"] = json!(e.chars().take(160).collect::<String>());
-                Self::emit(s, &request, "uncertain", None)
+            Ok(answer) => match parse_envelope(&answer) {
+                Ok(envelope) => self.settle(&request, "completed", envelope["message"].clone())?,
+                Err(e) => self.fail_verified(&request, &e)?,
+            },
+            Err(error) if started => self.mutate(|state| {
+                let row = req_mut(state, &request)?;
+                row["status"] = json!("uncertain");
+                row["lastError"] = json!(error.chars().take(160).collect::<String>());
+                Self::emit(state, &request, "uncertain", None)
             })?,
+            Err(error) => self.fail_verified(&request, &error)?,
         }
         Ok(true)
     }
@@ -771,7 +547,8 @@ impl Orchestrator {
     pub fn start(self: &Arc<Self>, ready: Arc<AtomicBool>) {
         let o = self.clone();
         thread::spawn(move || {
-            if let Some(local) = &o.local {
+            {
+                let local = &o.local;
                 let existing = o.with_state(|state| {
                     Ok(state["localCodexThreadId"].as_str().map(str::to_owned))
                 });
