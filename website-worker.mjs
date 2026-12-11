@@ -1,5 +1,5 @@
 // Only the public Neo homepage and explicitly published assets belong here.
-// The personal my.neo.qili2.com host routes DIRECTLY to Neo.app through the
+// The separate personal hostname routes DIRECTLY to Neo.app through the
 // existing named Cloudflare Tunnel; this Worker must never proxy OAuth or MCP.
 const webAssets = new Set([
   '/', '/index.html', '/style.css', '/neo-local.svg', '/neo-system.svg',
