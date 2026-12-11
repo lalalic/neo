@@ -18,7 +18,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Shared Commerce | `https://api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*`, `/commerce/admin/v2/*` | commerce-cloud Worker | Same Stripe/D1/R2; no /api/ prefix under /commerce |
 | Shared Commerce — isolated staging | `https://staging.api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*` | commerce-cloud staging Worker | Separate hostname, staging D1/R2 and Stripe test-mode credentials; NEVER live keys |
 | Shared entitlement | `https://api.qili2.com/entitlement/v1/*` | stripe-entitlement Worker | Auth and read-only Stripe entitlement |
-| Personal Tunnel routing | `my.neo.qili2.com` CNAME → existing `neoy` tunnel | Neo.app | Direct ingress: no Worker relay or second origin domain |
+| Personal Tunnel routing | `my.neo.qili2.com` CNAME → existing `neo` tunnel | Neo.app | Direct ingress: no Worker relay or second origin domain |
 
 ## Core rules
 1. **Website is not a personal API.** Do not proxy non-static routes on `neo.qili2.com`; no fallback personal endpoint. The homepage Worker owns ONLY `neo.qili2.com`; `my.neo.qili2.com` DNS is a Tunnel CNAME and is NOT a Worker custom domain.

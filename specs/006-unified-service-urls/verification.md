@@ -192,3 +192,30 @@ Deployment sequence and acceptance:
 
 No new tunnel, personal issuer, Cloudflare Worker, or application token was
 created. The legacy origin is not a live DNS name, Worker route or ingress.
+
+
+## Cloudflare Tunnel consolidation (2026-12-11)
+
+Renamed existing healthy `neoy` Tunnel to `neo` using Cloudflare's PATCH
+Tunnel API, changing **only its name** (kept UUID
+`e56d767e-7300-4188-b444-06d21457c981`). Cloudflare API and
+`cloudflared tunnel info neo` independently confirmed the healthy connector.
+Updated Neo.app's `deployment.json.tunnelName` and
+`named-tunnel.json.name` to `neo` via atomic writes; no connector restart.
+The named Tunnel still serves the same personal, models, and compute hosts.
+
+Confirmed `devmacbridge`, `family-tutor`, `neo-gpu-web`, and `neo-models`
+were all `down` with zero connections and no private network routes. Deleted
+each with `cloudflared tunnel delete <UUID>` **without force**, reading back
+between deletions. The account now lists exactly one Tunnel, `neo`, with one
+active connector. Removed/archived obsolete local configurations, preserving
+the active Tunnel credentials. `my.neo.qili2.com/mcp` still returns 401
+without credentials and has valid TLS.
+
+**Known incomplete DNS cleanup:** `bridge.qili2.com` (CNAME to deleted
+`30e6a75b-da8e-4040-a3c3-333ba7f9249d.cfargotunnel.com`) and
+`family-tutor.qili2.com` (CNAME to deleted
+`355d2754-854a-45e0-aff0-3cc3426a43f3.cfargotunnel.com`) were
+confirmed to return HTTP 530. Their Cloudflare DNS deletion request was
+blocked by the available safety checks. These records remain, and must **not**
+be reported as deleted. Do not disturb the three working Tunnel CNAMEs.
