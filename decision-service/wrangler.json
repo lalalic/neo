@@ -1,0 +1,36 @@
+{
+  "name": "neo-decision",
+  "main": "worker.mjs",
+  "compatibility_date": "2026-12-06",
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [
+    {
+      "pattern": "api.qili2.com/decision/*",
+      "zone_name": "qili2.com"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "QUOTA",
+        "class_name": "DecisionQuota"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "DecisionQuota"
+      ]
+    }
+  ],
+  "secrets_store_secrets": [
+    {
+      "binding": "OPENROUTER_SHARED",
+      "store_id": "a9652fef6f434ac68d46e61f8959a784",
+      "secret_name": "OPENROUTER_API_KEY"
+    }
+  ]
+}
