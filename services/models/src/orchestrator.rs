@@ -386,6 +386,28 @@ impl Orchestrator {
             Ok(result)
         })
     }
+    /// APNs acceptance is persisted independently from a chat reply and may
+    /// occur AFTER the client already ACKed/cleared its SSE message. Expose
+    /// only a mobile request-id allowlist, never notification tokens, chat
+    /// contents or Sprite responses. This is read-only and bounded by the
+    /// existing 10,000-request retention contract.
+    pub fn mobile_apns_request_ids(&self) -> Result<Value> {
+        self.with_state(|state| {
+            let ids = requests(state)?
+                .iter()
+                .filter(|(_, r)| {
+                    r["source"] != "sprite"
+                        && r["notification"]["status"] == "delivered"
+                        && r["notification"]["deliveryId"].as_str().is_some_and(|id| {
+                            id.len() == 16 && id.bytes().all(|c| c.is_ascii_hexdigit())
+                        })
+                })
+                .map(|(id, _)| id.clone())
+                .collect::<Vec<_>>();
+            Ok(json!({"requestIds":ids}))
+        })
+    }
+
     pub fn events_after(&self, cursor: u64) -> Result<Vec<Value>> {
         self.with_state(|s| {
             let seq = s["sequence"].as_u64().ok_or("invalid event sequence")?;

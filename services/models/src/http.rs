@@ -346,6 +346,7 @@ fn orchestrator(mut r: Request, app: &App, url: &Url) {
             v["modelApi"] = json!("available");
             Ok((if v["ready"] == true { 200 } else { 503 }, v))
         }
+        (&Method::Get, "/orchestrator-chat/apns") => o.mobile_apns_request_ids().map(|v| (200, v)),
         (&Method::Get, "/orchestrator-chat/pending") => {
             let id = url
                 .query_pairs()
