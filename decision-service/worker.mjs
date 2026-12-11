@@ -39,7 +39,7 @@ async function verifySession(env,token,scope,clients){
 function registry(env){const value=JSON.parse(env.DECISION_CLIENTS??'{}');if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value;}
 export class DecisionQuota {
  constructor(ctx){this.storage=ctx.storage}
- async fetch(req){if(new URL(req.url).pathname.startsWith('/registry/'))return registryStorageFetch(this.storage,req);const {id}=await req.json();const day=new Date().toISOString().slice(0,10);return this.storage.transaction(async tx=>{let q=await tx.get('quota');if(q?.day!==day)q={day,total:0,clients:{}};if(q.total>=1000||(q.clients[id]??0)>=200)return fail(429,'daily_limit');q.total++;q.clients[id]=(q.clients[id]??0)+1;await tx.put('quota',q);return json({ok:true});});}
+ async fetch(req){if(req.headers.get('X-Neo-Registry-Op')?.startsWith('/registry/')||new URL(req.url).pathname.startsWith('/registry/'))return registryStorageFetch(this.storage,req);const {id}=await req.json();const day=new Date().toISOString().slice(0,10);return this.storage.transaction(async tx=>{let q=await tx.get('quota');if(q?.day!==day)q={day,total:0,clients:{}};if(q.total>=1000||(q.clients[id]??0)>=200)return fail(429,'daily_limit');q.total++;q.clients[id]=(q.clients[id]??0)+1;await tx.put('quota',q);return json({ok:true});});}
 }
 async function body(req){const reader=req.body?.getReader();if(!reader)throw Error();let len=0;const chunks=[];for(;;){const {done,value}=await reader.read();if(done)break;len+=value.length;if(len>32768){await reader.cancel();throw Error()}chunks.push(value)}const data=new Uint8Array(len);let at=0;for(const c of chunks){data.set(c,at);at+=c.length}return JSON.parse(new TextDecoder().decode(data))}
 export function validate(b,scope){if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['model','state','questions'].includes(k))||!b.state||typeof b.state!=='object'||Array.isArray(b.state)||!b.questions||typeof b.questions!=='object'||Array.isArray(b.questions))throw Error();const names=Object.keys(b.questions);if(scope==='sprite'?(names.length!==3||!['gesture','destination','arrival'].every(k=>names.includes(k))):(names.length!==1||names[0]!=='decision'))throw Error();for(const q of Object.values(b.questions)){if(q?.type!=='choice'||typeof q.instructions!=='string'||q.instructions.length>4000||!q.criteria||typeof q.criteria!=='object'||Array.isArray(q.criteria)||Object.keys(q).some(k=>!['type','instructions','criteria'].includes(k)))throw Error();const choices=Object.entries(q.criteria);if(!choices.length||choices.length>64||choices.some(([k,v])=>!k||k.length>128||typeof v!=='string'||v.length>2000))throw Error()}return {model:models[scope],state:b.state,questions:b.questions}}
@@ -61,7 +61,7 @@ export async function handle(req,env,fetcher=(...args)=>fetch(...args)) {
   const store=env.QUOTA.get(env.QUOTA.idFromName('global'));
   if(path===prefix+'/enroll'){
    if(Object.keys(input).sort().join(',')!=='keyHash'||typeof input.keyHash!=='string'||!/^[a-f0-9]{64}$/.test(input.keyHash))return fail(400,'invalid_claim');
-   return store.fetch('https://quota.internal/registry/claim',{method:'POST',body:JSON.stringify({invite:presented,keyHash:input.keyHash})});
+   return store.fetch('https://quota.internal/registry/claim',{method:'POST',headers:{'X-Neo-Registry-Op':'/registry/claim'},body:JSON.stringify({invite:presented,keyHash:input.keyHash})});
   }
   let admins,registered;
   try{admins=enrollmentAdmins(env);registered=registry(env)}catch{return fail(503,'configuration_error')}
@@ -70,14 +70,14 @@ export async function handle(req,env,fetcher=(...args)=>fetch(...args)) {
   if(!admin||!registered[hash])return fail(403,'forbidden');
   if(path===prefix+'/invite'){
    if(Object.keys(input).sort().join(',')!=='label')return fail(400,'invalid_invitation');
-   return store.fetch('https://quota.internal/registry/invite',{method:'POST',body:JSON.stringify({owner:admin.owner,label:input.label,maxDevices:admin.maxDevices})});
+   return store.fetch('https://quota.internal/registry/invite',{method:'POST',headers:{'X-Neo-Registry-Op':'/registry/invite'},body:JSON.stringify({owner:admin.owner,label:input.label,maxDevices:admin.maxDevices})});
   }
   if(path===prefix+'/devices'){
    if(Object.keys(input).length!==0)return fail(400,'invalid_request');
-   return store.fetch('https://quota.internal/registry/list',{method:'POST',body:JSON.stringify({owner:admin.owner})});
+   return store.fetch('https://quota.internal/registry/list',{method:'POST',headers:{'X-Neo-Registry-Op':'/registry/list'},body:JSON.stringify({owner:admin.owner})});
   }
   if(Object.keys(input).sort().join(',')!=='label')return fail(400,'invalid_revoke');
-  return store.fetch('https://quota.internal/registry/revoke',{method:'POST',body:JSON.stringify({owner:admin.owner,label:input.label})});
+  return store.fetch('https://quota.internal/registry/revoke',{method:'POST',headers:{'X-Neo-Registry-Op':'/registry/revoke'},body:JSON.stringify({owner:admin.owner,label:input.label})});
  }
 
  const scope=req.headers.get('x-neo-decision-scope');

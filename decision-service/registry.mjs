@@ -22,7 +22,7 @@ export function enrollmentAdmins(env) {
 // Durable Object internal operations. The outer Worker authenticates admin
 // requests before invoking /invite, /revoke, or /list.
 export async function registryStorageFetch(storage, req) {
- const pathname = new URL(req.url).pathname;
+ const pathname = req.headers.get('X-Neo-Registry-Op') ?? new URL(req.url).pathname;
  if (pathname === '/registry/get' && req.method === 'POST') {
   const {hash} = await req.json();
   if (!hex64(hash)) return reject(400,'bad_hash');
@@ -108,7 +108,7 @@ export async function registeredClient(env,hash,staticClients) {
  if(staticClients[hash])return staticClients[hash];
  if(!env.QUOTA)return null;
  const store=env.QUOTA.get(env.QUOTA.idFromName('global'));
- const response=await store.fetch('https://quota.internal/registry/get',{method:'POST',body:JSON.stringify({hash})});
+ const response=await store.fetch('https://quota.internal/registry/get',{method:'POST',headers:{'X-Neo-Registry-Op':'/registry/get'},body:JSON.stringify({hash})});
  if(!response.ok)return null;
  return (await response.json()).client;
 }
