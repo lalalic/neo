@@ -16,16 +16,14 @@
 - Neo.app: `xcodebuild` selected native deployment/OAuth tests 31/31 passed; `connect-ai` Node tests 14/14 passed.
 - Entitlement: 23/23; Team-Mate: full npm tests passed.
 
-## BLOCKED: legacy payment delivery
-Stripe live endpoint `we_1Ujj6zHKHUCpvkuPQWyVS1sk` still points to the original Workers URL. Existing Stripe CLI restricted key can retrieve the live endpoint but cannot update it: `more_permissions_required`, missing `webhook_write`. Do NOT disable `workers.dev` or remove old Stripe custom route until new exact endpoint is configured in Stripe and a verified signed delivery succeeds. User requested no legacy URLs; this compatibility is temporary solely to avoid losing financial callbacks. No new charges should be created for testing.
+## Historical payment blocker (resolved; kept for investigation trail)
+The original Stripe CLI key lacked `webhook_write`. The Stripe Dashboard session on Worknode was later used to update the existing destination and verify signed live delivery; `workers.dev` has been disabled. See **Resolved Stripe destination and Worknode rollout** below for authoritative later evidence.
 
-## Pending release gates
-- Publish reviewed and signed Official Actions bundle; deploy updated WebHelm runtime/extension to Neo Master and other reachable nodes without disrupting active Sessions; verify extension payment flow without charging.
-- Deploy source-reviewed Neo Mobile update to device/TestFlight and validate authenticated Chat/Jobs against new endpoint (if signing available).
-- Update Stripe webhook in Dashboard using a key/account with `webhook_write` and resend a previously processed event safely. Only then retire old Commerce workers.dev. Confirm installed Team-Mate users before removing the old Stripe entitlement host.
-- Finish source merges and exact production readbacks.
+## Pending release gates (current)
+- Team-Mate Chrome Web Store production release requires verified Payment Link configuration and existing-client migration before retiring the separate legacy `stripe.qili2.com` entitlement hostname.
+- Physical iPhone install and authenticated Neo Mobile Chat/Jobs acceptance remain unverified; build 109 is approved and available to internal TestFlight testers.
 
-## Final integration readbacks (2026-12-11, later)
+## Initial integration readbacks (historical; later blockers resolved below)
 - All six implementation repositories were fast-forward merged and pushed to `main`. Neo `e423d94`, Neox `12537ad` plus TestFlight build bump `05b9b31`, Commerce Cloud `144ee93`, WebHelm `758c52f`, private Official Actions `87fcf0a`, Team-Mate `3be7ae9`.
 - Signed Official Actions version `5b96e9cb099c0d31ce903b683060af3ef28aaa0f` was uploaded to GitHub Releases with public asset-byte readback and is active in the Neo Master linked developer checkout; home98 immutable signed pack has the same exact version. Signing key was never uploaded.
 - Neo Master WebHelm runtime and Extension upgraded in place, reused the same managed Chrome, and passed healthy runtime/Chrome checks; home98 also upgraded to WebHelm code commit `758c52f` and healthy Node runtime/Chrome.
@@ -35,11 +33,9 @@ Stripe live endpoint `we_1Ujj6zHKHUCpvkuPQWyVS1sk` still points to the original 
 - Team-Mate source and tests use canonical `/entitlement`, but existing CWS users still need a verified store release. Chrome Web Store dry-run builds with payment links `unconfigured` under current environment. A public publication would remove purchase links, so it was deliberately **not** submitted. Dry-run version bump was reverted; original product version preserved. Keep `stripe.qili2.com` live for those clients until a correctly configured version is published and rollout proven.
 - Production Commerce old image data migration updated exactly one D1 row after export backup. No live payment/charge was initiated.
 
-## Exact owner-side remaining actions
-1. Edit existing live Stripe webhook destination for ID `we_1Ujj6zHKHUCpvkuPQWyVS1sk` to the canonical `/commerce/v2/webhook` URL, preserving event types and signing secret. Notify engineering after saving so an actual signed event can be verified and `workers.dev` retired.
-2. Worknode runtime upgrade only after its active WebHelm Session and lease safely finish; never `--force` for this migration.
-3. Supply the existing Team-Mate production Payment Link values to the approved CWS release process, publish new extension build, and verify rollout before retiring its legacy entitlement host.
-4. Verify Neox build 109 installed on the physical iPhone and Chat/Jobs backend paths authenticate against `my.neo.qili2.com`.
+## Exact remaining acceptance actions
+1. Team-Mate: supply verified production Payment Links, publish and validate Chrome Web Store rollout, then retire `stripe.qili2.com` entitlement hostname.
+2. Neo Mobile: verify that TestFlight build 109 is installed on a physical iPhone and Chat/Jobs backend paths authenticate against `my.neo.qili2.com`.
 
 ## Resolved Stripe destination and Worknode rollout — 2026-12-11
 - Using the existing signed-in Stripe Dashboard in Worknode WebHelm, edited exactly the existing live endpoint `we_1Ujj6zHKHUCpvkuPQWyVS1sk` to `https://api.qili2.com/commerce/v2/webhook`; independent `stripe webhook_endpoints retrieve ... --live` confirmed URL, Active status, and unchanged 4 enabled event types.
@@ -52,3 +48,6 @@ Stripe live endpoint `we_1Ujj6zHKHUCpvkuPQWyVS1sk` still points to the original 
 ## Still pending independently
 - `stripe.qili2.com` (older entitlement-service domain) remains available until Team-Mate CWS extension production Payment Links are configured, published and existing-client migration can be verified; it is not a Commerce Webhook URL and is unrelated to the now completed Stripe destination cutover.
 - A physical iPhone installation/Chat and Jobs acceptance test for build 109 remains unverified, despite verified internal TestFlight availability.
+
+## Source cleanup completed
+- Six merged hotfix worktrees and their temporary branches were removed after confirming each commit was an ancestor of its repository `main`. Private iOS build 109 upload and archive logs were copied to `neox/runs/testflight-0.1.0-109-20261211-120559/` before removing the original worktree.
