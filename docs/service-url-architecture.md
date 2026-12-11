@@ -16,6 +16,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Public model proxy | `https://api.qili2.com/v1/*` | Existing model proxy Worker | Retain existing API-key auth |
 | Setup HealAgent | `https://api.qili2.com/neo-setup/v1/*` | neo-setup-model Worker | Server-owned prompts, setup leases |
 | Shared Commerce | `https://api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*`, `/commerce/admin/v2/*` | commerce-cloud Worker | Same Stripe/D1/R2; no /api/ prefix under /commerce |
+| Shared Commerce — isolated staging | `https://staging.api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*` | commerce-cloud staging Worker | Separate hostname, staging D1/R2 and Stripe test-mode credentials; NEVER live keys |
 | Shared entitlement | `https://api.qili2.com/entitlement/v1/*` | stripe-entitlement Worker | Auth and read-only Stripe entitlement |
 | Internal origin | `neo-origin.qili2.com` | Existing `neoy` tunnel connector | Never advertised as personal/public API |
 
@@ -39,3 +40,26 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 
 ## Acceptance and status
 See the feature [spec](../specs/006-unified-service-urls/spec.md), [plan](../specs/006-unified-service-urls/plan.md) and [tasks](../specs/006-unified-service-urls/tasks.md). Treat unverified DNS, OAuth or billing as **pending**; do not silently claim cutover.
+
+
+## Cross-repository URL regression gate
+
+This contract applies to **all** git repositories under `~/Workspace`, not just
+the six original service owners. Before changing public hostnames or path
+prefixes, audit tracked runtime/config/UI/client resources, including:
+Family Tutor's Discord Worker + local relay, ToyAlive's model catalog,
+Markcut's published preview URLs, Neo Mobile's visible reauthorization text,
+Muse/other signed WebHelm Actions and the HTTP Idle proxy allowlist.
+Run `node scripts/audit-service-urls.mjs` from this Neo checkout and resolve
+each failing consumer. Exempt negative/retired-host tests and immutable
+historical evidence, not active consumers. Check new *and* prior URLs with
+real DNS/TLS and HTTP status, then run repository-specific tests and user-visible
+E2E. Cloudflare Workers bindings, native app installs and signed Action packs
+need independent live readback, not only source commits.
+
+Staging must remain isolated at `https://staging.api.qili2.com/commerce`;
+its webhook is **test-mode**. Production remains
+`https://api.qili2.com/commerce` with a separate **live-mode** webhook.
+Do not rewrite immutable old Stripe receipts or Team-Mate historical manifests.
+Retain the old entitlement host only while existing published CWS clients
+need it; retire after verified migration.

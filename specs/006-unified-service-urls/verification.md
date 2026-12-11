@@ -51,3 +51,57 @@ The original Stripe CLI key lacked `webhook_write`. The Stripe Dashboard session
 
 ## Source cleanup completed
 - Six merged hotfix worktrees and their temporary branches were removed after confirming each commit was an ancestor of its repository `main`. Private iOS build 109 upload and archive logs were copied to `neox/runs/testflight-0.1.0-109-20261211-120559/` before removing the original worktree.
+
+
+## Cross-repository refactor audit (2026-12-11)
+
+Tracked-file scan covered 15 Neo Master `~/Workspace` Git repositories:
+`agents-relay`, `ai-trading-lab`, `commerce-cloud`, `family-tutor`,
+`iphone-helm`, `markcut`, `neo`, `neox`, `team-mate`, `toyalive`,
+`treasure`, `webhelm`, `webhelm-actions`, `webhelm-actions-private`,
+and `wechat-bro`. The scope includes active source/config/consumer URLs,
+not just the original service repos. Intentional old-domain negative tests,
+public Neo `/setup`, independent `compute` / internal `models` services,
+HTTP Referer, and historical release evidence were left intact.
+
+Confirmed and repaired additional old live consumers:
+- Family Tutor Discord setup Worker `NEOY_MCP_URL` + local relay default:
+  `neo.qili2.com/mcp` (404) → `my.neo.qili2.com/mcp` (401 unauthenticated).
+  Cloudflare Worker deployed with previous secrets preserved; 4 scoped Worker
+  tests and full Family Tutor repository `npm run check` passed. Actual
+  Discord child-message delivery was not exercised.
+- ToyAlive read-only model catalog: original public Neo `/files` (404)
+  → personal Neo `/files` (200, application/json, CORS *), new XCTest
+  checks canonical catalog origin. Swift parse passes; iOS simulator test
+  failed to link because bundled Blender Python.framework is built for
+  device iOS rather than simulator. This is a build-environment blocker,
+  not evidence of an invalid HTTPS catalog.
+- Markcut sample MP4 and SRT and preview bridge fixtures: old public
+  `/files` (404) → new personal host (200); affected Vitest 44/44 passed.
+  Project-wide TypeScript checker has independent pre-existing errors.
+- WebHelm Actions Muse MCP reference and test-runner safety gate: old
+  host replaced and controlling-Master guard switched to current personal
+  hostname. 455/455 tests passed; signed pack release/installation
+  must be verified per node.
+- Neo Mobile reauthorization text + Neo.app native hostname placeholder:
+  changed to `my.neo.qili2.com`; Neo Mobile simulator build succeeded.
+  Native user-device install/readback must be tracked separately.
+- Commerce Cloud staging: new isolated custom domain
+  `https://staging.api.qili2.com/commerce`, staging/test D1/R2 and secrets
+  preserved, old public `/api` denied. Typecheck and full Worker fixture
+  tests passed; Cloudflare deployed. DNS 172.64.80.1, TLS valid (SSL 0),
+  staging health 200 with `paymentMode=test`. Original test-mode Stripe
+  webhook ID `we_1Uiw17HKHUCpvkuPAdTpCQBc` was repointed **in place**,
+  retains four events and `livemode=false`. Stripe Dashboard displayed
+  replay of previous expired test event
+  `evt_1UjLC4HKHUCpvkuPntrKXtV5` as **Delivered HTTP 200**, no purchase.
+  Old staging Worker URL now 404.
+
+Explicitly excluded from active rewriter: `team-mate/release-manifest-4.5.7.json`
+(immutable record of old entitlement host), `neo/stripe-entitlement` live
+compatibility host (CWS client rollout remains pending), `neox`/Neo test cases
+that reject retired hosts, and separate internal model proxy paths.
+
+Per-repository code commits and deployment readbacks must be verified before
+marking source/live completion. No unverified physical iPhone or ToyAlive
+TestFlight installation is claimed.
