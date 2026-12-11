@@ -12,14 +12,7 @@
     {
       "pattern": "neo.qili2.com",
       "custom_domain": true
-    },
-    {
-      "pattern": "my.neo.qili2.com",
-      "custom_domain": true
     }
   ],
-  "main": "website-worker.mjs",
-  "vars": {
-    "NEO_TUNNEL_ORIGIN": "https://neo-origin.qili2.com"
-  }
+  "main": "website-worker.mjs"
 }

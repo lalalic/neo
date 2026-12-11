@@ -18,10 +18,10 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Shared Commerce | `https://api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*`, `/commerce/admin/v2/*` | commerce-cloud Worker | Same Stripe/D1/R2; no /api/ prefix under /commerce |
 | Shared Commerce — isolated staging | `https://staging.api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*` | commerce-cloud staging Worker | Separate hostname, staging D1/R2 and Stripe test-mode credentials; NEVER live keys |
 | Shared entitlement | `https://api.qili2.com/entitlement/v1/*` | stripe-entitlement Worker | Auth and read-only Stripe entitlement |
-| Internal origin | `neo-origin.qili2.com` | Existing `neoy` tunnel connector | Never advertised as personal/public API |
+| Personal Tunnel routing | `my.neo.qili2.com` CNAME → existing `neoy` tunnel | Neo.app | Direct ingress: no Worker relay or second origin domain |
 
 ## Core rules
-1. **Website is not a personal API.** Do not proxy non-static routes on `neo.qili2.com`; no fallback personal endpoint.
+1. **Website is not a personal API.** Do not proxy non-static routes on `neo.qili2.com`; no fallback personal endpoint. The homepage Worker owns ONLY `neo.qili2.com`; `my.neo.qili2.com` DNS is a Tunnel CNAME and is NOT a Worker custom domain.
 2. **One owner-operated personal Gateway.** Do not put owner-only credentials, tokens, OAuth or private data in shared Cloudflare Commerce/Model Workers. Personal gateway remains OAuth/auth authoritative.
 3. **One shared API domain.** Cloudflare route specificity keeps `/v1/*`, `/neo-setup/*`, `/commerce/*`, `/entitlement/*` independently deployable. Never change existing `/v1` or `/neo-setup` schemas merely for naming.
 4. **No legacy URLs.** Update consumers, public docs, Stripe webhook and OAuth clients; do not retain permanent old aliases or redirects. Do not tear down live billing before authoritative webhook and receipt verification.

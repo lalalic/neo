@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, {isWebsiteAsset,upstreamURL} from '../website-worker.mjs';
+import worker, {isWebsiteAsset} from '../website-worker.mjs';
 test('Neo homepage assets retain their existing routes',()=>{
   for (const route of ['/', '/setup/', '/setup/index.html', '/style.css', '/neo-local.svg', '/neo-work.svg', '/neo-work-mobile.svg', '/neo-mission.svg', '/neo-mission-mobile.svg', '/files/z-chat/bootstrap.md', '/files/deepseek/bootstrap.md'])
     assert.equal(isWebsiteAsset(route), true);
@@ -14,16 +14,23 @@ test('homepage is not a private MCP/OAuth/Relay gateway',async()=>{
   const response=await worker.fetch(new Request('https://neo.qili2.com'+path),sites);
   assert.equal(response.status,404,path+' must not reach personal gateway');
  }
- const privateWithoutOrigin=await worker.fetch(new Request('https://my.neo.qili2.com/mcp'),sites);
- assert.equal(privateWithoutOrigin.status,503,'private host requires configured tunnel origin');
-
 });
-test('tunnel route preserves path and query, rejects malformed origins',()=>{
-  assert.equal(
-    upstreamURL('https://neo.qili2.com/mcp?session=1','https://neo-origin.qili2.com').href,
-    'https://neo-origin.qili2.com/mcp?session=1');
-  for (const origin of ['http://neo-origin.qili2.com','https://evil.com/a','https://user:pass@evil.com','https://evil.com?x=1'])
-    assert.throws(()=>upstreamURL('https://neo.qili2.com/mcp',origin));
+test('only public neo hostname can be handled by homepage Worker',async()=>{
+ const env={ASSETS:{fetch:async()=>new Response('website')}};
+ for(const url of ['https://my.neo.qili2.com/mcp',
+   'https://my.neo.qili2.com/authorize',
+   'https://my.neo.qili2.com/',
+   'http://neo.qili2.com/',
+   'https://evil.example/mcp']){
+  const response=await worker.fetch(new Request(url),env);
+  assert.equal(response.status,404,url);
+ }
+});
+test('homepage cannot proxy personal requests even with legacy origin env injected',async()=>{
+ const env={NEO_TUNNEL_ORIGIN:'https://neo-origin.qili2.com',
+  ASSETS:{fetch:async()=>{throw Error('not a public path')}}};
+ const response=await worker.fetch(new Request('https://my.neo.qili2.com/mcp'),env);
+ assert.equal(response.status,404);
 });
 test('homepage is served by bound static assets, not tunnel',async()=>{
   const input = new Request('https://neo.qili2.com/setup/');
@@ -32,12 +39,6 @@ test('homepage is served by bound static assets, not tunnel',async()=>{
   const spoof = await worker.fetch(new Request('https://evil.example/mcp'),{});
   assert.equal(spoof.status,404);
 });
-test('tunnel cannot fall back to static assets when origin is unavailable', async()=>{
-  const input = new Request('https://my.neo.qili2.com/mcp',{method:'POST',body:'{"method":"tools/list"}'});
-  const result = await worker.fetch(input,{ASSETS:{fetch:()=>{throw Error('must not load static assets')}}});
-  assert.equal(result.status,503);
-});
-
 test('setup selector is populated only by Neo.app and has no static platform guesses',async()=>{
   const fs=await import('node:fs/promises');
   const html=await fs.readFile(new URL('../website/setup/index.html',import.meta.url),'utf8');

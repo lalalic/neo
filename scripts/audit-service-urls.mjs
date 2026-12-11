@@ -7,6 +7,8 @@ import path from "node:path";
 import {homedir} from "node:os";
 const root=path.resolve(process.env.NEO_WORKSPACE_ROOT||path.join(homedir(),"Workspace"));
 const rules=[
+ ["neo","wrangler.neo-homepage.json",["neo.qili2.com","\"workers_dev\": false"],["neo-origin.qili2.com","my.neo.qili2.com","NEO_TUNNEL_ORIGIN"]],
+ ["neo","website-worker.mjs",["neo.qili2.com"],["neo-origin.qili2.com","my.neo.qili2.com","NEO_TUNNEL_ORIGIN"]],
  ["neo","crates/neo-cli/src/mcp_token.rs",["https://my.neo.qili2.com"],["https://neo.qili2.com/mcp"]],
  ["neox","Neox/App/RemoteMCPClient.swift",["https://my.neo.qili2.com/mcp"],[]],
  ["neox","Neox/App/NeoxApp.swift",["Neo Master now uses my.neo.qili2.com"],["Neo Master now uses neo.qili2.com"]],
