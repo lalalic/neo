@@ -145,3 +145,50 @@ Neox Mobile source passed a simulator build; Build 110 passed signing and
 Xcode upload transport, but an App Store Connect `VALID`/internal testing
 readback is needed before calling it published. No paired physical iPhone
 was available for live Chat/Jobs acceptance.
+
+## Direct personal Tunnel cutover — 2026-12-11 (verified live)
+
+Removed the extra proxy and the `neo-origin.qili2.com` origin hostname.
+The personal endpoint is now a Cloudflare-proxied CNAME
+`my.neo.qili2.com → e56d767e-7300-4188-b444-06d21457c981.cfargotunnel.com`
+with direct `neoy` ingress to Neo.app loopback `127.0.0.1:6767`.
+The homepage Worker `neo-homepage-site` owns only `neo.qili2.com` and no
+longer contains the personal-host routing logic or `NEO_TUNNEL_ORIGIN`.
+`models.qili2.com` and `compute.qili2.com` retain the same Tunnel and targets.
+
+Deployment sequence and acceptance:
+- Backed up owner-managed config under a private task directory; introduced a
+  disposable direct-Tunnel hostname for canary verification. The canary
+  demonstrated unauthenticated MCP 401, OAuth metadata 200 with canonical
+  personal issuer, and public-file retrieval 200 before edge cutover.
+- Terminated five verified orphaned `cloudflared` processes whose tunnel UUID,
+  config file and PPID=1 matched the active connector; kept the one
+  Neo.app-owned connector. The Worker was redeployed with only the website
+  custom domain. `my` was re-routed to the *existing* Tunnel, not a new one.
+- An initial mix of 522 and expected responses was observed during Cloudflare
+  edge route convergence. Held the old origin until the independent home98
+  checks stabilized; did not misreport that interval as a successful cutover.
+- Removed `neo-origin` and the canary ingress from `cloudflared.yml`, validated
+  the owner-managed config and hot reload, then deleted **only** their exact
+  expected proxied DNS CNAME records. Authoritative Cloudflare DNS readback
+  confirmed both absent and `my`, `models`, `compute` still pointed to the
+  original Tunnel UUID. No credentials, account records or Stripe settings
+  were changed.
+- Deployed the native Neo.app update once through the project installer;
+  Xcode build, Rust tests, code signing and the native upgrade watchdog's
+  `candidate healthy` check succeeded. Installed native app timestamp:
+  2026-12-11 14:38:33 America/Toronto. Live `deployment.json` no longer has
+  `tunnelDNSHostname`; `named-tunnel.json` cache now says
+  `my.neo.qili2.com`; the live YAML contains only `my`, `models`, `compute`
+  plus the terminal 404. Exactly one managed `cloudflared` remains.
+- Actual authenticated Neo MCP Shell executed a unique temporary file nonce
+  write/read/verify/remove after native installation. From home98, final
+  checks gave 12/12 `401` at `/mcp`, 12/12 `200` OAuth discovery,
+  and 12/12 `200` ToyAlive catalog after native restart. Public Neo homepage
+  `200`, public `/mcp` `404`, Commerce production health `200`, and Neo Setup
+  model health `200`; TLS verification succeeded. The static cross-repository
+  URL audit is 19/19 PASS; Neo homepage unit tests 8/8 PASS; focused native
+  macOS DeploymentSettings tests passed.
+
+No new tunnel, personal issuer, Cloudflare Worker, or application token was
+created. The legacy origin is not a live DNS name, Worker route or ingress.
