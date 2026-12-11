@@ -24,3 +24,19 @@ Stripe live endpoint `we_1Ujj6zHKHUCpvkuPQWyVS1sk` still points to the original 
 - Deploy source-reviewed Neo Mobile update to device/TestFlight and validate authenticated Chat/Jobs against new endpoint (if signing available).
 - Update Stripe webhook in Dashboard using a key/account with `webhook_write` and resend a previously processed event safely. Only then retire old Commerce workers.dev. Confirm installed Team-Mate users before removing the old Stripe entitlement host.
 - Finish source merges and exact production readbacks.
+
+## Final integration readbacks (2026-12-11, later)
+- All six implementation repositories were fast-forward merged and pushed to `main`. Neo `e423d94`, Neox `12537ad` plus TestFlight build bump `05b9b31`, Commerce Cloud `144ee93`, WebHelm `758c52f`, private Official Actions `87fcf0a`, Team-Mate `3be7ae9`.
+- Signed Official Actions version `5b96e9cb099c0d31ce903b683060af3ef28aaa0f` was uploaded to GitHub Releases with public asset-byte readback and is active in the Neo Master linked developer checkout; home98 immutable signed pack has the same exact version. Signing key was never uploaded.
+- Neo Master WebHelm runtime and Extension upgraded in place, reused the same managed Chrome, and passed healthy runtime/Chrome checks; home98 also upgraded to WebHelm code commit `758c52f` and healthy Node runtime/Chrome.
+- Worknode is reachable and its source was advanced to commit `758c52f`, but `webhelm restart-state` reports one blocking active Session and lease. No force-upgrade or forced browser restart occurred; runtime/Extension and Official Packs there remain pending safe idle cutover.
+- Neox build 109 was uploaded through the authorized internal TestFlight path and independently confirmed in App Store Connect: `VALID`, `IN_BETA_TESTING`, linked to internal testers, reviewed encryption compliance. The physical iPhone was not paired, so installation and live Chat/Jobs are not yet proven.
+- Stripe live webhook ID `we_1Ujj6zHKHUCpvkuPQWyVS1sk` still points to the old Workers URL on authoritative Stripe API readback. Restricted CLI key returned `more_permissions_required` (`webhook_write`). Neo Escalation reported success but independent provider verification contradicted it; **never accept the escalation response as completion**. Stripe Dashboard owner must edit this existing endpoint to `https://api.qili2.com/commerce/v2/webhook` or explicitly grant a scoped credential with the required write permission, then verify signed webhook delivery. Preserve the temporary old callback until that is done.
+- Team-Mate source and tests use canonical `/entitlement`, but existing CWS users still need a verified store release. Chrome Web Store dry-run builds with payment links `unconfigured` under current environment. A public publication would remove purchase links, so it was deliberately **not** submitted. Dry-run version bump was reverted; original product version preserved. Keep `stripe.qili2.com` live for those clients until a correctly configured version is published and rollout proven.
+- Production Commerce old image data migration updated exactly one D1 row after export backup. No live payment/charge was initiated.
+
+## Exact owner-side remaining actions
+1. Edit existing live Stripe webhook destination for ID `we_1Ujj6zHKHUCpvkuPQWyVS1sk` to the canonical `/commerce/v2/webhook` URL, preserving event types and signing secret. Notify engineering after saving so an actual signed event can be verified and `workers.dev` retired.
+2. Worknode runtime upgrade only after its active WebHelm Session and lease safely finish; never `--force` for this migration.
+3. Supply the existing Team-Mate production Payment Link values to the approved CWS release process, publish new extension build, and verify rollout before retiring its legacy entitlement host.
+4. Verify Neox build 109 installed on the physical iPhone and Chat/Jobs backend paths authenticate against `my.neo.qili2.com`.
