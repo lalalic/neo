@@ -12,6 +12,10 @@
     {
       "pattern": "neo.qili2.com",
       "custom_domain": true
+    },
+    {
+      "pattern": "my.neo.qili2.com",
+      "custom_domain": true
     }
   ],
   "main": "website-worker.mjs",

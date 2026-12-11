@@ -8,7 +8,7 @@ This file is exclusively for Z.ai web chats with **real MCP tools or HTTP POST a
 
 1. **Read these instructions with a real tool.** Z.ai cloud Bash/files are not Neo Master. If the chat cannot perform arbitrary outgoing HTTP POST, report `NEO_TOOL_UNAVAILABLE`; do not pretend to have executed curl.
 2. **Short-lived credential:** The authorized owner issues a one-hour access token **on Neo Master** using `neo mcp token issue --stdout --client-name "Z.ai interactive"`, then supplies it only in the authorized private chat. If absent, report `NEO_AUTH_REQUIRED`. Never request or publish the master/operator credential, password, cookie, or refresh token.
-3. **Call the real Neo MCP HTTPS endpoint:** `https://neo.qili2.com/mcp`. For each call include `Authorization: Bearer <TOKEN>`, `Content-Type: application/json`, and `Accept: application/json, text/event-stream`. Cloud shell state may not persist; provide the active token in each separate tool invocation.
+3. **Call the real Neo MCP HTTPS endpoint:** `https://my.neo.qili2.com/mcp`. For each call include `Authorization: Bearer <TOKEN>`, `Content-Type: application/json`, and `Accept: application/json, text/event-stream`. Cloud shell state may not persist; provide the active token in each separate tool invocation.
 4. **Execute in order**, checking the actual responses rather than sample commands:
    - `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
    - `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"status","arguments":{}}}`

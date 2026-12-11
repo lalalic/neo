@@ -5,10 +5,10 @@
 You are in **chat.deepseek.com**. This is a **GET-only** Neo connection procedure. Do not choose another transport, suggest posting JSON to an endpoint, or ask for an Authorization header. The only Neo tool-call URL format for this bootstrap is:
 
 ```text
-https://neo.qili2.com/mcp/rest/<TOKEN>/<tool>?args=<URL_ENCODED_JSON_OBJECT>
+https://my.neo.qili2.com/mcp/rest/<TOKEN>/<tool>?args=<URL_ENCODED_JSON_OBJECT>
 ```
 
-Use `https://neo.qili2.com/mcp/rest/<TOKEN>` to list tools. Replace placeholders with real values only in requests made by a genuine available URL-fetching tool. This public document contains **no credentials**.
+Use `https://my.neo.qili2.com/mcp/rest/<TOKEN>` to list tools. Replace placeholders with real values only in requests made by a genuine available URL-fetching tool. This public document contains **no credentials**.
 
 ## Execute, do not describe
 
@@ -23,7 +23,7 @@ The URL path token and the JSON `args` query value must be percent-encoded separ
 **1. Discover Neo tools (GET):**
 
 ```text
-https://neo.qili2.com/mcp/rest/<TOKEN>
+https://my.neo.qili2.com/mcp/rest/<TOKEN>
 ```
 
 Parse the live JSON `result.tools`. Verify the list includes `status`, `shell`, and `fs`. An empty list is not successful authentication.
@@ -31,7 +31,7 @@ Parse the live JSON `result.tools`. Verify the list includes `status`, `shell`, 
 **2. Verify Neo Master identity (GET):**
 
 ```text
-https://neo.qili2.com/mcp/rest/<TOKEN>/status
+https://my.neo.qili2.com/mcp/rest/<TOKEN>/status
 ```
 
 Read `result.content`, check `result.isError != true`, and confirm a real Neo Master response.
@@ -39,7 +39,7 @@ Read `result.content`, check `result.isError != true`, and confirm a real Neo Ma
 **3. Run the actual Neo bootstrap (GET):**
 
 ```text
-https://neo.qili2.com/mcp/rest/<TOKEN>/shell?args=%7B%22command%22%3A%22exec%22%2C%22args%22%3A%7B%22command%22%3A%22neo%20bootstrap%22%7D%7D
+https://my.neo.qili2.com/mcp/rest/<TOKEN>/shell?args=%7B%22command%22%3A%22exec%22%2C%22args%22%3A%7B%22command%22%3A%22neo%20bootstrap%22%7D%7D
 ```
 
 The encoded `args` above is `{"command":"exec","args":{"command":"neo bootstrap"}}`. Parse the live `result.content`; check `isError`, command exit code, and whether the **complete** Global AGENTS.md, XChat Harness rules, and discovered Skill catalog were returned. If the reader truncates or rewrites the output, report `NEO_BOOTSTRAP_BLOCKED`.
@@ -49,7 +49,7 @@ The encoded `args` above is `{"command":"exec","args":{"command":"neo bootstrap"
 Find `xchat-orchestrator` in the actual bootstrap catalog and copy its exact `absolutePath`. Then make another GET call to:
 
 ```text
-https://neo.qili2.com/mcp/rest/<TOKEN>/fs?args=<PERCENT_ENCODED_JSON>
+https://my.neo.qili2.com/mcp/rest/<TOKEN>/fs?args=<PERCENT_ENCODED_JSON>
 ```
 
 Set `args` to `{"command":"read","args":{"path":"<DISCOVERED_ABSOLUTE_PATH>","encoding":"utf8"}}`; percent-encode that **entire JSON object** for the query value, including the discovered file path. Verify the returned file contents really describe `xchat-orchestrator`. Read further referenced contracts only as needed. Your cloud file system is not Neo Master's file system.

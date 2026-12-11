@@ -46,7 +46,7 @@ test("default Worker handler does not treat ExecutionContext as fetch implementa
   globalThis.fetch = stripeFetch({ sessionStatus: 404 })
   try {
     const response = await worker.fetch(
-      new Request("https://worker/v1/entitlement?session_id=cs_test_123&product=team-mate"),
+      new Request("https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_test_123&product=team-mate"),
       { STRIPE_SECRET_KEY: "credential_value" },
       { waitUntil() {} },
     )
@@ -58,18 +58,18 @@ test("default Worker handler does not treat ExecutionContext as fetch implementa
 })
 
 test("HTTP API rejects malformed session id", async () => {
-  const response = await handleRequest(new Request("https://worker/v1/entitlement?session_id=nope&product=team-mate"), { STRIPE_SECRET_KEY: "secret" }, stripeFetch())
+  const response = await handleRequest(new Request("https://api.qili2.com/entitlement/v1/entitlement?session_id=nope&product=team-mate"), { STRIPE_SECRET_KEY: "secret" }, stripeFetch())
   assert.equal(response.status, 400)
 })
 
 test("HTTP API is explicit when Stripe secret is not configured", async () => {
-  const response = await handleRequest(new Request("https://worker/v1/entitlement?session_id=cs_test_123&product=team-mate"), {}, stripeFetch())
+  const response = await handleRequest(new Request("https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_test_123&product=team-mate"), {}, stripeFetch())
   assert.equal(response.status, 503)
   assert.deepEqual(await response.json(), { error: "stripe_not_configured" })
 })
 
 test("Stripe 404 becomes inactive without leaking raw Stripe error", async () => {
-  const response = await handleRequest(new Request("https://worker/v1/entitlement?session_id=cs_test_123&product=team-mate"), { STRIPE_SECRET_KEY: "secret" }, stripeFetch({ sessionStatus: 404 }))
+  const response = await handleRequest(new Request("https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_test_123&product=team-mate"), { STRIPE_SECRET_KEY: "secret" }, stripeFetch({ sessionStatus: 404 }))
   assert.equal(response.status, 200)
   assert.deepEqual(await response.json(), { active: false, product: "team-mate", plan: null, status: "not_found", currentPeriodEnd: null })
 })
@@ -81,7 +81,7 @@ test("Stripe auth failures are classified without exposing Stripe details", asyn
     headers: { "content-type": "application/json" },
   })
   const response = await handleRequest(
-    new Request("https://stripe.qili2.com/v1/entitlement?session_id=cs_live_probe123&product=team-mate"),
+    new Request("https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_live_probe123&product=team-mate"),
     { STRIPE_SECRET_KEY: "sk_live_redacted" },
     fetcher,
   )
@@ -95,7 +95,7 @@ test("Stripe permission failures are classified without exposing Stripe details"
     headers: { "content-type": "application/json" },
   })
   const response = await handleRequest(
-    new Request("https://stripe.qili2.com/v1/entitlement?session_id=cs_live_probe123&product=team-mate"),
+    new Request("https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_live_probe123&product=team-mate"),
     { STRIPE_SECRET_KEY: "rk_live_redacted" },
     fetcher,
   )
@@ -104,7 +104,7 @@ test("Stripe permission failures are classified without exposing Stripe details"
 })
 
 test("HTTP API requires a valid product id", async () => {
-  const response = await handleRequest(new Request("https://worker/v1/entitlement?session_id=cs_test_123"), { STRIPE_SECRET_KEY: "secret" }, stripeFetch())
+  const response = await handleRequest(new Request("https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_test_123"), { STRIPE_SECRET_KEY: "secret" }, stripeFetch())
   assert.equal(response.status, 400)
   assert.deepEqual(await response.json(), { error: "invalid_product" })
 })
@@ -138,7 +138,7 @@ test("price metadata can identify a product without checkout/subscription metada
 
 
 test("success page creates extension handoff without product coupling", async () => {
-  const response = await handleRequest(new Request("https://stripe.qili2.com/success?session_id=cs_live_abc123&purchase=weekly&extension_id=afofndbgnogoaimmgmdeljbnbghlenkn"), {})
+  const response = await handleRequest(new Request("https://api.qili2.com/entitlement/success?session_id=cs_live_abc123&purchase=weekly&extension_id=afofndbgnogoaimmgmdeljbnbghlenkn"), {})
   assert.equal(response.status, 200)
   const body = await response.text()
   assert.match(body, /chrome-extension:\/\/afofndbgnogoaimmgmdeljbnbghlenkn\/setup\.html/)
@@ -146,7 +146,7 @@ test("success page creates extension handoff without product coupling", async ()
 })
 
 test("success page rejects an invalid extension id", async () => {
-  const response = await handleRequest(new Request("https://stripe.qili2.com/success?session_id=cs_live_abc123&extension_id=bad"), {})
+  const response = await handleRequest(new Request("https://api.qili2.com/entitlement/success?session_id=cs_live_abc123&extension_id=bad"), {})
   assert.equal(response.status, 400)
 })
 
@@ -167,3 +167,8 @@ test("product metadata can identify a subscription through its Price product id"
   assert.equal(result.product, "team-mate")
   assert.equal(result.plan, "week")
 })
+
+test("non-entitlement routes reject requests", async () => {
+  const response=await handleRequest(new Request("https://api.qili2.com/v1/entitlement?session_id=cs_test_123&product=team-mate"),{});
+  assert.equal(response.status,404);
+});

@@ -6,7 +6,7 @@ Tiny stateless Cloudflare Worker that lets browser extensions validate a recurri
 extension local validUntil
         │ expired / force refresh
         ▼
-GET /v1/entitlement?session_id=cs_...&product=team-mate
+GET https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_...&product=team-mate
         ▼
 Cloudflare Worker
         ▼
@@ -19,7 +19,7 @@ The Worker stores no customer data and needs no D1/KV/webhook. `STRIPE_SECRET_KE
 
 ## API
 
-`GET /v1/entitlement?session_id=cs_test_...&product=team-mate`
+`GET https://api.qili2.com/entitlement/v1/entitlement?session_id=cs_test_...&product=team-mate`
 
 ```json
 {

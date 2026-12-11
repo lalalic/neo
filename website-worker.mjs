@@ -1,9 +1,10 @@
-// Keep the public Neo homepage and authenticated MCP on one canonical hostname.
-// Neo.app owns the origin and OAuth; this edge only routes transport.
+// The public homepage and personal Neo Gateway use separate hosts.
+// Neo.app owns all personal authentication and OAuth; the edge routes transport only.
 const webAssets = new Set([
   '/', '/index.html', '/style.css', '/neo-local.svg', '/neo-system.svg',
   '/neo-work.svg', '/neo-work-mobile.svg', '/neo-mission.svg', '/neo-mission-mobile.svg',
-  '/robots.txt', '/sitemap.xml', '/favicon.ico', '/setup', '/setup/',
+  '/robots.txt', '/sitemap.xml', '/favicon.ico',
+  '/files/z-chat/bootstrap.md', '/files/deepseek/bootstrap.md', '/setup', '/setup/',
   '/setup/index.html', '/setup/setup.css', '/setup/setup.js'
 ]);
 export function isWebsiteAsset(pathname) {
@@ -22,11 +23,13 @@ export function upstreamURL(input, origin) {
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
-    if (url.hostname !== 'neo.qili2.com' || url.protocol !== 'https:') {
+    if (!(['neo.qili2.com', 'my.neo.qili2.com'].includes(url.hostname)) || url.protocol !== 'https:') {
       return new Response('Not found', { status: 404 });
     }
-    if (isWebsiteAsset(url.pathname)) {
-      return env.ASSETS.fetch(request);
+    if (url.hostname === 'neo.qili2.com') {
+      return isWebsiteAsset(url.pathname)
+        ? env.ASSETS.fetch(request)
+        : new Response('Not found', {status: 404, headers: {'Cache-Control': 'no-store'}});
     }
     if (!env.NEO_TUNNEL_ORIGIN) {
       return new Response('Neo MCP origin is not configured', {status: 503});

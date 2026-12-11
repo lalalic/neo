@@ -97,6 +97,14 @@ export async function resolveEntitlement(sessionId, requestedProduct, secret, fe
 
 export async function handleRequest(request, env, fetchImpl = fetch) {
   const url = new URL(request.url)
+  if (url.hostname === "stripe.qili2.com") {
+    // Transitional protection while already-installed extensions migrate.
+    if (!new Set(["/health", "/success", "/v1/entitlement"]).has(url.pathname))
+      return json({ error: "not_found" }, 404)
+  } else {
+    if (!url.pathname.startsWith("/entitlement/")) return json({ error: "not_found" }, 404)
+    url.pathname = url.pathname.slice("/entitlement".length)
+  }
   if (request.method === "OPTIONS") {
     return new Response(null, { status: 204, headers: { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS", "access-control-allow-headers": "content-type" } })
   }

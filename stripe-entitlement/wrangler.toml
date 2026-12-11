@@ -1,11 +1,16 @@
 name = "stripe-entitlement"
 main = "src/index.js"
 compatibility_date = "2026-09-29"
-workers_dev = true
+workers_dev = false
 
 [observability]
 enabled = true
 
+[[routes]]
+pattern = "api.qili2.com/entitlement/*"
+zone_name = "qili2.com"
+
+# Short-lived safe rollback for existing Stripe verification clients.
 [[routes]]
 pattern = "stripe.qili2.com"
 custom_domain = true

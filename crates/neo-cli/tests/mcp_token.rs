@@ -74,7 +74,7 @@ fn mock_oauth<'a>(
                 let get = reqs.iter().find(|x| x.method == "GET").unwrap();
                 let parsed = url::Url::parse(&get.url).unwrap();
                 let state = parsed.query_pairs().find(|(k, _)| k == "state").unwrap().1;
-                make(302,"",Some(format!("http://127.0.0.1:8765/neo/oauth/callback?code=real-test-code&state={state}&iss=https%3A%2F%2Fneo.qili2.com")))
+                make(302,"",Some(format!("http://127.0.0.1:8765/neo/oauth/callback?code=real-test-code&state={state}&iss=https%3A%2F%2Fmy.neo.qili2.com")))
             }
             ("POST", "/token") => make(
                 200,
@@ -117,7 +117,7 @@ fn pkce_oauth_issues_one_hour_token_and_revokes_unused_refresh() {
     let mut reqs = Vec::new();
     let mut responder = mock_oauth(&mut reqs, "trusted-operator-test-only", "Z.ai interactive");
     let result = mcp_token::issue_with(
-        "https://neo.qili2.com",
+        "https://my.neo.qili2.com",
         "trusted-operator-test-only",
         "Z.ai interactive",
         &mut responder,
@@ -281,7 +281,7 @@ fn oauth_callback_state_issuer_and_one_hour_limits_reject_malicious_responses() 
                     let iss = if fault == "wrong-issuer" {
                         "evil.example"
                     } else {
-                        "neo.qili2.com"
+                        "my.neo.qili2.com"
                     };
                     let path = if fault == "wrong-path" {
                         "/secret"
@@ -298,7 +298,7 @@ fn oauth_callback_state_issuer_and_one_hour_limits_reject_malicious_responses() 
             Ok(response)
         };
         let result =
-            mcp_token::issue_with("https://neo.qili2.com", "operator", "Test", &mut respond);
+            mcp_token::issue_with("https://my.neo.qili2.com", "operator", "Test", &mut respond);
         assert!(result.is_err(), "{fault} must reject OAuth");
     }
 }
@@ -345,7 +345,7 @@ fn unexpected_oauth_refresh_revocation_failure_must_not_release_access_token() {
                     .unwrap()
                     .1
                     .into_owned();
-                Ok(make(302,"",Some(format!("http://127.0.0.1:8765/neo/oauth/callback?code=abc&state={state}&iss=https%3A%2F%2Fneo.qili2.com"))))
+                Ok(make(302,"",Some(format!("http://127.0.0.1:8765/neo/oauth/callback?code=abc&state={state}&iss=https%3A%2F%2Fmy.neo.qili2.com"))))
             }
             "/token" => Ok(make(
                 200,
@@ -355,7 +355,7 @@ fn unexpected_oauth_refresh_revocation_failure_must_not_release_access_token() {
             _ => panic!("unexpected"),
         }
     };
-    let denied = mcp_token::issue_with("https://neo.qili2.com", "trusted", "Test", &mut responder);
+    let denied = mcp_token::issue_with("https://my.neo.qili2.com", "trusted", "Test", &mut responder);
     assert!(denied.is_err());
     assert!(denied.unwrap_err().contains("refresh token"));
 }
@@ -372,7 +372,7 @@ fn persistent_login_refreshes_atomically_without_reusing_master_secret() {
             "--file".into(),
             path.to_string_lossy().into_owned(),
             "--origin".into(),
-            "https://neo.qili2.com".into(),
+            "https://my.neo.qili2.com".into(),
         ]
     };
     let mut observed = Vec::new();
@@ -389,7 +389,7 @@ fn persistent_login_refreshes_atomically_without_reusing_master_secret() {
                 let get = observed.iter().find(|x| x.method == "GET").unwrap();
                 let u = url::Url::parse(&get.url).unwrap();
                 let state = u.query_pairs().find(|(k, _)| k == "state").unwrap().1;
-                Ok(make(302,"",Some(format!("http://127.0.0.1:8765/neo/oauth/callback?code=ok&state={state}&iss=https%3A%2F%2Fneo.qili2.com"))))
+                Ok(make(302,"",Some(format!("http://127.0.0.1:8765/neo/oauth/callback?code=ok&state={state}&iss=https%3A%2F%2Fmy.neo.qili2.com"))))
             }
             ("POST", "/token") => {
                 if r.body.contains("grant_type=refresh_token") {

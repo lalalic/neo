@@ -32,7 +32,7 @@ An interactive cloud agent must use its *actual* HTTP tool, not merely output cu
 For example, with `NEO_ACCESS_TOKEN` supplied privately within the same command:
 
 ```sh
-curl -sS --max-time 20 https://neo.qili2.com/mcp   -H 'Content-Type: application/json'   -H 'Accept: application/json, text/event-stream'   -H "Authorization: Bearer $NEO_ACCESS_TOKEN"   --data-binary '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
+curl -sS --max-time 20 https://my.neo.qili2.com/mcp   -H 'Content-Type: application/json'   -H 'Accept: application/json, text/event-stream'   -H "Authorization: Bearer $NEO_ACCESS_TOKEN"   --data-binary '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}'
 ```
 
 Next use `tools/call` `status`, then `tools/call` `shell` with `command=exec` and `args.command=neo bootstrap` **on Neo Master**. Discover `xchat-orchestrator` in the returned Skill catalog and read its actual `SKILL.md` using Neo `fs` or `shell`. Loading the Skill is required for this **explicit web-chat starter**; it does not itself authorize a Relay Job or source changes. Distinguish the cloud tool filesystem from the Neo Master filesystem.
@@ -45,7 +45,7 @@ For an authorized interactive web chat that can make a real POST request, while 
 
 ```sh
 # Supply the current short-lived token within this SAME Bash invocation.
-curl --fail-with-body -sS --max-time 20 -X POST https://neo.qili2.com/token/renew \
+curl --fail-with-body -sS --max-time 20 -X POST https://my.neo.qili2.com/token/renew \
   -H "Authorization: Bearer $NEO_ACCESS_TOKEN" \
   -H 'Accept: application/json'
 ```

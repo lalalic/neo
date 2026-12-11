@@ -22,12 +22,12 @@ class ExternalWebchatBootstrapTests(unittest.TestCase):
             self.assertIn(Z_START, text)
             self.assertIn(DEEPSEEK_START, text)
         self.assertIn("https://neo.qili2.com/files/z-chat/bootstrap.md", Z)
-        self.assertIn("https://neo.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
+        self.assertIn("https://my.neo.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
 
     def test_z_uses_mcp_tools_only_no_rest(self):
         self.assertIn('"method":"tools/list"', Z)
         self.assertIn('"method":"tools/call"', Z)
-        self.assertIn("https://neo.qili2.com/mcp", Z)
+        self.assertIn("https://my.neo.qili2.com/mcp", Z)
         self.assertIn("Authorization: Bearer <TOKEN>", Z)
         self.assertNotIn("/mcp/rest/", Z)
         self.assertNotIn("/files/deepseek/", Z)
@@ -36,7 +36,7 @@ class ExternalWebchatBootstrapTests(unittest.TestCase):
     def test_deepseek_uses_rest_get_only_no_mcp_post(self):
         self.assertIn("REST GET only", DEEPSEEK)
         self.assertIn("GET-only", DEEPSEEK)
-        self.assertIn("https://neo.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
+        self.assertIn("https://my.neo.qili2.com/mcp/rest/<TOKEN>", DEEPSEEK)
         self.assertIn("/mcp/rest/<TOKEN>/status", DEEPSEEK)
         self.assertIn("NEO_TOOL_UNAVAILABLE", DEEPSEEK)
         self.assertNotIn('"method":"tools/list"', DEEPSEEK)
@@ -46,7 +46,7 @@ class ExternalWebchatBootstrapTests(unittest.TestCase):
         self.assertNotRegex(DEEPSEEK, r"https://neoy\.qili2\.com/mcp(?!/rest)")
 
     def test_deepseek_url_example_encodes_valid_shell_arguments(self):
-        url = re.search(r"https://neoy\.qili2\.com/mcp/rest/<TOKEN>/shell\?args=\S+", DEEPSEEK)
+        url = re.search(r"https://my\.neo\.qili2\.com/mcp/rest/<TOKEN>/shell\?args=\S+", DEEPSEEK)
         self.assertIsNotNone(url)
         parsed = urlparse(url.group(0))
         self.assertEqual(parsed.path, "/mcp/rest/<TOKEN>/shell")
