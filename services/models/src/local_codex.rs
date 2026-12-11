@@ -243,10 +243,19 @@ impl CodexThreadRunner {
                         "text": {"type": "string"},
                         "level": {"type": "string", "enum": ["info", "attention"]},
                         "needs": {"type": "string", "enum": ["none", "phone", "work_node", "retry"]},
-                        "jobId": {"type": ["string", "null"]}
+                        "jobId": {"type": "null"}
                     }
                 },
-                "control": {"type": "null"}
+                "control": {"anyOf": [
+                    {"type": "null"},
+                    {"type":"object", "additionalProperties":false,
+                     "required":["type","route","repository"],
+                     "properties": {
+                        "type":{"type":"string","enum":["delegate"]},
+                        "route":{"type":"string","enum":["webhelm_research","webhelm_hotfix","relay_development"]},
+                        "repository":{"type":["string","null"]}
+                     }}
+                ]}
             }
         });
         let result = resident.request(

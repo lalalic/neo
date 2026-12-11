@@ -1,5 +1,6 @@
 //! Native Neo Models Gateway. Explicit live mode owns the canonical state and port.
 use neo_models::{
+    delegation::NativeDelegator,
     engine::Engine,
     http::{self, App},
     local_codex::CodexThreadRunner,
@@ -118,10 +119,13 @@ fn run() -> Result<()> {
     let grants = Grants::default();
     // Orchestrator uses the local Codex conversation, not the generic Neo
     // Models -> WebHelm transport. The `/v1` API remains unchanged for others.
-    let orchestrator = Orchestrator::open_local(
+    let delegation_dir = base.join("orchestrator/delegations");
+    let delegator = Arc::new(NativeDelegator::new(home.clone(), delegation_dir)?);
+    let orchestrator = Orchestrator::open_local_with_delegator(
         store,
         Arc::new(CodexThreadRunner::from_env(&home)?),
         Some(Arc::new(NeoNotifier::from_env(&home)?)),
+        Some(delegator),
     )?;
     if env::var("NEO_ORCHESTRATOR_RELAY_EVENTS").as_deref() == Ok("1") {
         neo_models::relay_monitor::start(

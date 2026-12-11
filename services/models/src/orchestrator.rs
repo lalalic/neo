@@ -3,6 +3,7 @@
 //! `/v1` Models transport retains its own WebHelm/Event Bus reporting contract.
 use crate::{
     attachments::{id, Attachments},
+    delegation::{self, Delegator},
     local_codex::ThreadRunner,
     now_ms,
     store::{self, Store},
@@ -102,9 +103,9 @@ pub fn parse_envelope(raw: &str) -> Result<Value> {
         }
     }
     if !control.is_null() {
-        return Err("Thread lifecycle is owned by Models; Orchestrator control is retired".into());
+        delegation::validate_control(&control)?;
     }
-    Ok(json!({"schema":"neo.orchestrator.reply.v1","message":message,"control":null}))
+    Ok(json!({"schema":"neo.orchestrator.reply.v1","message":message,"control":control}))
 }
 /// Preserve the contiguous monotonic cursor for older Neo Mobile clients.
 /// A Sprite-origin record becomes a cursor-only no-op instead of a terminal
@@ -131,8 +132,10 @@ pub struct Orchestrator {
     dir: PathBuf,
     state: Mutex<Option<Value>>,
     local: Arc<dyn ThreadRunner>,
+    delegator: Option<Arc<dyn Delegator>>,
     notifier: Option<Arc<dyn Notifier>>,
     busy: AtomicBool,
+    dispatching: AtomicBool,
     notifying: AtomicBool,
 }
 impl Orchestrator {
@@ -142,6 +145,14 @@ impl Orchestrator {
         store: Store,
         runner: Arc<dyn ThreadRunner>,
         notifier: Option<Arc<dyn Notifier>>,
+    ) -> Result<Arc<Self>> {
+        Self::open_local_with_delegator(store, runner, notifier, None)
+    }
+    pub fn open_local_with_delegator(
+        store: Store,
+        runner: Arc<dyn ThreadRunner>,
+        notifier: Option<Arc<dyn Notifier>>,
+        delegator: Option<Arc<dyn Delegator>>,
     ) -> Result<Arc<Self>> {
         let dir = store.base.join("orchestrator");
         crate::input::private_dir(&dir)?;
@@ -192,8 +203,43 @@ impl Orchestrator {
                     r["deliveryId"] = json!(identity("delivery", &req))
                 }
                 if r["status"] == "processing" {
-                    r["status"] = json!("uncertain")
+                    match r["delegation"]["state"].as_str() {
+                        Some("ready") => {} // No external write has happened; safe resume.
+                        Some("submitted") => {
+                            // External receipt was durably stored before the crash;
+                            // finish delivery from that receipt, never resubmit.
+                            r["status"] = json!("completed");
+                            r["message"] = r["delegation"]["receipt"].clone();
+                        }
+                        Some("attempted" | "unverified") => {
+                            r["status"] = json!("completed");
+                            r["delegation"]["state"] = json!("unverified");
+                            r["message"] = Self::unverified_message(
+                                "Interrupted before a verified dispatch receipt",
+                            );
+                        }
+                        _ => r["status"] = json!("uncertain"),
+                    }
                 }
+            }
+            let recovered = requests(s)?
+                .iter()
+                .filter(|(_, row)| {
+                    row["status"] == "completed"
+                        && row["delegation"]["state"]
+                            .as_str()
+                            .is_some_and(|state| matches!(state, "submitted" | "unverified"))
+                        && !s["events"].as_array().is_some_and(|events| {
+                            events.iter().any(|event| {
+                                event["requestId"] == row["requestId"]
+                                    && event["status"] == "completed"
+                            })
+                        })
+                })
+                .map(|(id, row)| (id.clone(), row["message"].clone()))
+                .collect::<Vec<_>>();
+            for (id, message) in recovered {
+                Self::emit(s, &id, "completed", Some(&message))?;
             }
             store::write(&path, s)?;
         }
@@ -201,8 +247,10 @@ impl Orchestrator {
             dir,
             state: Mutex::new(state),
             local: runner,
+            delegator,
             notifier,
             busy: AtomicBool::new(false),
+            dispatching: AtomicBool::new(false),
             notifying: AtomicBool::new(false),
         }))
     }
@@ -402,6 +450,11 @@ impl Orchestrator {
             Self::emit(s, request, status, Some(&message))
         })
     }
+    fn unverified_message(why: &str) -> Value {
+        json!({"text":format!("任务派发未取得可验证回执，不能确认已创建。请先检查现有任务，避免重复提交。（{}）",why.chars().take(130).collect::<String>()),
+               "level":"attention","needs":"phone","jobId":null})
+    }
+
     fn fail_verified(&self, request: &str, error: &str) -> Result<()> {
         self.settle(request,"failed",json!({"text":format!("Orchestrator request failed: {}",error.chars().take(240).collect::<String>()),"level":"attention","needs":"retry","jobId":null}))
     }
@@ -471,7 +524,24 @@ impl Orchestrator {
         );
         match result {
             Ok(answer) => match parse_envelope(&answer) {
-                Ok(envelope) => self.settle(&request, "completed", envelope["message"].clone())?,
+                Ok(envelope) => {
+                    if envelope["control"].is_null() {
+                        self.settle(&request, "completed", envelope["message"].clone())?;
+                    } else {
+                        // The resident Codex conversation remains responsive:
+                        // store a durable dispatch intent, then return to the
+                        // next spoken/phone turn. A *separate* worker owns the
+                        // external CLI and verified receipt.
+                        let control = envelope["control"].clone();
+                        self.mutate(|state| {
+                            req_mut(state, &request)?["delegation"] = json!({
+                                "state":"ready", "control":control, "route":control["route"],
+                                "createdAt":now_ms()
+                            });
+                            Ok(())
+                        })?;
+                    }
+                }
                 Err(e) => self.fail_verified(&request, &e)?,
             },
             Err(error) if started => self.mutate(|state| {
@@ -484,6 +554,70 @@ impl Orchestrator {
         }
         Ok(true)
     }
+    /// Safe, one-shot native dispatch outside the long-lived Codex thread.
+    /// Before a CLI write: persisted `attempted`; on restart: never replay it.
+    pub fn dispatch_one(&self) -> Result<bool> {
+        if self.dispatching.swap(true, Ordering::AcqRel) {
+            return Ok(false);
+        }
+        struct Flag<'a>(&'a AtomicBool);
+        impl Drop for Flag<'_> {
+            fn drop(&mut self) {
+                self.0.store(false, Ordering::Release);
+            }
+        }
+        let _guard = Flag(&self.dispatching);
+        let selected = self.with_state(|s| {
+            Ok(requests(s)?
+                .iter()
+                .filter(|(_, r)| r["status"] == "processing" && r["delegation"]["state"] == "ready")
+                .min_by_key(|(id, r)| (r["queueIndex"].as_u64().unwrap_or(u64::MAX), (*id).clone()))
+                .map(|(id, r)| (id.clone(), r.clone())))
+        })?;
+        let Some((request, row)) = selected else {
+            return Ok(false);
+        };
+        let control = row["delegation"]["control"].clone();
+        if let Err(e) = delegation::validate_control(&control) {
+            self.mutate(|state| {
+                req_mut(state, &request)?["delegation"]["state"] = json!("unverified");
+                Ok(())
+            })?;
+            self.settle(&request, "completed", Self::unverified_message(&e))?;
+            return Ok(true);
+        }
+        self.mutate(|state| {
+            req_mut(state, &request)?["delegation"]["state"] = json!("attempted");
+            req_mut(state, &request)?["delegation"]["attemptedAt"] = json!(now_ms());
+            Ok(())
+        })?;
+        let outcome = self
+            .delegator
+            .as_ref()
+            .ok_or_else(|| "Orchestrator native delegation adapter unavailable".to_owned())
+            .and_then(|dispatcher| dispatcher.dispatch(&request, text(&row, "text")?, &control));
+        match outcome {
+            Ok(receipt) => {
+                let message = json!({"text":receipt.text,"level":"info","needs":"none","jobId":receipt.job_id});
+                self.mutate(|state| {
+                    let data = &mut req_mut(state, &request)?["delegation"];
+                    data["state"] = json!("submitted");
+                    data["receipt"] = message.clone();
+                    Ok(())
+                })?;
+                self.settle(&request, "completed", message)?;
+            }
+            Err(e) => {
+                self.mutate(|state| {
+                    req_mut(state, &request)?["delegation"]["state"] = json!("unverified");
+                    Ok(())
+                })?;
+                self.settle(&request, "completed", Self::unverified_message(&e))?;
+            }
+        }
+        Ok(true)
+    }
+
     pub fn flush_one(&self) -> Result<bool> {
         let Some(notifier) = &self.notifier else {
             return Ok(false);
@@ -579,6 +713,17 @@ impl Orchestrator {
                 thread::sleep(Duration::from_millis(250));
             }
         });
+        {
+            let o = self.clone();
+            thread::spawn(move || loop {
+                match o.dispatch_one() {
+                    Ok(true) => continue,
+                    Ok(false) => {}
+                    Err(e) => eprintln!("[orchestrator-delegation] {e}"),
+                }
+                thread::sleep(Duration::from_millis(350));
+            });
+        }
         if self.notifier.is_some() {
             let o = self.clone();
             thread::spawn(move || loop {

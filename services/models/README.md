@@ -244,3 +244,31 @@ uses `?view=sprite` for status-only monitoring across both devices, and
 Models owns native Orchestrator helpers in `src/`. Legacy ChatGPT head bootstrap
 and WebHelm successor mapping remain only for the pre-migration path. No standalone
 Chat Gateway service or MCP is required.
+
+### Native Sprite/Neo Mobile mission delegation
+
+The resident `gpt-6.1-sol` Orchestrator is a **read-only conversational
+agent**, not a code or browser worker. Explicit phone mission modes (`Chat`,
+`Research`, `Hotfix`, `Dev Job`) encode `/research`, `/hotfix`, `/dev` into the
+normal durable outbox. Clear imperative Sprite requests are also accepted.
+The Codex response schema allows only `control:null` or one typed `delegate`
+proposal, with `route=webhelm_research|webhelm_hotfix|relay_development`,
+`repository` null or a checked local Git basename. The model's own `jobId`
+**must be null**; only the Neo service supplies a receipt-proven ID.
+
+A separate native dispatch worker processes a persisted one-shot intent, so
+external WebHelm or Relay CLIs cannot block the resident conversation thread.
+For WebHelm, use the installed Official ChatGPT `new-thread` Action and require
+an actual `submitted` response, canonical thread UUID and matching URL. For
+Relay development, use the independently reviewed objective Markdown, require
+`job-acceptance-reviewer=PASS`, then `job create --preflight=true
+--initial-plan` and authoritative `job show` identity readback. A blocked
+review or missing repository never creates a job.
+
+The durable `ready` intent can safely resume after restart (no write yet).
+Immediately before external action it becomes `attempted`; a lost/uncertain
+receipt **must never auto-repeat** the action, and the client is told to
+reconcile provider state. A verified receipt is stored before terminal SSE
+and the owner's `/pending`→`/ack` delivery. An accepted task is not a completed
+mission. Generic Models `/v1` keeps its independent WebHelm Events Bus
+`reply.*` contract; local Codex uses only native Turn completion.

@@ -2,6 +2,7 @@
 pub mod attachments;
 pub mod catalog;
 pub mod engine;
+pub mod delegation;
 pub mod http;
 pub mod input;
 pub mod local_codex;

@@ -147,3 +147,28 @@ its existing source-backed configuration and restart that **one** service only
 when the currently accepted operational state can be preserved. Do not start
 an independent public listener, repoint a PM2 service to a disposable
 worktree, or enable a duplicate NATS ingress while migrating.
+
+## Mission delegation via native verified adapters
+
+Both Mac Sprite speech and Neo Mobile Chat use one Sol Codex Thread, with
+schema-constrained `control` proposals rather than permitting direct shell,
+WebHelm, Agents Relay or repository tools inside the conversational agent.
+Plain conversation has `"control":null`; only explicit owner requests permit
+one of `webhelm_research`, `webhelm_hotfix`, or `relay_development`.
+
+The independent Neo Models dispatch worker resolves an authorized route,
+records `ready → attempted → submitted` (or `unverified`) durably, and delivers
+only a genuine WebHelm ChatGPT Thread receipt or independently preflighted
+Agents Relay Job ID. A processing request keeps the corresponding iPhone
+bubble showing progress, while the long-running Codex thread stays free for
+more conversation. The owner sees the final real Job ID or an honest attention
+message if receipt verification fails. An uncertain write is never replayed.
+
+Development Job creation requires a known canonical independent Git root,
+complete testable objective, separate `job-acceptance-reviewer` PASS, Relay
+`--preflight=true --initial-plan`, and Job readback. This dispatcher does not
+bypass Relay review, final merge, task execution or authorization gates.
+Research/Hotfix use the existing WebHelm ChatGPT Official `new-thread` Action;
+its returned `submitted` status and canonical ChatGPT thread UUID/URL must
+match. These ChatGPT workers may have their own web delivery contracts;
+**the local Sol Codex Orchestrator itself does not publish Events Bus `reply.*`.**
