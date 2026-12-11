@@ -105,3 +105,43 @@ that reject retired hosts, and separate internal model proxy paths.
 Per-repository code commits and deployment readbacks must be verified before
 marking source/live completion. No unverified physical iPhone or ToyAlive
 TestFlight installation is claimed.
+
+
+## Final audit release gate and immutable pack check — 2026-12-11
+
+The bounded cross-repository gate `node scripts/audit-service-urls.mjs` reports
+17/17 PASS across nine service-consuming repositories, after scanning all 15
+tracked repositories to distinguish runtime code from immutable history.
+The first re-signed WebHelm Action pack still embedded the retired MCP URL
+inside an executable Muse user-facing receipt; source-only linting did not
+catch it. Source commit `webhelm-actions c62cb16` fixed that string, added
+Muse tests (456 PASS), and changed signed-bundle construction to **fail** if
+its generated executable contains the old MCP URL. The final verified
+Ed25519-signed immutable pack is
+`b235666a27cfc6cb4c6ea92c8a7d4be6e4b994da`, installed on Worknode
+and home98, active in Neo Master's signed developer checkout, with verified
+canonical Muse text and no retired MCP URL. Earlier published pack versions
+must not be treated as the final outcome.
+
+New canonical staging domain confirmed from Cloudflare and independent
+home98 HTTPS fetch (200, TLS valid, `paymentMode=test`); the original
+**test-mode** Stripe webhook `we_1Uiw17HKHUCpvkuPAdTpCQBc` was updated
+in place and verified with a previous test `checkout.session.expired`
+event `evt_1UjLC4HKHUCpvkuPntrKXtV5`, delivered HTTP 200 in Stripe
+Dashboard. No production billings or payment credentials were changed.
+
+Family Tutor, Neox, ToyAlive, Markcut, Commerce Cloud and WebHelm Actions
+source changes all pushed to `main`. All audit-owned clean, merged Git
+worktrees were removed. ToyAlive remote catalog, thumbnail and USDZ each
+return HTTPS 200 from the new host, but physical app release is pending.
+The ToyAlive iOS simulator tests were blocked by a device-only Blender
+Python.framework; the subsequent device archive failed because the SDK could
+not load the `arm64-apple-macosx26.0` Swift standard library. The unshipped
+ToyAlive build-number bump was reverted. This is a real remaining release
+blocker, not a failed URL test. Existing Team-Mate CWS clients still depend
+on the old entitlement domain until their store rollout is verified.
+
+Neox Mobile source passed a simulator build; Build 110 passed signing and
+Xcode upload transport, but an App Store Connect `VALID`/internal testing
+readback is needed before calling it published. No paired physical iPhone
+was available for live Chat/Jobs acceptance.
