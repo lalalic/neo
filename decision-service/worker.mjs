@@ -1,3 +1,4 @@
+import {enrollmentAdmins,registeredClient,registryStorageFetch} from './registry.mjs';
 const prefix='/decision/v1';
 const models={sprite:'typesafe/jev-1.14',relay:'typesafe/jev-1.13'};
 const json=(v,status=200)=>Response.json(v,{status,headers:{'cache-control':'no-store'}});
@@ -31,14 +32,14 @@ async function verifySession(env,token,scope,clients){
   const obj=JSON.parse(new TextDecoder().decode(bytes(parts[1])));
   const now=Math.floor(Date.now()/1000);
   if(obj.v!==1||obj.scope!==scope||!hexKey(obj.cid)||!Number.isSafeInteger(obj.iat)||!Number.isSafeInteger(obj.exp)||obj.iat>now+60||obj.exp<=now||obj.exp>obj.iat+3600)return null;
-  const client=clients[obj.cid];
+  const client=await registeredClient(env,obj.cid,clients);
   return client?.scopes?.includes(scope)?client:null;
  }catch{return null}
 }
 function registry(env){const value=JSON.parse(env.DECISION_CLIENTS??'{}');if(!value||typeof value!=='object'||Array.isArray(value))throw Error();return value;}
 export class DecisionQuota {
  constructor(ctx){this.storage=ctx.storage}
- async fetch(req){const {id}=await req.json();const day=new Date().toISOString().slice(0,10);return this.storage.transaction(async tx=>{let q=await tx.get('quota');if(q?.day!==day)q={day,total:0,clients:{}};if(q.total>=1000||(q.clients[id]??0)>=200)return fail(429,'daily_limit');q.total++;q.clients[id]=(q.clients[id]??0)+1;await tx.put('quota',q);return json({ok:true});});}
+ async fetch(req){if(new URL(req.url).pathname.startsWith('/registry/'))return registryStorageFetch(this.storage,req);const {id}=await req.json();const day=new Date().toISOString().slice(0,10);return this.storage.transaction(async tx=>{let q=await tx.get('quota');if(q?.day!==day)q={day,total:0,clients:{}};if(q.total>=1000||(q.clients[id]??0)>=200)return fail(429,'daily_limit');q.total++;q.clients[id]=(q.clients[id]??0)+1;await tx.put('quota',q);return json({ok:true});});}
 }
 async function body(req){const reader=req.body?.getReader();if(!reader)throw Error();let len=0;const chunks=[];for(;;){const {done,value}=await reader.read();if(done)break;len+=value.length;if(len>32768){await reader.cancel();throw Error()}chunks.push(value)}const data=new Uint8Array(len);let at=0;for(const c of chunks){data.set(c,at);at+=c.length}return JSON.parse(new TextDecoder().decode(data))}
 export function validate(b,scope){if(!b||typeof b!=='object'||Array.isArray(b)||Object.keys(b).some(k=>!['model','state','questions'].includes(k))||!b.state||typeof b.state!=='object'||Array.isArray(b.state)||!b.questions||typeof b.questions!=='object'||Array.isArray(b.questions))throw Error();const names=Object.keys(b.questions);if(scope==='sprite'?(names.length!==3||!['gesture','destination','arrival'].every(k=>names.includes(k))):(names.length!==1||names[0]!=='decision'))throw Error();for(const q of Object.values(b.questions)){if(q?.type!=='choice'||typeof q.instructions!=='string'||q.instructions.length>4000||!q.criteria||typeof q.criteria!=='object'||Array.isArray(q.criteria)||Object.keys(q).some(k=>!['type','instructions','criteria'].includes(k)))throw Error();const choices=Object.entries(q.criteria);if(!choices.length||choices.length>64||choices.some(([k,v])=>!k||k.length>128||typeof v!=='string'||v.length>2000))throw Error()}return {model:models[scope],state:b.state,questions:b.questions}}
@@ -46,9 +47,39 @@ export async function handle(req,env,fetcher=(...args)=>fetch(...args)) {
  const path=new URL(req.url).pathname;
  if(path===prefix+'/health'&&req.method==='GET'){
   const ready=Boolean(env.DECISION_CLIENTS&&env.OPENROUTER_SHARED&&env.QUOTA&&hexKey(env.DECISION_SIGNING_KEY));
-  return json({status:ready?'ready':'unconfigured'},ready?200:503);
+  return json({status:ready?'ready':'unconfigured',enrollmentEnabled:!!env.DECISION_ENROLL_ADMINS},ready?200:503);
  }
- if(req.method!=='POST'||![prefix+'/token',prefix+'/decisions'].includes(path))return fail(404,'not_found');
+ if(req.method!=='POST'||![prefix+'/token',prefix+'/decisions',prefix+'/invite',prefix+'/enroll',prefix+'/revoke',prefix+'/devices'].includes(path))return fail(404,'not_found');
+ // One-time invitation authorization is owner-only: only hashes explicitly
+ // listed in DECISION_ENROLL_ADMINS can register or revoke device identities.
+ if([prefix+'/invite',prefix+'/revoke',prefix+'/devices',prefix+'/enroll'].includes(path)){
+  const presented=req.headers.get('authorization')?.match(/^Bearer ([a-f0-9]{64})$/)?.[1];
+  if(!presented)return fail(401,'unauthorized');
+  let input;
+  try{input=await body(req)}catch{return fail(400,'invalid_request')}
+  if(!input||typeof input!=='object'||Array.isArray(input))return fail(400,'invalid_request');
+  const store=env.QUOTA.get(env.QUOTA.idFromName('global'));
+  if(path===prefix+'/enroll'){
+   if(Object.keys(input).sort().join(',')!=='keyHash'||typeof input.keyHash!=='string'||!/^[a-f0-9]{64}$/.test(input.keyHash))return fail(400,'invalid_claim');
+   return store.fetch('https://quota.internal/registry/claim',{method:'POST',body:JSON.stringify({invite:presented,keyHash:input.keyHash})});
+  }
+  let admins,registered;
+  try{admins=enrollmentAdmins(env);registered=registry(env)}catch{return fail(503,'configuration_error')}
+  const hash=await digest(presented);
+  const admin=admins[hash];
+  if(!admin||!registered[hash])return fail(403,'forbidden');
+  if(path===prefix+'/invite'){
+   if(Object.keys(input).sort().join(',')!=='label')return fail(400,'invalid_invitation');
+   return store.fetch('https://quota.internal/registry/invite',{method:'POST',body:JSON.stringify({owner:admin.owner,label:input.label,maxDevices:admin.maxDevices})});
+  }
+  if(path===prefix+'/devices'){
+   if(Object.keys(input).length!==0)return fail(400,'invalid_request');
+   return store.fetch('https://quota.internal/registry/list',{method:'POST',body:JSON.stringify({owner:admin.owner})});
+  }
+  if(Object.keys(input).sort().join(',')!=='label')return fail(400,'invalid_revoke');
+  return store.fetch('https://quota.internal/registry/revoke',{method:'POST',body:JSON.stringify({owner:admin.owner,label:input.label})});
+ }
+
  const scope=req.headers.get('x-neo-decision-scope');
  if(!Object.hasOwn(models,scope))return fail(403,'forbidden');
  let clients;
@@ -59,14 +90,14 @@ export async function handle(req,env,fetcher=(...args)=>fetch(...args)) {
  if(path===prefix+'/token'){
   // The root API credential is never accepted at the inference endpoint.
   if(!hexKey(bearer))return fail(401,'unauthorized');
-  client=clients[await digest(bearer)];
+  client=await registeredClient(env,await digest(bearer),clients);
   if(!client?.scopes?.includes(scope)||!/^[a-zA-Z0-9_-]{1,64}$/.test(client.id))return fail(403,'forbidden');
   try{return json(await mint(env,await digest(bearer),scope))}catch{return fail(503,'configuration_error')}
  }
  client=await verifySession(env,bearer,scope,clients);
  // Only during a controlled in-place rollout. Remove this secret after clients
  // are upgraded: the permanent root credential must not authorize inference.
- if(!client&&env.DECISION_ALLOW_LEGACY==='1'&&hexKey(bearer))client=clients[await digest(bearer)];
+ if(!client&&env.DECISION_ALLOW_LEGACY==='1'&&hexKey(bearer))client=await registeredClient(env,await digest(bearer),clients);
  if(!client||!client.scopes?.includes(scope)||!/^[a-zA-Z0-9_-]{1,64}$/.test(client.id))return fail(401,'unauthorized');
  let input;
  try{input=validate(await body(req),scope)}catch{return fail(400,'invalid_decision')}

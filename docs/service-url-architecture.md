@@ -14,6 +14,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Personal dashboard + agent | `https://my.neo.qili2.com/dashboard/`, `/agent`, `/relay/api/*`, `/orchestrator-chat/*` | Neo.app | Existing gateway auth and path restrictions |
 | Personal OAuth | `https://my.neo.qili2.com/authorize`, `/token`, `/token/renew`, `/register`, `/revoke`, `/.well-known/*` | Neo.app | Auth issuer/resource bound to *personal* origin |
 | Public model proxy | `https://api.qili2.com/v1/*` | Existing model proxy Worker | Retain existing API-key auth |
+| Neo Decision API | `https://api.qili2.com/decision/v1/*` | Neo Decision Worker | Owner-authorized invite/enroll/revoke, scoped token and decisions; no anonymous registration |
 | Setup HealAgent | `https://api.qili2.com/neo-setup/v1/*` | neo-setup-model Worker | Server-owned prompts, setup leases |
 | Shared Commerce | `https://api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*`, `/commerce/admin/v2/*` | commerce-cloud Worker | Same Stripe/D1/R2; no /api/ prefix under /commerce |
 | Shared Commerce — isolated staging | `https://staging.api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*` | commerce-cloud staging Worker | Separate hostname, staging D1/R2 and Stripe test-mode credentials; NEVER live keys |

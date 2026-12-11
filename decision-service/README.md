@@ -39,3 +39,47 @@ and `relay` uses `typesafe/jev-1.13`.
 
 Run `node --test decision-service/worker.test.mjs` and deploy only after
 installing `DECISION_SIGNING_KEY` as a Worker secret via Wrangler.
+
+## Owner-authorized device enrollment
+
+Automatic first-run enrollment is deliberately *not anonymous*. The Decision
+Worker does not currently implement a shared Neo account sign-in service. An
+existing, registered owner installation may be explicitly allowlisted through
+its SHA-256 key hash in Worker secret `DECISION_ENROLL_ADMINS`:
+
+```json
+{"<sha256 of existing registered owner NEO_API_KEY>":{"owner":"personal","maxDevices":8}}
+```
+
+Only allowlisted owners whose keys are still in `DECISION_CLIENTS` may call
+`POST /decision/v1/invite`, `POST /decision/v1/devices`, and
+`POST /decision/v1/revoke`. Invitation codes are 256-bit, expire after 600
+seconds, and are single-use. A device receives a private invitation from an
+owner over the existing trusted cluster or during operator-approved setup,
+creates a fresh 256-bit private key locally and submits **only its SHA-256** to
+`POST /decision/v1/enroll`. The server stores the digest in the existing
+`QUOTA` Durable Object; no additional migration is needed. Device count and
+invitation rate are limited. Revocation deletes the registry entry immediately,
+invalidating both root-key exchanges and already-issued one-hour sessions.
+
+Owner CLI (do not put secret values in command arguments or logs):
+
+```sh
+node decision-service/neo-device.mjs issue --label home98 --out ~/.neo/data/identity/home98.invite
+# Transfer the private 0600 invitation file over a trusted channel to the
+# *target* ~/.neo/data/identity/enrollment.invite before launching Neo.app.
+# Alternatively on Node-capable peers:
+node decision-service/neo-device.mjs claim --invite-file ~/.neo/data/identity/enrollment.invite
+node decision-service/neo-device.mjs devices
+node decision-service/neo-device.mjs revoke --label home98
+```
+
+Neo.app automatically consumes a valid private `enrollment.invite` on startup
+when no identity exists; it retains the private candidate during uncertain
+network failures for idempotent retry and configures Relay after enrollment.
+No invitation means no remote enrollment and deterministic Relay fallback.
+The operator's root identity never leaves its original machine.
+
+This delivers owner-authorized trusted-node enrollment. General new customers
+without an existing owner cannot self-register until a shared authenticated
+account provider is integrated. Do not accept anonymous registrations.
