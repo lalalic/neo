@@ -11,19 +11,31 @@ and `relay` uses `typesafe/jev-1.13`.
 
 ## Authentication and safety
 
-- `Authorization: Bearer <64-lowercase-hex-installation-token>` and
-  `X-Neo-Decision-Scope: sprite|relay` are required; no anonymous inference.
-- Worker secret `DECISION_CLIENTS` maps **SHA-256 of the installation token**
-  to `{"id":"unique-installation-id","scopes":["sprite","relay"]}`.
-  Issue tokens through an authenticated enrollment process; never ship a
-  shared token in app distributions or store plaintext tokens in source.
-- Neo Master keeps its token locally at `~/.neo/data/decision/service.token`
-  (mode 0600). Neo.app supplies its token path to a local Relay config.
-- Worker independently restricts scopes, request size, question shape,
-  candidate choices, model selection, response candidate IDs, quota and timeout.
-- Initial global quota: 1,000 calls/day; per registered client: 200 calls/day.
-  Credits/top-up integration and production-grade enrollment are not yet built.
-- No user text, other secrets or provider response internals should be logged.
+- The registered installation identity is `NEO_API_KEY` (64 lowercase hex
+  bytes represented as 64 characters). Neo.app stores it privately under
+  `~/.neo/data/identity/api-key` (0600). It is an installation-scoped Neo
+  cloud identity, not an OpenRouter key, and must never be bundled or printed.
+- `POST /decision/v1/token` requires `Authorization: Bearer <NEO_API_KEY>`
+  and `X-Neo-Decision-Scope: sprite|relay`. The Worker validates the SHA-256
+  against `DECISION_CLIENTS` and returns an HMAC-authenticated one-hour
+  `access_token` bound to that scope and installation.
+- `POST /decision/v1/decisions` requires the scoped access token, never the
+  installation root key. The worker verifies HMAC, expiry, current registry
+  membership and current scope before serving. Removing the registry entry
+  immediately revokes outstanding sessions.
+- `DECISION_SIGNING_KEY` is a 64-lowercase-hex Worker secret (32 random bytes),
+  independent of `NEO_API_KEY` and the provider's OpenRouter key. Replacing it
+  expires all outstanding access tokens.
+- `DECISION_ALLOW_LEGACY=1` temporarily accepts registered installation keys
+  directly at inference solely during migration; delete this secret after all
+  clients are updated. It must never be enabled for normal operation.
+- The provider model and quota remain independently enforced: 200 decisions
+  per installation per day, 1,000 globally. The API does not log prompts or
+  provider credentials. New-device registration and billing are still separate
+  cloud-platform responsibilities; the Worker does not issue anonymous keys.
+- Neo gateway OAuth access tokens are for the user's own MCP gateway and are
+  **not** interchangeable with this registered Neo cloud installation identity.
+  A future shared Neo account identity service must explicitly bridge them.
 
-Test with `node --test decision-service/worker.test.mjs` and check a Wrangler
-`deploy --dry-run --config decision-service/wrangler.json` before releasing.
+Run `node --test decision-service/worker.test.mjs` and deploy only after
+installing `DECISION_SIGNING_KEY` as a Worker secret via Wrangler.
