@@ -248,9 +248,14 @@ Chat Gateway service or MCP is required.
 ### Native Sprite/Neo Mobile mission delegation
 
 The resident `gpt-6.1-sol` Orchestrator is a **read-only conversational
-agent**, not a code or browser worker. Explicit phone mission modes (`Chat`,
-`Research`, `Hotfix`, `Dev Job`) encode `/research`, `/hotfix`, `/dev` into the
-normal durable outbox. Clear imperative Sprite requests are also accepted.
+agent**, not a code or browser worker. Mac Sprite speech and Neo Mobile Chat
+submit the same **unaltered, natural-language user text**. There is no task
+mode selector or required `/research`, `/hotfix`, `/dev` prefix. Sol decides
+whether to answer directly, delegate read-only WebHelm Research, initiate a
+WebHelm autonomous Hotfix, or submit managed Relay Development. The native
+dispatcher separately requires an affirmative owner action request; casual
+questions, brainstorming and ambiguous instructions never authorize a job.
+The older slash commands remain optional wire-compatible aliases.
 The Codex response schema allows only `control:null` or one typed `delegate`
 proposal, with `route=webhelm_research|webhelm_hotfix|relay_development`,
 `repository` null or a checked local Git basename. The model's own `jobId`

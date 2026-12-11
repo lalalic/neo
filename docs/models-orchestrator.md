@@ -153,8 +153,13 @@ worktree, or enable a duplicate NATS ingress while migrating.
 Both Mac Sprite speech and Neo Mobile Chat use one Sol Codex Thread, with
 schema-constrained `control` proposals rather than permitting direct shell,
 WebHelm, Agents Relay or repository tools inside the conversational agent.
-Plain conversation has `"control":null`; only explicit owner requests permit
-one of `webhelm_research`, `webhelm_hotfix`, or `relay_development`.
+Plain conversation has `"control":null`. The iPhone does **not** ask users
+to pick Chat, Research, Hotfix or Dev Job or prepend `/research`, `/hotfix`,
+`/dev`; the resident Sol model chooses the task owner from the original message
+and persistent conversation context. The native dispatcher independently checks
+that the owner gave a clear action instruction, and only then accepts one of
+`webhelm_research`, `webhelm_hotfix`, or `relay_development`. Ambiguous repo
+identity or an informational question never authorizes a write.
 
 The independent Neo Models dispatch worker resolves an authorized route,
 records `ready → attempted → submitted` (or `unverified`) durably, and delivers

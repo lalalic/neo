@@ -44,11 +44,16 @@ fn allowed_repo_name(v: &str) -> bool {
         && !v.ends_with('-')
 }
 
-/// Deliberate authorizing request: route chosen in Neo Mobile, or an
-/// unambiguous imperative utterance to the hands-free Sprite.
+/// The resident Sol Orchestrator selects the mission route from ordinary
+/// natural language, on BOTH Mobile and Sprite. This is a separate narrow
+/// owner-action gate, not a routing classifier: never infer authorization
+/// from a model's proposed `control` alone. Explicit legacy slash commands
+/// still work, and must never be silently reinterpreted as another route.
 pub fn explicitly_requested(raw: &str, route: &str) -> bool {
-    let t = raw.trim();
-    let lower = t.to_lowercase();
+    let lower = raw.trim().to_lowercase();
+    if lower.is_empty() || lower.len() > MAX_OBJECTIVE {
+        return false;
+    }
     let command = match route {
         "webhelm_research" => "/research ",
         "webhelm_hotfix" => "/hotfix ",
@@ -58,34 +63,129 @@ pub fn explicitly_requested(raw: &str, route: &str) -> bool {
     if lower.starts_with('/') {
         return lower.starts_with(command);
     }
-    let imperative = [
+
+    // A request for an explanation is conversation, even if it mentions
+    // developer tasks. Context-free questions are not write authorization.
+    if [
+        "为什么",
+        "怎么",
+        "如何",
+        "是否",
+        "能不能",
+        "是不是",
+        "what ",
+        "why ",
+        "how ",
+        "is ",
+        "does ",
+        "should ",
+        "could i ",
+        "do i ",
+        "tell me ",
+    ]
+    .iter()
+    .any(|head| lower.starts_with(head))
+    {
+        return false;
+    }
+    // Guard the common Chinese noun/definition question "研究工具是什么？".
+    if ["是什么", "什么意思", "有什么用", "指什么"]
+        .iter()
+        .any(|tail| lower.contains(tail))
+        && !["请", "帮我", "替我", "把", "给我", "please "]
+            .iter()
+            .any(|head| lower.starts_with(head))
+    {
+        return false;
+    }
+
+    // Strong natural-language imperatives establish owner intent regardless
+    // of task category; the *model* (not lexical substring matching) chooses
+    // Chat vs WebHelm Research/Hotfix vs Relay Development.
+    const IMPERATIVE: &[&str] = &[
         "请",
         "帮我",
         "给我",
+        "替我",
         "现在",
         "开始",
         "执行",
-        "please ",
-        "start ",
-        "create ",
-        "make ",
-        "build ",
+        "继续",
+        "马上",
+        "把",
+        "将",
+        "让",
+        "修",
+        "修好",
+        "改",
+        "改进",
+        "更新",
+        "升级",
+        "新增",
+        "添加",
+        "删除",
+        "移除",
+        "优化",
+        "实现",
+        "开发",
+        "设计",
+        "制作",
+        "测试",
+        "部署",
+        "安装",
+        "清理",
+        "研究",
+        "调研",
+        "调查",
+        "分析",
+        "比较",
+        "查找",
+        "找",
+        "搜索",
+        "搜",
+        "评估",
+        "检查",
+        "排查",
+        "整理",
+        "构建",
+        "创建",
+        "建立",
+        "安排",
+        "做",
+        "hotfix ",
         "fix ",
         "research ",
+        "investigate ",
+        "build ",
         "implement ",
+        "develop ",
+        "create ",
+        "make ",
+        "change ",
+        "update ",
+        "upgrade ",
+        "add ",
+        "remove ",
+        "delete ",
+        "test ",
+        "check ",
+        "review ",
+        "evaluate ",
+        "analyze ",
+        "compare ",
+        "find ",
+        "search ",
+        "design ",
+        "deploy ",
+        "install ",
+        "start ",
+        "continue ",
+        "please ",
+        "let's ",
+        "can you ",
+        "could you ",
     ];
-    if !imperative.iter().any(|phrase| lower.starts_with(phrase)) {
-        return false;
-    }
-    let relevant = match route {
-        "webhelm_research" => ["研究", "调研", "research", "investigate", "查找"].as_slice(),
-        "webhelm_hotfix" => ["修复", "hotfix", "fix", "补丁", "排查"].as_slice(),
-        "relay_development" => {
-            ["开发", "实现", "dev job", "develop", "implement", "build"].as_slice()
-        }
-        _ => &[],
-    };
-    relevant.iter().any(|needle| lower.contains(needle))
+    IMPERATIVE.iter().any(|head| lower.starts_with(head))
 }
 
 pub trait Delegator: Send + Sync {
@@ -312,7 +412,7 @@ impl Delegator for NativeDelegator {
         let route = control["route"].as_str().ok_or("missing route")?;
         if !explicitly_requested(user_text, route) {
             return Err(
-                "Please explicitly request a Research, Hotfix, or Dev job before delegation".into(),
+                "No explicit action request found. Ask before submitting a mission.".into(),
             );
         }
         match route {
@@ -388,6 +488,37 @@ mod tests {
             "webhelm_research"
         ));
         assert!(explicitly_requested("请修复桌面精灵", "webhelm_hotfix"));
+        assert!(explicitly_requested("把登录 bug 修好", "webhelm_hotfix"));
+        assert!(explicitly_requested(
+            "研究 WebMCP 浏览器 API",
+            "webhelm_research"
+        ));
+        assert!(explicitly_requested(
+            "比较 Claude 和 GPT 的 API",
+            "webhelm_research"
+        ));
+        assert!(explicitly_requested(
+            "新增 Sprite MCP 工具",
+            "relay_development"
+        ));
+        assert!(explicitly_requested(
+            "让 Neo Mobile 支持后台通知",
+            "relay_development"
+        ));
+        assert!(explicitly_requested("hotfix it", "webhelm_hotfix"));
+        assert!(explicitly_requested(
+            "update the connector for native chat",
+            "relay_development"
+        ));
+        assert!(explicitly_requested(
+            "can you research open MCP?",
+            "webhelm_research"
+        ));
+        // A model-selected route need not match literal keywords in the text.
+        assert!(explicitly_requested(
+            "把 Chrome 的页面修复好",
+            "relay_development"
+        ));
         assert!(explicitly_requested(
             "请开发 Neo Mobile 新版",
             "relay_development"
@@ -398,6 +529,19 @@ mod tests {
             "webhelm_research"
         ));
         assert!(!explicitly_requested("what is a hotfix", "webhelm_hotfix"));
+        assert!(!explicitly_requested(
+            "为什么 Agent 要创建 job？",
+            "relay_development"
+        ));
+        assert!(!explicitly_requested(
+            "如何修复这个 bug？",
+            "webhelm_hotfix"
+        ));
+        assert!(!explicitly_requested(
+            "Neo 好像可以自动创建 job",
+            "relay_development"
+        ));
+        assert!(!explicitly_requested("", "webhelm_research"));
     }
     fn script(path: &std::path::Path, source: &str) {
         use std::os::unix::fs::PermissionsExt;
