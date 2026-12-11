@@ -6,8 +6,8 @@ Each checkbox requires code/tests *and* live evidence. Use no permanent legacy p
 - [x] T03 [P1] Add website/private-host isolation tests; implement edge route split.
 - [x] T04 [P1] Add commerce path adapter tests including Stripe webhook, image URL and assets.
 - [x] T05 [P1] Implement Commerce Cloud Worker path + production route and verify API health/catalog/signatures.
-- [ ] T06 [P1] Update all WebHelm clients + signed official bundle, test and deploy to all three nodes.
-- [ ] T07 [P1] Reconfigure Stripe webhook to canonical path; verify signed delivery without real charges.
+- [x] T06 [P1] Update all WebHelm clients + signed official bundle, test and deploy to all three nodes.
+- [x] T07 [P1] Reconfigure Stripe webhook to canonical path; verify signed delivery without real charges.
 - [x] T08 [P1] Provision my.neo.qili2.com DNS/TLS and native personal host; verify unauthorized and OAuth flow.
 - [ ] T09 [P1] Update Neo client, bootstrap and mobile; exercise real MCP tools/list and connectivity.
 - [ ] T10 [P2] Add Entitlement route and consumers, verify Stripe read-only response.

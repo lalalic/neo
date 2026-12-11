@@ -40,3 +40,15 @@ Stripe live endpoint `we_1Ujj6zHKHUCpvkuPQWyVS1sk` still points to the original 
 2. Worknode runtime upgrade only after its active WebHelm Session and lease safely finish; never `--force` for this migration.
 3. Supply the existing Team-Mate production Payment Link values to the approved CWS release process, publish new extension build, and verify rollout before retiring its legacy entitlement host.
 4. Verify Neox build 109 installed on the physical iPhone and Chat/Jobs backend paths authenticate against `my.neo.qili2.com`.
+
+## Resolved Stripe destination and Worknode rollout — 2026-12-11
+- Using the existing signed-in Stripe Dashboard in Worknode WebHelm, edited exactly the existing live endpoint `we_1Ujj6zHKHUCpvkuPQWyVS1sk` to `https://api.qili2.com/commerce/v2/webhook`; independent `stripe webhook_endpoints retrieve ... --live` confirmed URL, Active status, and unchanged 4 enabled event types.
+- In the same Stripe Dashboard, replayed previously expired event `evt_1Uk6ozHKHUCpvkuPG0tdAsWi` (type `checkout.session.expired`). Delivery log showed **Delivered / Recovered**, **HTTP 200** and body `{ "received": true }`, explicitly `Resent manually`, December 11 at 12:26:04 PM EST. This is a signed live event from Stripe to the new canonical URL; no payment was created or captured.
+- After verified delivery, disabled `workers_dev` on the production Commerce Cloud Worker, removed internal `/api/*` and `/admin/*` asset overrides, deployed and pushed change `commerce-cloud` commit `67f9de0`. Canonical `/commerce/v2/health`, receipt signer and advertising catalog remain HTTP 200. Old `webhelm-commerce-production.lalalic-48f.workers.dev/api/v2/health` is now HTTP 404.
+- Worknode WebHelm Session encountered a stale Homebrew Node executable path in its running daemon (Node 26.4.0 removed, Node 26.15.0 installed). Temporarily installed a scoped binary-path symlink, opened authenticated Stripe Dashboard in a new owned WebHelm Session, verified the exact endpoint and safely stopped only that Session (0 closed tabs, 1 returned to idle).
+- With zero blocking Sessions/leases, upgraded Worknode Node runtime and Extension from reviewed WebHelm commit `758c52f`, installed immutable signed Official Actions version `5b96e9cb099c0d31ce903b683060af3ef28aaa0f`; readback confirms healthy Chrome/runtime. New daemon runs Node 26.15.0. Removed the temporary Homebrew path symlink and directories; user Chrome process was reused.
+- Worknode, Neo Master and home98 have the reviewed WebHelm runtime, Extension and canonical Commerce base. No forced restart was used.
+
+## Still pending independently
+- `stripe.qili2.com` (older entitlement-service domain) remains available until Team-Mate CWS extension production Payment Links are configured, published and existing-client migration can be verified; it is not a Commerce Webhook URL and is unrelated to the now completed Stripe destination cutover.
+- A physical iPhone installation/Chat and Jobs acceptance test for build 109 remains unverified, despite verified internal TestFlight availability.
