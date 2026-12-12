@@ -14,7 +14,7 @@ Production inference: `POST /decision/v1/decisions`; operational status:
 
 The provider's OpenRouter key is available only through the `qili2-shared`
 Cloudflare Secrets Store. Clients do not have OpenRouter accounts or API keys.
-Jev model/version is pinned by the Worker: `sprite` uses `typesafe/jev-1.14`
+Jev model/version is pinned by the Worker: `sprite` uses `typesafe/jev-1.13`
 and `relay` uses `typesafe/jev-1.13`.
 
 ## Authentication and safety

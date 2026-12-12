@@ -17,3 +17,42 @@ test('revocation by allowlist removal immediately blocks key',async()=>{
  const r=await handle(req(),{...env,DECISION_CLIENTS:'{}'},no);
  assert.equal(r.status,403);
 });
+
+test('sprite and relay both pin Jev 1.13 even when clients request other models',async()=>{
+ const spriteInput={model:'client-proposed-model-ignored',state:{status:'idle'},questions:{
+  gesture:{type:'choice',instructions:'choose a quiet action',criteria:{rest:'Rest',wave:'Wave'}},
+  destination:{type:'choice',instructions:'choose a safe region',criteria:{stay:'Stay',near:'Near'}},
+  arrival:{type:'choice',instructions:'choose a quiet reaction',criteria:{observe:'Observe',stand:'Stand'}}
+ }};
+ const spriteEnv={...env,DECISION_CLIENTS:JSON.stringify({[hash]:{id:'test',scopes:['relay','sprite']}})};
+ let upstreamCalls=0;
+ const fake=async(url,options)=>{
+  upstreamCalls++;
+  assert.equal(url,'https://openrouter.ai/api/alpha/decisions');
+  assert.equal(options.headers.authorization,'Bearer test-key');
+  const parsed=JSON.parse(options.body);
+  assert.equal(parsed.model,'typesafe/jev-1.13');
+  assert.deepEqual(Object.keys(parsed.questions).sort(),['arrival','destination','gesture']);
+  return Response.json({answers:{
+   gesture:{type:'choice',choice:'wave',confidence:0.9},
+   destination:{type:'choice',choice:'stay',confidence:0.8},
+   arrival:{type:'choice',choice:'observe',confidence:0.95}
+  }});
+ };
+ const response=await handle(req(token,'sprite',spriteInput),spriteEnv,fake);
+ assert.equal(response.status,200);
+ const body=await response.json();
+ assert.equal(body.model,'typesafe/jev-1.13');
+ assert.deepEqual(Object.keys(body.answers).sort(),['arrival','destination','gesture']);
+ assert.equal(upstreamCalls,1);
+ assert.equal(validate(spriteInput,'sprite').model,'typesafe/jev-1.13');
+ assert.equal(validate(input,'relay').model,'typesafe/jev-1.13');
+});
+
+test('health advertises unified active Jev model for both scopes',async()=>{
+ const result=await handle(new Request('https://api.qili2.com/decision/v1/health'),env);
+ assert.equal(result.status,200);
+ assert.deepEqual((await result.json()).models,{
+  sprite:'typesafe/jev-1.13',relay:'typesafe/jev-1.13'
+ });
+});
