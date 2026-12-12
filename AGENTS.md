@@ -6,6 +6,7 @@ spend, publish or make commitments. Follow the global agent rules.
 
 ## Ownership and discovery
 
+- **Service ownership and authentication:** read [Neo Personal vs Qili Infrastructure](docs/architecture-boundaries.md) before changing API domains, identity, model routes or deployment ownership.
 - Rust is the only Harness implementation. Ship Neo independently and consume
   the installed Relay CLI through its compatible JSON interface; see [README.md](README.md).
   Neo.app installation belongs to the separate neox repository.
