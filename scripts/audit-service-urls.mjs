@@ -23,8 +23,8 @@ const rules=[
  ["webhelm","runtime/extension/commerce-config.mjs",["https://api.qili2.com/commerce"],["https://webhelm-commerce-production."]],
  ["webhelm","runtime/extension/idle-external.mjs",["STATS_PATH","ADS_ASSIGN_PATH"],["path === \"/api/v3/apps/webhelm/stats\""]],
  ["webhelm","runtime/installation-stats.mjs",["https://api.qili2.com/commerce/v3/apps/webhelm/stats"],[]],
- ["commerce-cloud","v2/wrangler.production.jsonc",["api.qili2.com/commerce/*","https://api.qili2.com/commerce","\"workers_dev\": false"],["webhelm-commerce-production.lalalic-48f.workers.dev"]],
- ["commerce-cloud","v2/wrangler.jsonc",["staging.api.qili2.com","https://staging.api.qili2.com/commerce","\"workers_dev\": false"],["webhelm-commerce-v2-staging.lalalic-48f.workers.dev"]],
+ ["qili-cloud","services/commerce/wrangler.production.jsonc",["api.qili2.com/commerce/*","https://api.qili2.com/commerce","\"workers_dev\": false"],["webhelm-commerce-production.lalalic-48f.workers.dev"]],
+ ["qili-cloud","services/commerce/wrangler.jsonc",["staging.api.qili2.com","https://staging.api.qili2.com/commerce","\"workers_dev\": false"],["webhelm-commerce-v2-staging.lalalic-48f.workers.dev"]],
  ["team-mate","webpack.config.js",["https://api.qili2.com/entitlement"],["https://stripe.qili2.com"]]
 ];
 let failures=0,checked=0;

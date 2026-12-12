@@ -15,7 +15,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Personal OAuth | `https://my.neo.qili2.com/authorize`, `/token`, `/token/renew`, `/register`, `/revoke`, `/.well-known/*` | Neo.app | Auth issuer/resource bound to *personal* origin |
 | Public model proxy | `https://api.qili2.com/v1/*` | Existing model proxy Worker | Retain existing API-key auth |
 | Setup HealAgent | `https://api.qili2.com/neo-setup/v1/*` | neo-setup-model Worker | Server-owned prompts, setup leases |
-| Shared Commerce | `https://api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*`, `/commerce/admin/v2/*` | commerce-cloud Worker | Same Stripe/D1/R2; no /api/ prefix under /commerce |
+| Shared Commerce | `https://api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*`, `/commerce/admin/v2/*` | qili-cloud Worker | Same Stripe/D1/R2; no /api/ prefix under /commerce |
 | Shared Commerce — isolated staging | `https://staging.api.qili2.com/commerce/v2/*`, `/commerce/v3/apps/*` | commerce-cloud staging Worker | Separate hostname, staging D1/R2 and Stripe test-mode credentials; NEVER live keys |
 | Shared entitlement | `https://api.qili2.com/entitlement/v1/*` | stripe-entitlement Worker | Auth and read-only Stripe entitlement |
 | Personal Tunnel routing | `my.neo.qili2.com` CNAME → existing `neo` tunnel | Neo.app | Direct ingress: no Worker relay or second origin domain |
@@ -32,9 +32,9 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 9. **Delivery** requires repeated implement → review → test → fix until actual deployed behavior matches design. Do not assert live completion from unit tests alone.
 
 ## Ownership / consumers
-- `neo`: central contract, homepage Worker, Setup Model, entitlement Worker, shared bootstrap references, CLI origin.
+- `neo`: central contract, homepage Worker, bounded Setup Model, shared bootstrap references, CLI origin.
 - `neox`: native Neo.app deployment, MCP/OAuth, remote AI connector, setup heal agent, iOS.
-- `commerce-cloud`: production Commerce API, Stripe checkout/webhook, R2 image URLs.
+- `qili-cloud`: independent production/staging Commerce, Decision/Jev, Stripe Entitlement source ownership and shared-cloud configuration; public Models proxy remains gated behind its ToyAlive-hosted route contract.
 - `webhelm` and `webhelm-actions`: commerce clients, ads, wallets, stats, feedback; each signed official bundle requires validation.
 - Cloudflare DNS/TLS/Workers routing, Stripe Dashboard endpoint config: operational changes, not a new local service.
 
