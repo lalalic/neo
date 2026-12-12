@@ -10,6 +10,8 @@ pub mod nats;
 pub mod notifier;
 pub mod orchestrator;
 pub mod orchestrator_client;
+pub mod personal;
+mod personal_codex;
 pub mod relay_monitor;
 pub mod reply;
 pub mod sse;

@@ -12,6 +12,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Personal MCP REST | `https://my.neo.qili2.com/mcp/rest/*` | Neo.app | Existing tokenized GET adapter |
 | Personal Bootstrap | `https://my.neo.qili2.com/xchat/bootstrap` | Neo.app | Authorization required |
 | Personal dashboard + agent | `https://my.neo.qili2.com/dashboard/`, `/agent`, `/relay/api/*`, `/orchestrator-chat/*` | Neo.app | Existing gateway auth and path restrictions |
+| Personal development model API | `https://<personal-neo-domain>/neo-model/v1/responses` | Neo.app bearer-authenticated route → local Rust Models service → isolated Codex app-server | Existing Neo bearer only; owner-controlled development; no new tunnel |
 | Personal OAuth | `https://my.neo.qili2.com/authorize`, `/token`, `/token/renew`, `/register`, `/revoke`, `/.well-known/*` | Neo.app | Auth issuer/resource bound to *personal* origin |
 | Public model proxy | `https://api.qili2.com/v1/*` | Existing model proxy Worker | Retain existing API-key auth |
 | Setup HealAgent | `https://api.qili2.com/neo-setup/v1/*` | neo-setup-model Worker | Server-owned prompts, setup leases |

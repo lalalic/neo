@@ -7,6 +7,43 @@ developer, permissions, Skills, escalation text and previous messages are not
 resent to ChatGPT. The latest user message supplies the task; connected Neo
 MCP tools remain available to ChatGPT. Codex tool calls are not forwarded.
 
+## Neo Personal Model API (local Codex development)
+
+`POST https://<personal-domain>/neo-model/v1/responses` is **separate** from
+`/v1/responses` (the WebHelm ChatGPT adapter) and from `/orchestrator-chat`.
+Neo.app exposes this single exact path through each owner's **existing Personal
+Tunnel**, verifies the **existing Neo Bearer token**, and injects the internal
+Models service credential over loopback. No second tunnel, API-key registry,
+OAuth provider or separate executable is required.
+
+A Codex `profile/model` string is mandatory, for example `default/gpt-6.1-sol`
+or `openrouter/deepseek/deepseek-v4`. The profile must exist as the user's
+`~/.codex/config.toml` (default) or `~/.codex/<profile>.config.toml`.
+The adapter executes via that user's installed Codex CLI and its configured
+provider/authentication, not an independently managed Neo model registry.
+It supports **Responses text only**, both ordinary and `stream:true` SSE,
+plus optional `previous_response_id` to resume the same Codex Thread.
+Thread mappings remain in memory for one hour and are lost on restart;
+there is no GET/status, Chat Completions, image, tool-calling or external
+model provider management API. Unsupported request parameters fail explicitly.
+A Codex child is isolated from the persistent Orchestrator conversation,
+created in a temporary working directory, using a read-only sandbox,
+`approvalPolicy=never`, disabled skill loading and no project instructions.
+These are defense-in-depth controls, **not a guarantee that an agent's tools
+cannot read sensitive files**. Only use Neo owner-authorized credentials with
+trusted development services, never embed the bearer in browser/client bundles.
+
+```sh
+curl -sS "https://<personal-domain>/neo-model/v1/responses" \
+  -H "Authorization: Bearer $NEO_AUTH_TOKEN" \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"default/gpt-6.1-sol","input":"Hello","stream":false}'
+```
+
+For a released product, switch the configured URL and credentials to an
+appropriate production model service such as `https://api.qili2.com/v1`.
+Do not assume the same model aliases or model behavior exist at both providers.
+
 ## Endpoints
 
 - `GET /v1/models` lists `neo` using the standard OpenAI `data` format.

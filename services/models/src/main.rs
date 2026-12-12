@@ -145,6 +145,7 @@ fn run() -> Result<()> {
             engine,
             token,
             grants,
+            personal: Arc::new(neo_models::personal::PersonalModel::from_env(&home)),
             orchestrator,
             ready,
             legacy_origin,

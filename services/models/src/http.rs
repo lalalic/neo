@@ -29,6 +29,7 @@ pub struct App {
     pub legacy_origin: Option<String>,
     pub orchestrator: Arc<Orchestrator>,
     pub grants: Grants,
+    pub personal: Arc<crate::personal::PersonalModel>,
 }
 fn header<'a>(r: &'a Request, name: &str) -> Option<&'a str> {
     r.headers()
@@ -455,6 +456,14 @@ pub fn handle(mut r: Request, app: &App) {
         }
     };
     let path = url.path();
+    if path == "/neo-model/v1/responses" && r.method() == &Method::Post {
+        app.personal.handle(r);
+        return;
+    }
+    if path.starts_with("/neo-model/") {
+        error(r, 404, "not found", "invalid_request_error");
+        return;
+    }
     if path.starts_with("/orchestrator-chat/") {
         orchestrator(r, app, &url);
         return;
