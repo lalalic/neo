@@ -21,6 +21,10 @@ or `openrouter/deepseek/deepseek-v4`. The profile must exist as the user's
 `~/.codex/config.toml` (default) or `~/.codex/<profile>.config.toml`.
 The adapter executes via that user's installed Codex CLI and its configured
 provider/authentication, not an independently managed Neo model registry.
+Named Codex profiles are applied as **model-routing thread configuration**,
+not a CLI `-p` flag: `codex app-server` does not accept that flag. Only
+model provider, provider definitions, reasoning and service-tier options are
+forwarded. Profile MCP/Skills/approval overrides are deliberately ignored.
 It supports **Responses text only**, both ordinary and `stream:true` SSE,
 plus optional `previous_response_id` to resume the same Codex Thread.
 Thread mappings remain in memory for one hour and are lost on restart;

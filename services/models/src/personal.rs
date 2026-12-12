@@ -272,6 +272,7 @@ impl PersonalModel {
         let run = |on_text: &mut dyn FnMut(&str) -> Result<()>| -> Result<(String, String)> {
             run_codex(
                 &self.bin,
+                &self.codex_home,
                 &selected.profile,
                 &selected.model,
                 &prompt,

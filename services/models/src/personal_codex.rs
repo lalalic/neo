@@ -3,6 +3,7 @@
 use crate::{store::codex_id, Result};
 use serde_json::{json, Value};
 use std::{
+    fs,
     io::{BufRead, BufReader, Write},
     path::Path,
     process::{Child, ChildStdin, Command, Stdio},
@@ -27,12 +28,45 @@ impl Drop for Rpc {
         let _ = self.child.wait();
     }
 }
-impl Rpc {
-    fn spawn(bin: &Path, profile: &str, model: &str, cwd: &Path) -> Result<Self> {
-        let mut command = Command::new(bin);
-        if profile != "default" {
-            command.args(["-p", &profile]);
+/// Codex app-server does not accept CLI `-p` (unlike `codex exec`).
+/// Apply the user-selected profile at thread/start or thread/resume using
+/// their typed `config` override, which stays on app-server stdin, not argv.
+fn profile_config(home: &Path, profile: &str) -> Result<(Value, Option<String>)> {
+    if profile == "default" {
+        return Ok((json!({}), None));
+    }
+    let source = fs::read_to_string(home.join(format!("{profile}.config.toml")))
+        .map_err(|_| "Codex profile not configured")?;
+    let table: toml::Table = toml::from_str(&source).map_err(|_| "Codex profile config invalid")?;
+    let provider = table
+        .get("model_provider")
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned);
+    let mut overrides = serde_json::Map::new();
+    // Restrict the model API to model routing. Do not inherit profile skills,
+    // MCP tools, project instructions, UI settings, or approval changes.
+    for (key, value) in table {
+        if matches!(
+            key.as_str(),
+            "model_provider"
+                | "model_providers"
+                | "model_reasoning_effort"
+                | "model_reasoning_summary"
+                | "model_verbosity"
+                | "service_tier"
+        ) {
+            overrides.insert(
+                key,
+                serde_json::to_value(value).map_err(|_| "Codex profile config invalid")?,
+            );
         }
+    }
+    Ok((Value::Object(overrides), provider))
+}
+
+impl Rpc {
+    fn spawn(bin: &Path, model: &str, cwd: &Path) -> Result<Self> {
+        let mut command = Command::new(bin);
         command.args([
             "-m",
             &model,
@@ -113,6 +147,7 @@ impl Rpc {
 }
 pub(crate) fn run_codex(
     bin: &Path,
+    codex_home: &Path,
     profile: &str,
     model: &str,
     input: &str,
@@ -120,14 +155,21 @@ pub(crate) fn run_codex(
     on_text: &mut dyn FnMut(&str) -> Result<()>,
 ) -> Result<(String, String)> {
     let sandbox = tempfile::tempdir().map_err(|_| "cannot create isolated Codex cwd")?;
-    let mut rpc = Rpc::spawn(bin, profile, model, sandbox.path())?;
-    let params = if let Some(thread) = previous {
+    let (config, provider) = profile_config(codex_home, profile)?;
+    let mut rpc = Rpc::spawn(bin, model, sandbox.path())?;
+    let mut params = if let Some(thread) = previous {
         json!({"threadId":thread,"model":model,"sandbox":"read-only","approvalPolicy":"never",
             "developerInstructions":"This is a text-only model endpoint. Reply to the user input; do not use any tools, shell, files, network browsing, plugins, or MCP."})
     } else {
         json!({"cwd":sandbox.path(),"model":model,"sandbox":"read-only","approvalPolicy":"never",
             "developerInstructions":"This is a text-only model endpoint. Reply to the user input; do not use any tools, shell, files, network browsing, plugins, or MCP."})
     };
+    if let Some(provider) = provider {
+        params["modelProvider"] = json!(provider);
+    }
+    if config.as_object().is_some_and(|v| !v.is_empty()) {
+        params["config"] = config;
+    }
     let created = rpc.request(
         if previous.is_some() {
             "thread/resume"
@@ -221,5 +263,43 @@ pub(crate) fn run_codex(
             }
             _ => {}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_profile_uses_thread_config_not_unsupported_app_server_cli_flag() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("sol.config.toml"),
+                  "model = \"gpt-6-sol\"\nmodel_provider = \"openai\"\nmodel_reasoning_effort = \"medium\"\n[tui]\nignored = true\n")
+            .unwrap();
+        let (config, provider) = profile_config(root.path(), "sol").unwrap();
+        assert_eq!(provider.as_deref(), Some("openai"));
+        assert_eq!(config["model_provider"], "openai");
+        assert_eq!(config["model_reasoning_effort"], "medium");
+        assert!(config.get("tui").is_none());
+        assert!(config.get("model").is_none()); // requested model wins
+        assert_eq!(profile_config(root.path(), "default").unwrap().0, json!({}));
+    }
+
+    #[test]
+    fn named_profile_preserves_provider_config_without_mcp_or_permissions() {
+        let root = tempfile::tempdir().unwrap();
+        fs::write(root.path().join("custom.config.toml"),
+            "model_provider = \"custom\"\n[model_providers.custom]\nbase_url = \"https://example.test/v1\"\nwire_api = \"responses\"\n[mcp_servers.unwanted]\ncommand = \"dangerous\"\n")
+            .unwrap();
+        let (config, provider) = profile_config(root.path(), "custom").unwrap();
+        assert_eq!(provider.as_deref(), Some("custom"));
+        assert_eq!(
+            config["model_providers"]["custom"]["base_url"],
+            "https://example.test/v1"
+        );
+        assert!(config.get("mcp_servers").is_none());
+        assert!(profile_config(root.path(), "missing").is_err());
+        fs::write(root.path().join("bad.config.toml"), "[oops").unwrap();
+        assert!(profile_config(root.path(), "bad").is_err());
     }
 }
