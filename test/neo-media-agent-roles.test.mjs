@@ -22,3 +22,17 @@ test('Editor makes cinematic decisions and demonstrates craft reasoning in Markc
  assert.match(contract,/extends: shared\/publisher/);
  assert.match(contract,/extends: shared\/visioner/);
 });
+
+test('portable Neo media guidance keeps track design, mix and real playback distinct',()=>{
+ const editor=file('editor');
+ assert.match(editor,/category-qualified `trackId`/);
+ assert.match(editor,/markcut inspect video\.md --tracks/);
+ assert.match(editor,/--picture --at/);
+ assert.match(editor,/--audio-review vlog/);
+ assert.match(editor,/Playback.*inspect the opening/);
+ assert.match(editor,/UNVERIFIED/);
+ assert.match(editor,/Do not add a DAG stage/);
+ const producer=readFileSync(join(neo,'neo-build-log/agents/build-log-producer.agent.md'),'utf8');
+ assert.match(producer,/markcut inspect video\.md --tracks/);
+ assert.match(producer,/separate from estimated timeline diagnostics/);
+});

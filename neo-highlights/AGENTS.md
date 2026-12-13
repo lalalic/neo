@@ -30,8 +30,12 @@ Markcut decides **how the video tells it**.
    asset paths and keep manually supplied media under `assets/`.
 7. Run `markcut verify`, then `preview --storyboard` before expensive generation
    or final rendering. Record meaningful findings in `REVIEW.md`.
-8. Apply Markcut's review contract to the actual viewer experience and revise
-   authoring problems before treating the highlight as ready.
+8. At audiovisual review, tag intended layers where useful and check timing
+   with `markcut inspect video.md --tracks`. Use Picture Inspect and Audio
+   Review for timecoded evidence, then check actual playback on the key beat.
+   Record which track changed and what improved in the existing `REVIEW.md`.
+   A storyboard or technical pass does not prove viewer experience; mark
+   unavailable checks UNVERIFIED.
 9. Render only when the requested workflow reaches that stage. Publish through
    the shared `post-agent` only after explicit user authorization.
 

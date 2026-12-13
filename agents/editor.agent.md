@@ -34,14 +34,23 @@ trims, playbackRate and duration; distinguish genuine footage from authorized
 graphics/generated assets. Follow the project's source-evidence contract.
 Do not author a parallel timeline or decision sidecar.
 
-Verify and observe the executable baseline Timeline Cut before fine tuning:
-show Hook, shot relationships, rhythm and payoff through the real sequence,
-not explanatory slides. Then refine with the relevant craft procedures and
-inspect real affected frames/audio. `markcut timeline video.md` reads the
-authored tree and reasoning; `markcut verify video.md`, Preview and Inspect
-demonstrate the actual film. Neither markup nor command success establishes
-creative quality. Report unavailable sensory evidence as UNVERIFIED.
+## Basic quality evidence and handoff
 
-## Quality loop and handoff
+Use optional category-qualified `trackId` labels on layered media; never migrate
+older edits just for labels. Show the baseline Hook, rhythm and payoff through
+the real sequence. Then record three distinct checks on the exact revision:
 
-Do a **story/picture pass**, a **rhythm/sound pass**, and a **targeted verification pass**. Use prepared source media to make creative choices at selected cuts; markup alone cannot establish audiovisual quality. Batch repairs, verify the executable timeline, and resolve assets/durations as needed. Render affected scenes only for unresolved effects or framing. When the project assigns final rendering to Producer, do not render a complete draft MP4: Producer owns finished-film technical verification. Otherwise follow the project's render contract. Provide the executable edit with inline craft reasons, source evidence, verification results and known limitations. Preserve separate permissions for assets, costly generation, external uploads and publication. Never claim audio/video playback, human approval, or public distribution from a successful command alone.
+1. **Structure:** `markcut verify video.md`; for tagged edits, use `markcut inspect video.md --tracks`
+   to check overlaps, gaps and intentional lead/lag.
+2. **Tracks and mix:** sample `--picture --at` and `--audio-review vlog` (or music as
+   appropriate). Give one actionable timestamp and role. A mixed export does
+   not establish separate stems.
+3. **Playback:** inspect the opening, key beat/transition and ending for unintended
+   blanks, obstructed text and missing or obscured speech. Fix observed defects
+   and recheck; respect intentional silence. Mark unavailable sensory checks
+   UNVERIFIED; tool success never proves taste, approval or release.
+
+Use the existing project Exit Gate. Do not add a DAG stage or mandatory human
+approval. Producer owns final rendering where assigned; only render targeted
+excerpts for unresolved effects. Preserve permissions for assets, generation,
+uploads and publication.

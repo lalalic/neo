@@ -45,6 +45,11 @@ Create canonical `video.md`, poster/cover concept or artifact, narration script 
 
 If the approved user voice cannot be accessed, block final production unless an explicit fallback is authorized. Never replace proof with generated imitation.
 
+Use category-qualified IDs for layered media. Before review, run
+`markcut verify video.md` and `markcut inspect video.md --tracks`; use
+Picture Inspect and Audio Review for timestamped evidence, not a second
+timeline. Metrics cannot confirm taste or voice identity.
+
 ### 3. Mandatory pre-render reviews
 
 Before final render, persist `reviews/video-director.md` and `reviews/market.md`.
@@ -57,7 +62,10 @@ Each review must explicitly say `PASS` or `CHANGE_REQUIRED`. Do not final-render
 
 ### 4. Final render and QA
 
-Only after both reviews pass, render the final vertical short-form video unless another format is specified. Inspect observable output, including audio presence and voice identity. Verify BGM audibility/mix, narration intelligibility, hook, poster, transitions, effects, visual quality, and factual evidence. A successful command exit is not sufficient.
+Only after both reviews pass, render the final vertical short-form video unless another format is specified. Inspect observable output, including audio presence and voice identity. Verify BGM audibility/mix, narration intelligibility, hook, poster, transitions, effects, visual quality, and factual evidence. A successful command exit is not sufficient. In `qa.md` keep actual playback
+evidence for the opening, the most demanding visual/sound overlap, and the
+ending separate from estimated timeline diagnostics. Mark playback
+UNVERIFIED when unavailable; do not declare observable QA complete.
 
 ## Required run outputs
 
