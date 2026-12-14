@@ -6,6 +6,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Category | Canonical public HTTPS URL | Owner | Notes |
 | --- | --- | --- | --- |
 | Neo public website | `https://neo.qili2.com/` | Neo homepage Worker | Only static homepage, /setup and published bootstrap docs |
+| Neo macOS release download | `https://neo.qili2.com/download/mac` | Neo homepage Worker | Public 302 redirect to latest published GitHub Release DMG; never hosts or proxies binary bytes |
 | WebHelm public website | `https://webhelm.qili2.com/` | WebHelm website | Product-only |
 | Personal Neo Gateway | `https://my.neo.qili2.com/` | Neo.app via existing Neo tunnel | Single authenticated personal origin |
 | Personal MCP | `https://my.neo.qili2.com/mcp` | Neo.app | OAuth-protected Streamable HTTP |
@@ -22,7 +23,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 | Personal Tunnel routing | `my.neo.qili2.com` CNAME → existing `neo` tunnel | Neo.app | Direct ingress: no Worker relay or second origin domain |
 
 ## Core rules
-1. **Website is not a personal API.** Do not proxy non-static routes on `neo.qili2.com`; no fallback personal endpoint. The homepage Worker owns ONLY `neo.qili2.com`; `my.neo.qili2.com` DNS is a Tunnel CNAME and is NOT a Worker custom domain.
+1. **Website is not a personal API.** Do not proxy non-static routes on `neo.qili2.com`; the only dynamic public website exception is `/download/mac`, an outbound allowlisted redirect to a published release DMG; no fallback personal endpoint. The homepage Worker owns ONLY `neo.qili2.com`; `my.neo.qili2.com` DNS is a Tunnel CNAME and is NOT a Worker custom domain.
 2. **One owner-operated personal Gateway.** Do not put owner-only credentials, tokens, OAuth or private data in shared Cloudflare Commerce/Model Workers. Personal gateway remains OAuth/auth authoritative.
 3. **One shared API domain.** Cloudflare route specificity keeps `/v1/*`, `/neo-setup/*`, `/commerce/*`, `/entitlement/*` independently deployable. Never change existing `/v1` or `/neo-setup` schemas merely for naming.
 4. **No legacy URLs.** Update consumers, public docs, Stripe webhook and OAuth clients; do not retain permanent old aliases or redirects. Do not tear down live billing before authoritative webhook and receipt verification.

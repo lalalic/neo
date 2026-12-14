@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import worker, {isWebsiteAsset} from '../website-worker.mjs';
+import worker, {createWebsiteWorker, isWebsiteAsset, latestMacDownloadURL} from '../website-worker.mjs';
 test('Neo homepage assets retain their existing routes',()=>{
   for (const route of ['/', '/setup/', '/setup/index.html', '/style.css', '/neo-local.svg', '/neo-work.svg', '/neo-work-mobile.svg', '/neo-mission.svg', '/neo-mission-mobile.svg', '/files/z-chat/bootstrap.md', '/files/deepseek/bootstrap.md'])
     assert.equal(isWebsiteAsset(route), true);
@@ -68,4 +68,60 @@ test('public bootstrap files are generated from canonical docs and never expose 
   assert.match(published,/my\.neo\.qili2\.com\/mcp/);
  }
  assert.equal(isWebsiteAsset('/files/secret.txt'),false);
+});
+
+const releaseFixture = {
+ tag_name: 'neo-v2.3.31', draft: false, prerelease: false,
+ assets: [{name: 'Neo-2.3.31-macos.dmg', state: 'uploaded',
+   browser_download_url: 'https://github.com/lalalic/neox/releases/download/neo-v2.3.31/Neo-2.3.31-macos.dmg'}]
+};
+
+test('homepage download link resolves via Worker rather than release listing', async()=>{
+ const {readFile} = await import('node:fs/promises');
+ const html=await readFile(new URL('../website/index.html',import.meta.url),'utf8');
+ assert.match(html, /class="cta" href="\/download\/mac"/);
+ assert.equal(isWebsiteAsset('/download/mac'), false);
+});
+
+test('only an exact published versioned macOS DMG is eligible',()=>{
+ const url = latestMacDownloadURL(releaseFixture);
+ assert.equal(url, releaseFixture.assets[0].browser_download_url);
+ for (const alteration of [
+   {draft:true}, {prerelease:true}, {tag_name:'neo-v2.3.31-beta'},
+   {tag_name:'neo-v../../bad'}, {assets:[]},
+   {assets:[{...releaseFixture.assets[0], state:'new'}]},
+   {assets:[{...releaseFixture.assets[0], browser_download_url:'https://evil.example/dmg'}]}
+ ]) assert.equal(latestMacDownloadURL({...releaseFixture,...alteration}), null);
+});
+
+test('GET/HEAD download redirect to the published DMG, not a build action',async()=>{
+ let calls=0;
+ const website=createWebsiteWorker(async(url, opts)=>{
+   calls++;
+   assert.equal(url,'https://api.github.com/repos/lalalic/neox/releases/latest');
+   assert.equal(opts.cf.cacheTtlByStatus['200-299'],300);
+   return Response.json(releaseFixture);
+ });
+ for (const method of ['GET','HEAD']) {
+   const result=await website.fetch(new Request('https://neo.qili2.com/download/mac',{method}),{});
+   assert.equal(result.status,302);
+   assert.equal(result.headers.get('Location'),releaseFixture.assets[0].browser_download_url);
+ }
+ assert.equal(calls,2);
+ assert.equal((await website.fetch(new Request('https://neo.qili2.com/download/mac',{method:'POST'}),{})).status,405);
+ assert.equal(calls,2);
+});
+
+test('download lookup failure never proxies or redirects to arbitrary origin',async()=>{
+ for(const unavailable of [async()=>{throw Error('offline')},
+   async()=>new Response('rate limited',{status:403}),
+   async()=>Response.json({...releaseFixture, draft:true})]){
+   const website=createWebsiteWorker(unavailable);
+   const response=await website.fetch(new Request('https://neo.qili2.com/download/mac'),{});
+   assert.equal(response.status,503);
+   assert.equal(response.headers.get('Location'),null);
+   assert.equal(response.headers.get('Cache-Control'),'no-store');
+ }
+ const website=createWebsiteWorker(async()=>Response.json(releaseFixture));
+ assert.equal((await website.fetch(new Request('https://my.neo.qili2.com/download/mac'),{})).status,404);
 });
