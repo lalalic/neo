@@ -31,7 +31,9 @@ if cmd=='job:create':
       'agentGraph':pathlib.Path(val('--coordinator-graph-file')).read_text(),
       'output':{'kind':'file','path':val('--coordinator-output-path')}}
     state['jobs'][jid]={'id':jid,'repository':project,'projectRoot':val('--project-root'),
-       'state':'DRAFT','task':task,'interactiveReviewEnabled':'--interactive-review' in args}
+       'state':'DRAFT','task':task,'interactiveReviewEnabled':'--interactive-review' in args,
+       'projectRun':{'reviewTarget':val('--coordinator-review-target'),
+                     'initialHeadSha':val('--coordinator-initial-head-sha')}}
     prefs={k:val('--prefer-'+k) for k in ('adapter','provider','model','profile','reasoning') if '--prefer-'+k in args}
     if prefs:state['jobs'][jid]['routingPreferences']=prefs
     persist();print(json.dumps({'repository':project,'pr':0,'job':'old-id' if (root/'bad-job-id').exists() else jid,
@@ -225,6 +227,9 @@ fn rust_creates_one_bound_run_that_node_reuses_without_new_job() {
     let bind: Value =
         serde_json::from_slice(&fs::read(f.run.join(".neo-project-run.json")).unwrap()).unwrap();
     assert_eq!(bind["repository"], "sample");
+    assert_eq!(bind["reviewTarget"], f.run.canonicalize().unwrap().to_string_lossy().as_ref());
+    assert_eq!(bind["initialHeadSha"], before);
+    assert_eq!(f.state()["jobs"]["101"]["projectRun"]["reviewTarget"], bind["reviewTarget"]);
     #[cfg(unix)]
     assert_eq!(
         fs::metadata(f.run.join("source-reference.json"))
@@ -284,6 +289,36 @@ fn tampered_binding_and_git_remote_refuse_reuse() {
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stderr).contains("no remotes"));
     assert_eq!(other.state()["creates"], 1);
+}
+
+#[test]
+fn run_review_target_rejects_parent_and_legacy_resume() {
+    let f = Fixture::new();
+    f.assert_success(&f.run());
+    let state_path = f.state_root.join("state.json");
+    let mut state = f.state();
+    state["jobs"]["101"]["projectRun"]["reviewTarget"] = json!(f.workspace.join("sample"));
+    put(&state_path, &serde_json::to_string(&state).unwrap());
+    let rejected = f.run();
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("Run-local Final Review target"));
+    state["jobs"]["101"]["projectRun"]["reviewTarget"] = json!(f.run.canonicalize().unwrap());
+    put(&state_path, &serde_json::to_string(&state).unwrap());
+    let binding_path = f.run.join(".neo-project-run.json");
+    let mut binding: Value = serde_json::from_slice(&fs::read(&binding_path).unwrap()).unwrap();
+    binding["reviewTarget"] = json!(f.workspace.join("sample"));
+    put(&binding_path, &serde_json::to_string(&binding).unwrap());
+    let tampered = f.run();
+    assert!(!tampered.status.success());
+    assert!(String::from_utf8_lossy(&tampered.stderr).contains("Run-local Final Review target"));
+    binding["reviewTarget"] = json!(f.run.canonicalize().unwrap());
+    put(&binding_path, &serde_json::to_string(&binding).unwrap());
+    state["jobs"]["101"].as_object_mut().unwrap().remove("projectRun");
+    put(&state_path, &serde_json::to_string(&state).unwrap());
+    let legacy = f.run();
+    assert!(!legacy.status.success());
+    assert!(String::from_utf8_lossy(&legacy.stderr).contains("Run-local Final Review target"));
+    assert_eq!(f.state()["creates"], 1);
 }
 #[test]
 fn failed_create_stages_inputs_once_and_preserves_git_history() {
@@ -495,7 +530,7 @@ fn source_discovery_uses_declared_brief_with_correct_json_order() {
     );
     put(
         &f.workspace.join("sample").join("project.run.json"),
-        r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true},"graphs":{"discovery":"graph-discovery.mmd"},"defaultDag":"discovery","dagInputs":{"discovery":{"type":"discovery","domain":"general"}},"sources":{"research":{"dag":"discovery","config":"config/brief.json","runFile":"source-brief.json"}}}"#,
+        r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true},"graphs":{"discovery":"graph-discovery.mmd"},"defaultDag":"discovery","dagInputs":{"discovery":{"type":"discovery","domain":"general"}},"sources":{"research":{"dag":"discovery","config":"config/brief.json","runFile":"source-brief.json"}},"versioning":{"mode":"local-git","template":"run-template"}}"#,
     );
     let first = f.assert_success(&f.call(&["--project", "sample", "--source", "research"]));
     assert_eq!(first["source"], "research");
@@ -567,14 +602,18 @@ fn rust_and_node_stage_exactly_equivalent_canonical_private_inputs() {
         "neo-project-run.input.md",
         ".neo-project-run.json",
     ] {
+        let rust_head = rust.git(&["rev-parse", "HEAD"]);
+        let peer_head = peer.git(&["rev-parse", "HEAD"]);
         let native = fs::read_to_string(rust.run.join(name))
             .unwrap()
             .replace(rust.run.to_str().unwrap(), "<RUN>")
-            .replace(rust.workspace.to_str().unwrap(), "<WORKSPACE>");
+            .replace(rust.workspace.to_str().unwrap(), "<WORKSPACE>")
+            .replace(&rust_head, "<INITIAL_HEAD>");
         let reference = fs::read_to_string(peer.run.join(name))
             .unwrap()
             .replace(peer.run.to_str().unwrap(), "<RUN>")
-            .replace(peer.workspace.to_str().unwrap(), "<WORKSPACE>");
+            .replace(peer.workspace.to_str().unwrap(), "<WORKSPACE>")
+            .replace(&peer_head, "<INITIAL_HEAD>");
         assert_eq!(native, reference, "private Run input parity: {name}");
     }
 }
@@ -592,7 +631,7 @@ fn bound_source_evidence_tampering_is_rejected_without_second_job() {
     );
     put(
         &f.workspace.join("sample").join("project.run.json"),
-        r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true},"graphs":{"discovery":"graph-discovery.mmd"},"defaultDag":"discovery","dagInputs":{"discovery":{"type":"discovery","domain":"general"}},"sources":{"research":{"dag":"discovery","config":"config/brief.json","runFile":"source-brief.json"}}}"#,
+        r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true},"graphs":{"discovery":"graph-discovery.mmd"},"defaultDag":"discovery","dagInputs":{"discovery":{"type":"discovery","domain":"general"}},"sources":{"research":{"dag":"discovery","config":"config/brief.json","runFile":"source-brief.json"}},"versioning":{"mode":"local-git","template":"run-template"}}"#,
     );
     let created = f.assert_success(&f.call(&["--project", "sample", "--source", "research"]));
     let run = PathBuf::from(created["runPath"].as_str().unwrap());
@@ -613,7 +652,7 @@ fn interactive_switch_is_independent_of_final_review_and_bound_on_resume() {
             let f = Fixture::new_named(project);
             put(
                 &f.workspace.join(project).join("project.run.json"),
-                r#"{"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"reviewEnabled":false}"#,
+                r#"{"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"reviewEnabled":false,"versioning":{"mode":"local-git","template":"run-template"}}"#,
             );
             let args = [
                 "--project",
@@ -665,7 +704,7 @@ fn interactive_review_default_override_and_mutual_exclusion() {
         (false, None, false),
     ] {
         let f = Fixture::new();
-        put(&f.workspace.join("sample/project.run.json"),&json!({"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"interactiveReviewEnabled":default}).to_string());
+        put(&f.workspace.join("sample/project.run.json"),&json!({"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"interactiveReviewEnabled":default,"versioning":{"mode":"local-git","template":"run-template"}}).to_string());
         let mut args = vec!["--project", "sample", "--path", f.run.to_str().unwrap()];
         let mut conflict = args.clone();
         conflict.extend(["--review", "--no-review"]);
@@ -696,7 +735,7 @@ fn recovering_unbound_discovery_source_preserves_exact_source_and_graph() {
         );
         put(
             &f.workspace.join("sample/project.run.json"),
-            r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true,"preparedPath":true,"preparedPathRequiredFiles":["input/source.json","evidence/input.json"]},"graphs":{"growth":"graph-growth.mmd"},"defaultDag":"growth","dagInputs":{"growth":{"type":"discovery","domain":"general"}},"sources":{"topic":{"dag":"growth","config":"config/topic.json","runFile":"source-brief.json"}}}"#,
+            r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true,"preparedPath":true,"preparedPathRequiredFiles":["input/source.json","evidence/input.json"]},"graphs":{"growth":"graph-growth.mmd"},"defaultDag":"growth","dagInputs":{"growth":{"type":"discovery","domain":"general"}},"sources":{"topic":{"dag":"growth","config":"config/topic.json","runFile":"source-brief.json"}},"versioning":{"mode":"local-git","template":"run-template"}}"#,
         );
         put(&f.state_root.join("fail-job-create"), "test interruption");
     }
@@ -912,7 +951,7 @@ fn bound_named_dag_cannot_be_changed_during_resume() {
     );
     put(
         &f.workspace.join("sample/project.run.json"),
-        r#"{"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"graphs":{"growth":"graph-growth.mmd","promotion":"graph.mmd"},"defaultDag":"promotion"}"#,
+        r#"{"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"graphs":{"growth":"graph-growth.mmd","promotion":"graph.mmd"},"defaultDag":"promotion","versioning":{"mode":"local-git","template":"run-template"}}"#,
     );
     let run = f.call(&[
         "--project",
@@ -947,7 +986,7 @@ fn prepared_url_project_run_reuses_original_private_evidence() {
     for f in [&rust, &peer] {
         put(
             &f.workspace.join("sample/project.run.json"),
-            r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true,"preparedPath":true,"preparedPathRequiredFiles":["input/source.json","evidence/input.json"]}}"#,
+            r#"{"schemaVersion":1,"input":{"type":"url","schemes":["https"],"resumePath":true,"preparedPath":true,"preparedPathRequiredFiles":["input/source.json","evidence/input.json"]},"versioning":{"mode":"local-git","template":"run-template"}}"#,
         );
         put(
             &f.run.join("input/source.json"),

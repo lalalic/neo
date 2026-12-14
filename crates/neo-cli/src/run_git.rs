@@ -84,6 +84,11 @@ fn check_existing(run: &Path) -> Result<(), String> {
     Ok(())
 }
 
+pub fn head(run: &Path) -> Result<String, String> {
+    check_existing(run)?;
+    git(run, &["rev-parse", "--verify", "HEAD"])
+}
+
 pub fn ensure(run: &Path, prepared: &Prepared) -> Result<(), String> {
     let Some(spec) = prepared
         .selected

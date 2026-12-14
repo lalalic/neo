@@ -33,6 +33,8 @@ struct Binding<'a> {
     job_id: &'a str,
     task_id: &'a str,
     repository: &'a str,
+    review_target: &'a str,
+    initial_head_sha: &'a str,
     evidence: &'a str,
     objective: &'a str,
     task_input: &'a str,
@@ -302,6 +304,15 @@ fn bound(
     {
         return Err("existing Relay Job repository or projectRoot does not match this independent Git repository".into());
     }
+    let saved = files.saved.as_ref().ok_or("Run review binding is unavailable")?;
+    let target = run.to_str().ok_or("invalid Run path")?;
+    if saved["reviewTarget"] != target
+        || saved["initialHeadSha"].as_str().is_none_or(|sha| sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        || job_object["projectRun"]["reviewTarget"] != saved["reviewTarget"]
+        || job_object["projectRun"]["initialHeadSha"] != saved["initialHeadSha"]
+    {
+        return Err("bound Run lacks a matching durable Run-local Final Review target".into());
+    }
     if let Some(wanted) = prepared.options.interactive_review {
         if (job_object["interactiveReviewEnabled"] == true) != wanted {
             return Err("Bound Job has a different Interactive Review policy; existing Job policy cannot be changed on resume".into());
@@ -472,6 +483,7 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         .clone()
         .unwrap_or_else(|| job_title(project, run));
     let manifest = prepared.selected.project.join("project.run.json");
+    let initial_head_sha = run_git::head(run)?;
     let values = [
         "job".to_string(),
         "create".into(),
@@ -496,6 +508,10 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         prepared.selected.project.to_string_lossy().to_string(),
         "--coordinator-workspace-root".into(),
         prepared.selected.root.to_string_lossy().to_string(),
+        "--coordinator-review-target".into(),
+        run.to_string_lossy().to_string(),
+        "--coordinator-initial-head-sha".into(),
+        initial_head_sha.clone(),
     ];
     let mut values = values.to_vec();
     for (flag, value) in &prepared.options.routing_preferences {
@@ -524,6 +540,12 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         );
     }
     let run_str = run.to_str().ok_or("invalid Run path")?;
+    let created_job = relay(&relay_args(&["job", "show", "--repo", project, "--id", &job_id]))?;
+    if created_job["projectRun"]["reviewTarget"] != run_str
+        || created_job["projectRun"]["initialHeadSha"] != initial_head_sha
+    {
+        return Err("Relay did not persist the canonical Run-local Final Review target".into());
+    }
     let binding = Binding {
         schema_version: 1,
         project,
@@ -533,6 +555,8 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         job_id: &job_id,
         task_id,
         repository: project,
+        review_target: run_str,
+        initial_head_sha: &initial_head_sha,
         evidence: files.evidence.to_str().ok_or("invalid Run evidence")?,
         objective: files.objective.to_str().ok_or("invalid Run objective")?,
         task_input: files.task_input.to_str().ok_or("invalid Run input")?,
@@ -540,7 +564,9 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
     };
     let text = serde_json::to_string_pretty(&binding).map_err(|e| e.to_string())? + "\n";
     run_files::private_write(&files.binding, text.as_bytes())?;
-    bound(prepared, run, files, &job_id, task_id)
+    let mut bound_files = files.clone();
+    bound_files.saved = Some(serde_json::to_value(&binding).map_err(|e| e.to_string())?);
+    bound(prepared, run, &bound_files, &job_id, task_id)
 }
 
 fn run_locked(prepared: &Prepared) -> Result<RunAction, String> {
