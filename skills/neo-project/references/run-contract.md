@@ -73,8 +73,19 @@ after `COMPLETED`, never as Job identity; an explicit repository override must
 match the local project name.
 Only `neo project run` may create a Coordinator. It makes one `job create` call with a validated `--project-run-manifest` pointing to the Project-owned `project.run.json`, and `--coordinator-graph-file`,
 `--coordinator-input-file`, `--coordinator-output-path`,
-`--coordinator-project-root` and `--coordinator-workspace-root`; Relay persists the Job and Coordinator Task in a
-single SQLite transaction in DRAFT state. Neo saves the private Run binding,
+`--coordinator-project-root` and `--coordinator-workspace-root`, plus `--coordinator-review-target`
+(the independent canonical, remote-free Run-local Git root) and
+`--coordinator-initial-head-sha` (the full Run Git HEAD recorded at Job
+creation). Relay persists this immutable `projectRun` review binding along
+with the Job and Coordinator Task in a single SQLite transaction in DRAFT
+state. Review targets are optional for ordinary Relay Jobs (which still
+review their own `projectRoot`). A Run with local Git always records its Git
+binding even when Review is disabled; an unversioned Project Run with Review
+disabled may omit both fields. A Project Run with Final Review enabled
+**must** have a valid Run-local Git target. A Run Final Reviewer executes
+from that Run Git root and must never silently fall back
+to the parent Project Git HEAD. Legacy Run Jobs without a persisted target
+cannot resume or be reviewed by treating the parent HEAD as their own. Neo saves the private Run binding,
 verifies the Task, saves its numeric ID in the private run binding, then calls ordinary `job run --id JOB --task-id TASK_ID`
 to activate it and publish a wake event. In `--foreground` mode it instead invokes the same Relay `job run --foreground` CLI directly, without a background scheduler wait; Job binding and resumption remain unchanged. The private Run input and result
 paths remain unchanged. The owner sees a Job ID immediately, with live

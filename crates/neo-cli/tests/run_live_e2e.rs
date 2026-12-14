@@ -32,8 +32,9 @@ if cmd=='job:create':
       'output':{'kind':'file','path':val('--coordinator-output-path')}}
     state['jobs'][jid]={'id':jid,'repository':project,'projectRoot':val('--project-root'),
        'state':'DRAFT','task':task,'interactiveReviewEnabled':'--interactive-review' in args,
-       'projectRun':{'reviewTarget':val('--coordinator-review-target'),
-                     'initialHeadSha':val('--coordinator-initial-head-sha')}}
+       'reviewEnabled':'--no-review' not in args,
+       'projectRun':{'reviewTarget':val('--coordinator-review-target') if '--coordinator-review-target' in args else None,
+                     'initialHeadSha':val('--coordinator-initial-head-sha') if '--coordinator-initial-head-sha' in args else None}}
     prefs={k:val('--prefer-'+k) for k in ('adapter','provider','model','profile','reasoning') if '--prefer-'+k in args}
     if prefs:state['jobs'][jid]['routingPreferences']=prefs
     persist();print(json.dumps({'repository':project,'pr':0,'job':'old-id' if (root/'bad-job-id').exists() else jid,
@@ -1120,4 +1121,26 @@ fn project_run_passes_all_soft_routing_preferences_before_activation() {
     other.push("--prefer-profile=zai");
     assert!(!f.call(&other).status.success());
     assert_eq!(f.state()["creates"], 1);
+}
+
+#[test]
+fn no_review_unversioned_run_omits_optional_git_target_without_using_parent() {
+    let f=Fixture::new();
+    put(&f.workspace.join("sample/project.run.json"),
+        r#"{"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"reviewEnabled":false}"#);
+    let args=["--project","sample","--path",f.run.to_str().unwrap(),"--no-review"];
+    let created=f.assert_success(&f.call(&args));
+    assert_eq!(created["status"],"ACTIVE");
+    assert!(!f.run.join(".git").exists());
+    let state=f.state();
+    let flags=state["create_args"].as_array().unwrap();
+    assert!(!flags.iter().any(|v|v=="--coordinator-review-target"));
+    assert!(!flags.iter().any(|v|v=="--coordinator-initial-head-sha"));
+    let binding:Value=serde_json::from_slice(&fs::read(f.run.join(".neo-project-run.json")).unwrap()).unwrap();
+    assert!(binding.get("reviewTarget").is_none());
+    assert!(binding.get("initialHeadSha").is_none());
+    assert!(state["jobs"]["101"]["projectRun"]["reviewTarget"].is_null());
+    assert_eq!(f.assert_success(&f.call(&args))["jobId"],created["jobId"]);
+    let attempted=f.call(&["--project","sample","--path",f.run.to_str().unwrap(),"--review"]);
+    assert!(!attempted.status.success());
 }

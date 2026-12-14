@@ -33,8 +33,10 @@ struct Binding<'a> {
     job_id: &'a str,
     task_id: &'a str,
     repository: &'a str,
-    review_target: &'a str,
-    initial_head_sha: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    review_target: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    initial_head_sha: Option<&'a str>,
     evidence: &'a str,
     objective: &'a str,
     task_input: &'a str,
@@ -306,10 +308,18 @@ fn bound(
     }
     let saved = files.saved.as_ref().ok_or("Run review binding is unavailable")?;
     let target = run.to_str().ok_or("invalid Run path")?;
-    if saved["reviewTarget"] != target
+    if job_object["reviewEnabled"] != prepared.review_enabled {
+        return Err("Bound Run Final Review policy differs from the saved Job".into());
+    }
+    let no_git_binding = !prepared.review_enabled && !run.join(".git").exists()
+        && saved.get("reviewTarget").is_none()
+        && saved.get("initialHeadSha").is_none()
+        && job_object["projectRun"]["reviewTarget"].is_null()
+        && job_object["projectRun"]["initialHeadSha"].is_null();
+    if !no_git_binding && (saved["reviewTarget"] != target
         || saved["initialHeadSha"].as_str().is_none_or(|sha| sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()))
         || job_object["projectRun"]["reviewTarget"] != saved["reviewTarget"]
-        || job_object["projectRun"]["initialHeadSha"] != saved["initialHeadSha"]
+        || job_object["projectRun"]["initialHeadSha"] != saved["initialHeadSha"])
     {
         return Err("bound Run lacks a matching durable Run-local Final Review target".into());
     }
@@ -483,7 +493,11 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         .clone()
         .unwrap_or_else(|| job_title(project, run));
     let manifest = prepared.selected.project.join("project.run.json");
-    let initial_head_sha = run_git::head(run)?;
+    let initial_head_sha = if !run.join(".git").exists() && !prepared.review_enabled {
+        None // An unversioned no-review Run has no Git artifact to approve.
+    } else {
+        Some(run_git::head(run)?)
+    };
     let values = [
         "job".to_string(),
         "create".into(),
@@ -508,12 +522,16 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         prepared.selected.project.to_string_lossy().to_string(),
         "--coordinator-workspace-root".into(),
         prepared.selected.root.to_string_lossy().to_string(),
-        "--coordinator-review-target".into(),
-        run.to_string_lossy().to_string(),
-        "--coordinator-initial-head-sha".into(),
-        initial_head_sha.clone(),
     ];
     let mut values = values.to_vec();
+    if let Some(sha) = initial_head_sha.as_deref() {
+        values.extend([
+            "--coordinator-review-target".into(),
+            run.to_string_lossy().to_string(),
+            "--coordinator-initial-head-sha".into(),
+            sha.to_owned(),
+        ]);
+    }
     for (flag, value) in &prepared.options.routing_preferences {
         values.extend([flag.clone(), value.clone()]);
     }
@@ -541,9 +559,15 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
     }
     let run_str = run.to_str().ok_or("invalid Run path")?;
     let created_job = relay(&relay_args(&["job", "show", "--repo", project, "--id", &job_id]))?;
-    if created_job["projectRun"]["reviewTarget"] != run_str
-        || created_job["projectRun"]["initialHeadSha"] != initial_head_sha
-    {
+    let valid_binding = if let Some(sha) = initial_head_sha.as_deref() {
+        created_job["projectRun"]["reviewTarget"] == run_str
+            && created_job["projectRun"]["initialHeadSha"] == sha
+    } else {
+        created_job["projectRun"].is_object()
+            && created_job["projectRun"]["reviewTarget"].is_null()
+            && created_job["projectRun"]["initialHeadSha"].is_null()
+    };
+    if !valid_binding {
         return Err("Relay did not persist the canonical Run-local Final Review target".into());
     }
     let binding = Binding {
@@ -555,8 +579,8 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         job_id: &job_id,
         task_id,
         repository: project,
-        review_target: run_str,
-        initial_head_sha: &initial_head_sha,
+        review_target: initial_head_sha.as_deref().map(|_|run_str),
+        initial_head_sha: initial_head_sha.as_deref(),
         evidence: files.evidence.to_str().ok_or("invalid Run evidence")?,
         objective: files.objective.to_str().ok_or("invalid Run objective")?,
         task_input: files.task_input.to_str().ok_or("invalid Run input")?,
