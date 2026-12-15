@@ -1,7 +1,7 @@
-import {readFileSync,mkdirSync,writeFileSync,existsSync,realpathSync,renameSync,copyFileSync,statSync} from "node:fs";
+import {readFileSync,mkdirSync,writeFileSync,existsSync,realpathSync,renameSync,copyFileSync,statSync,linkSync,unlinkSync} from "node:fs";
 import {join,resolve,sep,isAbsolute,extname,basename} from "node:path";
 import {fileURLToPath} from "node:url";
-import {createHash} from "node:crypto";
+import {createHash,randomUUID} from "node:crypto";
 
 // Neo owns resource publication and URL conversion.
 import {EXPORT_ROOT,hostPublisher,hostRuntime} from "./runtime.mjs";
@@ -84,14 +84,17 @@ export function publishPlayerBundle(bundlePath, origin=publicOrigin()) {
 // for the already-existing proxy. Each media stream retains its original src
 // and gains an optional normalized field. No transport rewrite of src and no
 // File Server-specific /preview-files/ routing is required.
-export function versionPreviewMedia(compiled,origin=publicOrigin(),mountedRoots=null,exportRoot=EXPORT_ROOT){
+export function versionPreviewMedia(compiled,origin=publicOrigin(),mountedRoots=null,exportRoot=EXPORT_ROOT,revisionId=null){
   const mounts=mountedRoots||configuredMounts();
   const {normalizedMediaFile,withNormalizedStreams}=hostRuntime().normalizedMedia;
   const repairLegacy=(value)=>{
     if(typeof value==="string")return value.replace(/https:\/\/[^/\s"'<>\x60)]+\/preview-files\/[^\s"'<>\x60)]+/g,uri=>
       uri.replace("/preview-files/","/files/").replace(/\?pv=[a-f0-9]{16}(?=$|#)/,""));
     if(Array.isArray(value))return value.map(repairLegacy);
-    if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,repairLegacy(v)]));
+    if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value)
+      .map(([k,v])=>[k,repairLegacy(v)])
+      .filter(([k,v])=>!(k==="normalized"&&typeof v==="string"&&
+        v.startsWith(origin+"/files/")&&v.includes("/.normalized/"))));
     return value;
   };
   const restored=repairLegacy(rewritePublishedUrls(compiled));
@@ -114,17 +117,27 @@ export function versionPreviewMedia(compiled,origin=publicOrigin(),mountedRoots=
     }catch{return null;}
     const file=normalizedMediaFile(original);
     if(!file)return null;
-    // The proxy is in the same media folder as its raw source. The File Server
-    // authorizes only manifest-selected normalized assets on ordinary /files/.
-    const proxyUrl=new URL(src);
-    proxyUrl.pathname=proxyUrl.pathname.slice(0,proxyUrl.pathname.lastIndexOf("/")+1)+
-      ".normalized/"+encodeURIComponent(basename(file));
-    proxyUrl.hash="";
-    proxyUrl.search="";
+    // Export only the selected asset. Never make the private Vision cache a mount.
+    if(!revisionId || !/^[a-f0-9]{64}$/.test(revisionId))return null;
+    const ext=extname(file).toLowerCase();
+    if(!file.startsWith(root+sep)||!/^\.(mp4|jpg|jpeg|png|webp|wav|mp3|m4a)$/.test(ext))return null;
     const stat=statSync(file);
-    const key=createHash("sha256").update(file+"\0"+stat.size+"\0"+stat.mtimeMs).digest("hex").slice(0,16);
-    proxyUrl.searchParams.set("pv",key);
-    return proxyUrl.href;
+    if(!stat.isFile()||stat.size<=0||stat.size>512*1024*1024)return null;
+    const key=createHash("sha256").update(file+"\0"+stat.size+"\0"+stat.mtimeMs+"\0"+stat.ctimeMs).digest("hex");
+    const directory=join(exportRoot,"generated",revisionId);
+    mkdirSync(directory,{recursive:true});
+    const name="preview-"+key+ext,target=join(directory,name);
+    if(!existsSync(target)){
+      const temp=join(directory,".preview-"+randomUUID());
+      try{
+        copyFileSync(file,temp);
+        const after=statSync(file);
+        if(after.size!==stat.size||after.mtimeMs!==stat.mtimeMs||after.ctimeMs!==stat.ctimeMs)
+          throw Error("Normalized preview asset changed during publication");
+        try{linkSync(temp,target);}catch(error){if(error.code!=="EEXIST")throw error;}
+      }finally{if(existsSync(temp))unlinkSync(temp);}
+    }
+    return origin+"/files/markcut/generated/"+revisionId+"/"+name;
   });
 }
 

@@ -47,6 +47,13 @@ it is consumed by the phone and does not initiate a review or compile.
 the authenticated Neo MCP gateway; the phone ACKs after local persistence.
 The Neo wrapper CLI owns terminal review delivery; no separate Review REST endpoint.
 
+### Normalized preview assets
+
+Markcut Vision selects the optional preview source. The publisher freezes only
+the selected asset in the existing revision-scoped `/files/markcut/generated/`
+mount. The Player chooses it for preview; the original `src` stays intact.
+Neither static file handler reads Vision metadata, and hidden caches stay private.
+
 ## Independent compiler integration
 
 Neo owns hosted MCP, static publication, URL migration, revision pointers,

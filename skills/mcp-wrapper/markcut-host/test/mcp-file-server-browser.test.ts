@@ -62,13 +62,15 @@ describe('File Server browser preview reuses Neo Mobile Markcut Player',()=>{
    expect(payload.compiled).toEqual(mobileMedia.compiled);
    const media=payload.compiled.root.children[0].children[0];
    expect(media.src).toBe(original);
-   expect(media.normalized).toMatch(/^https:\/\/publisher\.example\.test\/files\/vlog\/run\/input\/media\/\.normalized\/001\.mp4\?pv=[a-f0-9]{16}$/);
+   expect(media.normalized).toMatch(/^https:\/\/publisher\.example\.test\/files\/markcut\/generated\/2{64}\/preview-[a-f0-9]{64}\.mp4$/);
+   expect(readFileSync(join(EXPORT_ROOT,'generated',contentHash,media.normalized.split('/').at(-1)),'utf8')).toBe('smaller proxy bytes');
    expect(snapshot.root.children[0].children[0].src).toBe(original);
    expect(readFileSync(source,'utf8')).toBe('# video\n');
   }finally{
    rmSync(dir,{recursive:true,force:true});
    rmSync(join(EXPORT_ROOT,'cache',contentHash+'.json'),{force:true});
    rmSync(join(EXPORT_ROOT,'revisions',hash+'.browser.json'),{force:true});
+   rmSync(join(EXPORT_ROOT,'generated',contentHash),{recursive:true,force:true});
    rmSync(mounts,{force:true});
   }
  });

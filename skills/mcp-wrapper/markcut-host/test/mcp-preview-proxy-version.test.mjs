@@ -1,7 +1,7 @@
 import {markcutRoot,configureTestHost} from './fixture.mjs';
 import {test} from 'vitest';
 import assert from 'node:assert/strict';
-import {mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync} from 'node:fs';
+import {mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -26,20 +26,27 @@ test('Markcut Vision selects explicit normalized streams without rewriting origi
     {type:'audio',src:origin+'/files/markcut/generated/sound.m4a'},
     {type:'component',jsx:'<video src="'+raw+'" />'},
   ]}};
-  const first=versionPreviewMedia(source,origin,{vlog:dir});
+  const first=versionPreviewMedia(source,origin,{vlog:dir},dir,"a".repeat(64));
   const normalized=first.root.children[0].normalized;
   assert.equal(first.root.children[0].src,raw,'legacy preview URL becomes original src');
   assert.equal(first.root.children[1].src,raw);
-  assert.match(normalized,/\/files\/vlog\/run\/input\/media\/\.normalized\/film-low\.mp4\?pv=[a-f0-9]{16}$/);
+  assert.match(normalized,/\/files\/markcut\/generated\/a{64}\/preview-[a-f0-9]{64}\.mp4$/);
   assert.equal(first.root.children[1].normalized,normalized);
+  assert.equal(readFileSync(join(dir,"generated","a".repeat(64),normalized.split("/").at(-1)),"utf8"),"small normalized");
+  const stale={root:{type:"video",src:raw,normalized:origin+"/files/vlog/run/input/media/.normalized/old.mp4?pv=abc"}};
+  assert.equal(versionPreviewMedia(stale,origin,{vlog:dir},dir,"a".repeat(64)).root.normalized,normalized);
   assert.equal(first.root.children[2].src,source.root.children[2].src);
   assert.equal(first.root.children[3].normalized,undefined);
   assert.equal(first.root.children[4].jsx,source.root.children[4].jsx);
-  assert.deepEqual(versionPreviewMedia(first,origin,{vlog:dir}),first,'idempotent');
+  assert.deepEqual(versionPreviewMedia(first,origin,{vlog:dir},dir,"a".repeat(64)),first,'idempotent');
   assert.equal(source.root.children[0].src,old,'source tree remains immutable');
   writeFileSync(proxy,'updated small normalized asset with new size');
-  const second=versionPreviewMedia(source,origin,{vlog:dir});
+  const second=versionPreviewMedia(source,origin,{vlog:dir},dir,"a".repeat(64));
   assert.notEqual(second.root.children[0].normalized,normalized,'new proxy revision busts cache');
+  rmSync(join(folder,"metadata.json"));
+  assert.equal(versionPreviewMedia(stale,origin,{vlog:dir},dir,"a".repeat(64)).root.normalized,undefined);
+  assert.equal(readFileSync(join(dir,"generated","a".repeat(64),normalized.split("/").at(-1)),"utf8"),"small normalized","published bytes no longer need metadata");
+
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 

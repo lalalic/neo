@@ -34,14 +34,15 @@ export function previewCsp() {
     frameDomains: [],
   };
 }
+const previewTransport=(tree,id)=>versionPreviewMedia(tree,undefined,null,undefined,id);
 export function getPreviewMedia(contentHash) {
   if (!/^[a-f0-9]{64}$/.test(contentHash)) throw new Error("Invalid Markcut content hash");
   try {
-    const compiled=versionPreviewMedia(JSON.parse(readFileSync(resolve(EXPORT_ROOT,"cache",contentHash+".json"),"utf8")));
+    const compiled=previewTransport(JSON.parse(readFileSync(resolve(EXPORT_ROOT,"cache",contentHash+".json"),"utf8")),contentHash);
     const variantsFile=resolve(EXPORT_ROOT,"cache",contentHash+".variants.json");
     const variants=existsSync(variantsFile)
       ? Object.fromEntries(Object.entries(JSON.parse(readFileSync(variantsFile,"utf8")))
-          .map(([name,tree])=>[name,versionPreviewMedia(tree)])) : null;
+          .map(([name,tree])=>[name,previewTransport(tree,digest(contentHash+"\0"+name))])) : null;
     const documentsFile=resolve(EXPORT_ROOT,"cache",contentHash+".documents.json");
     const documents=existsSync(documentsFile)?JSON.parse(readFileSync(documentsFile,"utf8")):null;
     return {compiled,...(documents?{documents}:{}),...(variants?{variants}:{})};
@@ -126,14 +127,14 @@ export async function ensureVideoPreview(path,options={}){
   let history=[];
   try{const state=JSON.parse(await readFile(indexFile,"utf8"));history=state.entries||[];}catch{}
   const parse=file=>JSON.parse(readFileSync(file,"utf8"));
-  const freeze=(tree,id)=>versionPreviewMedia(externalizePreviewMedia(tree,id,publicOrigin(),dirname(source)).compiled);
+  const freeze=(tree,id)=>previewTransport(externalizePreviewMedia(tree,id,publicOrigin(),dirname(source)).compiled,id);
   compiler.readCompanionAudio(source,markdown);
   const variantNames=[...compiler.parseMarkdownVariants(markdown).variants.keys()].filter(name=>/^[\p{L}\p{N}][\p{L}\p{N}_-]{0,63}$/u.test(name));
   for(const name of variantNames)if(["default","__proto__","constructor","prototype"].includes(name))throw Error("Reserved Markcut video variant name: "+name);
   let compiled,variants={},documents=input.documents;
   // Only a completed index entry can be reused, including all companions.
   if(history.includes(hash)&&existsSync(file)&&(!variantNames.length||existsSync(resolve(cache,hash+".variants.json")))&&(!documents.length||existsSync(resolve(cache,hash+".documents.json")))){
-   compiled=versionPreviewMedia(parse(file));
+   compiled=previewTransport(parse(file),hash);
    if(variantNames.length)variants=parse(resolve(cache,hash+".variants.json"));
   }else{
    report("parsing-markdown");
