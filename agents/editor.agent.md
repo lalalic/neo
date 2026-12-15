@@ -40,8 +40,15 @@ Use optional category-qualified `trackId` labels on layered media; never migrate
 older edits just for labels. Show the baseline Hook, rhythm and payoff through
 the real sequence. Then record three distinct checks on the exact revision:
 
-1. **Structure:** `markcut verify video.md`; for tagged edits, use `markcut inspect video.md --tracks`
-   to check overlaps, gaps and intentional lead/lag.
+1. **Structure:** `markcut verify video.md`. Before assembling a cut, choose the
+   track responsibilities for each story beat. For tagged edits, use
+   `markcut inspect video.md --tracks` to measure per-track coverage, gaps,
+   overlaps and boundary events; optionally write `--svg tracks.svg` for a
+   global view. Use `--align referenceTrack,targetTrack` to measure intended
+   lead/lag; nearest boundaries are geometric evidence, not semantic pairing.
+   Preserve a baseline Markdown when revising, then use `--compare before.md`
+   to measure timing changes by unique explicit clip IDs. Locate and edit the
+   actual authored occurrence; never edit the inspection report as a timeline.
 2. **Tracks and mix:** sample `--picture --at` and `markcut inspect video.md --audio`;
    inspect the measured report and compare revisions with `--compare` when useful.
    Give timestamped evidence and explain intended track roles. Inspect has no
