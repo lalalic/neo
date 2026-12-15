@@ -8,12 +8,13 @@ import {promisify} from 'node:util';
 import {preserveRequest,acquireTool,acquireCall,importLegacyInbox,markDeliveryStatus} from './review-delivery.mjs';
 import {existsSync,readFileSync,writeFileSync,renameSync,statSync,unlinkSync,mkdirSync,readdirSync,realpathSync,mkdtempSync} from 'node:fs';
 import {join,basename,resolve,dirname,relative,isAbsolute,sep,extname} from 'node:path';
-import {homedir,tmpdir} from 'node:os';
+import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {startStdioProxy} from './stdio-proxy.mjs';
+import {neoAppData} from './app-data.mjs';
 // Neo owns orchestration; Neo.app owns the durable Review REST service.
 // All review operations use HTTP REST, never the Agent MCP Tool surface.
-export function reviewNotifyURL({portFile=join(homedir(),'Library','Application Support','NeoY','deployment.json'),
+export function reviewNotifyURL({portFile=join(neoAppData(),'deployment.json'),
   override=process.env.NEO_REVIEW_NOTIFY_URL}={}){
   if(override){
     const url=new URL(override);
@@ -317,9 +318,9 @@ export async function relayControl(command,fields,{exec=runFile}={}){
 }
 
 export const operationsDirectory=()=>process.env.NEOY_MARKCUT_OPERATIONS_DIR ||
-  join(homedir(),'Library','Application Support','NeoY','exports','_neoy','markcut','operations');
+  join(neoAppData(),'exports','_neoy','markcut','operations');
 export const deliveryDirectory=()=>process.env.NEOY_PREVIEW_DELIVERY_DIR ||
-  join(homedir(),'Library','Application Support','NeoY','apns','preview-requests');
+  join(neoAppData(),'apns','preview-requests');
 function deliveryRecord(id,directory){if(!UUID.test(id))throw new Error('Invalid operation ID');return join(directory,id+'.json');}
 /** Creates a durable Neo-only delivery intent before Relay suspends the Worker. */
 export function recordDeliveryIntent(id,binding=null,dir=deliveryDirectory()){

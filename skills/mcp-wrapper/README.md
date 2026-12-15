@@ -35,7 +35,7 @@ independent compiler and video player.
 Do not configure both wrapped and unwrapped instances of the same Markcut Tool.
 
 The wrapper discovers the listener port from Neo.app's deployed
-`~/Library/Application Support/NeoY/deployment.json`, then submits the review
+`~/.neo/data/app/deployment.json (or the configured NEO_HOME)`, then submits the review
 through the local-only `POST /mobile/notify` REST endpoint. Override via
 `NEO_REVIEW_NOTIFY_URL` only for a loopback endpoint. The full request is already
 stored in the wrapper before any APNs attempt, and failed APNs delivery does

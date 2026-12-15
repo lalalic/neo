@@ -114,7 +114,7 @@ recreate historical log subdirectories.
 
 Before cutover, path resolution remains compatible with the old layout.
 After cutover, all updated consumers use the new root; independent legacy
-consumers must use the retained aliases or be upgraded. Remaining module
+consumers must be upgraded before retained aliases are retired. Markcut and the MCP wrapper use `$NEO_HOME/data/app` directly, including deployments with no legacy alias. Remaining module
 settings are still JSON/YAML where owned by their existing service, not
 silently combined into the Workspace TOML.
 

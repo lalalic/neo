@@ -1,14 +1,14 @@
 /** Neo wrapper-owned durable delivery queue. The phone owns review history. */
 import {readFileSync,writeFileSync,renameSync,mkdirSync,readdirSync,statSync,openSync,closeSync,unlinkSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
-import {homedir} from 'node:os';
 import {randomUUID} from 'node:crypto';
+import {neoAppData} from './app-data.mjs';
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // A notification delivered to APNs is NOT proof the phone stored its review.
 // Keep request records for 30 days (longer than Markcut's operation TTL).
 const RETAIN_MS=30*24*60*60*1000;
 export const defaultDirectory=()=>process.env.NEOY_PREVIEW_DELIVERY_DIR ||
- join(homedir(),'Library','Application Support','NeoY','apns','preview-requests');
+ join(neoAppData(),'apns','preview-requests');
 export function recordPath(id,directory=defaultDirectory()){
  if(!UUID.test(id))throw Error('Invalid review request ID');
  return join(directory,id.toLowerCase()+'.json');
@@ -153,7 +153,7 @@ export function markDeliveryStatus(id,status,{directory=defaultDirectory(),error
   return updated;
  });
 }
-export function importLegacyInbox({directory=defaultDirectory(),legacyPath=join(homedir(),'Library','Application Support','NeoY','apns','reviews.json')}={}){
+export function importLegacyInbox({directory=defaultDirectory(),legacyPath=join(neoAppData(),'apns','reviews.json')}={}){
  if(!existsSync(legacyPath))return {imported:0};
  const legacy=JSON.parse(readFileSync(legacyPath,'utf8'));
  if(legacy.version!==1||!legacy.requests||typeof legacy.requests!=='object')throw Error('Invalid legacy review data');
