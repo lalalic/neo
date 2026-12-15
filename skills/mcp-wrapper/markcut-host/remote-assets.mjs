@@ -238,26 +238,6 @@ export function externalizePreviewMedia(compiled,revisionId,origin=publicOrigin(
   return {compiled:replace(compiled),assets};
 }
 
-// The MCP iframe identifies a preview by the requested path. The standalone
-// host viewer identifies the *same* video by its mounted /files/... path.
-// Publish both pointers with identical content, preserving old callers.
-// Keep the latest compile attempt separate from the last playable revision.
-export function publishPreviewOperation(path,operationId,{
-  root=EXPORT_ROOT,origin=publicOrigin(),mount=resolveMountedFile,
-}={}) {
-  const mounted=mount(path,origin);
-  const identities=[path];
-  if(mounted)identities.push(new URL(mounted).pathname);
-  const dir=join(root,"preview-operations");
-  mkdirSync(dir,{recursive:true});
-  for(const identity of new Set(identities)){
-    const key=createHash("sha256").update(identity).digest("hex");
-    const target=join(dir,key+".json"),temp=target+"."+process.pid+".tmp";
-    writeFileSync(temp,JSON.stringify({requestedPath:identity,operationId}),{mode:0o644});
-    renameSync(temp,target);
-  }
-}
-
 export function publishPreviewRevision(requestedPath,payload,{
   root=EXPORT_ROOT,origin=publicOrigin(),mount=resolveMountedFile,
 }={}) {
@@ -273,10 +253,6 @@ export function publishPreviewRevision(requestedPath,payload,{
   }
   const url=writePointer(requestedPath,payload);
   if(typeof payload?.path==="string"){
-    // The standalone Preview URL is keyed by the resolved local source,
-    // whether the caller supplied a local path or a /files mounted URL.
-    if(payload.path!==requestedPath)
-      writePointer(payload.path,{...payload,requestedPath:payload.path});
     const mounted=mount(payload.path,origin);
     if(mounted){
       const canonical=new URL(mounted).pathname;

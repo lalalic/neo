@@ -73,8 +73,10 @@ class XChatHarnessContractTests(unittest.TestCase):
         self.assertIn("A visible inline `markcut.preview` widget is **not** evidence", BOOTSTRAP)
         self.assertIn("design_mode.enter()", BOOTSTRAP)
         self.assertIn("neo cluster invoke", skill)
-        self.assertIn("The single hosted Markcut Preview page supports a stable source identity", skill)
-        self.assertIn("Do not use the model's direct `markcut.preview` iframe", skill)
+        self.assertIn("File Server", skill)
+        self.assertIn("Do not", skill)
+        self.assertIn("If no browser-reachable Player exists", skill)
+        self.assertIn("not proof of a WebHelm-managed browser tab", skill)
 
     def test_slash_commands_are_agent_interpreted_without_platform_adapter(self):
         self.assertIn("that actually reaches this chat", BOOTSTRAP)

@@ -30,26 +30,22 @@ a request for a new long prompt. An inquiry about how it works is not a trigger.
    Check the installed webhelm and markcut Skills. Read WebHelm's
    references/design-mode.md and Markcut's
    references/preview-webmcp.md when available.
-3. Locate an existing valid readonly Markcut Design Preview for this video.md,
-   or publish via the **Neo Master shell/CLI** `neo mcp call markcut.preview`
-   with the verified absolute source path and `readonly:true` in an args file.
-   Do not use the model's direct `markcut.preview` iframe as a substitute for
-   the WebHelm Session. Reconcile existing operations before retrying, wait for
-   the **ready** receipt, verify the returned `previewUrl` and compiled source
-   identity, and confirm that the page loads. A `compiling` receipt is NOT a ready Preview.
-   The single hosted Markcut Preview page supports a stable source identity
-   for mounted and already published unmounted Markdown. **Never** expose a
-   private source directory through a new file mount just to enable Split View.
-   If no hosted preview is available, use the native Preview on the selected
-   Node only when a real local file exists there; never invent a URL.
-4. Start or reuse **one owned WebHelm Session** on that same Node/Profile
-   with the verified `previewUrl` (not an MCP iframe or legacy design.html
-   URL). Discover current Sessions before creating another. When the working Node is `work` or another remote Neo peer, use
-   `neo cluster invoke <node> exec -- run -- <webhelm CLI>` on that node,
-   rather than running WebHelm on Neo Master. Make the **Preview** the leased
-   managed Tab. Keep the user's existing ordinary Chat Tab untouched.
-   Verify the same Chrome profile has a focused, eligible *ordinary user*
-   Tab before Split View. No ChatGPT tab may be guessed or moved by the agent.
+3. Locate or invoke the existing Markcut Player using the standard
+   markcut preview video.md or markcut.preview MCP workflow. File Server
+   mounts and /files/<mount>/<relative> paths are unchanged. Do not
+   manufacture or require another hosted preview HTML or URL namespace.
+   A Markdown file URL is a file, not proof of a running Player. The MCP
+   App iframe is also not proof of a WebHelm-managed browser tab.
+4. Verify the actual Player URL/tab on the selected WebHelm Node and
+   user-aware Chrome Profile. A Native Preview requires the source to
+   exist on that node; Neo Master's private path is not automatically
+   available on Worknode. If no browser-reachable Player exists through
+   existing mechanisms, report the exact limitation; do not add an HTTP
+   entrypoint as a workaround. Never navigate an ordinary Chat Tab.
+5. Start or reuse one owned WebHelm Session for the existing Player URL.
+   For remote Neo peers, run WebHelm CLI on the selected peer with
+   neo cluster invoke <node> exec -- run -- <command>. Reuse an existing
+   user-owned Profile, never create/rename Profiles or steal focus.
 
 ## Open the actual Design Mode
 

@@ -3,7 +3,6 @@ import {pathToFileURL} from "node:url";
 import {initializeHost} from "./runtime.mjs";
 import {publishPlayerBundle,publicOrigin} from "./remote-assets.mjs";
 import {startCompileOperation} from "./compile-operation.mjs";
-import {previewPageUrl,publishPreviewPage} from "./preview-page.mjs";
 import {
   TOOL_NAME, RESOURCE_URI, LEGACY_RESOURCE_URIS, buildPreviewResourceResult, previewCsp, getPreviewMedia, stopManagedVideoPreview,
 } from "./preview.mjs";
@@ -51,7 +50,7 @@ registerAppTool(
   server,
   TOOL_NAME,
   {
-    description: "Compile and publish Markcut preview from video.md. With readonly:true, publish without review; the same WebMCP-enabled Preview works on local or hosted servers. Browser lifecycle is caller-owned. With review enabled, use ui/message or a caller-bound event envelope; Markcut does not interpret event type or payload.",
+    description: "Compile and publish Markcut preview from video.md. With readonly:true, publish without review; the existing Markcut Player provides WebMCP in supported browser contexts. Browser lifecycle is caller-owned. With review enabled, use ui/message or a caller-bound event envelope; Markcut does not interpret event type or payload.",
     inputSchema: z.object({
       path: z.string().describe("Absolute .md path or host HTTPS mounted file URL; the embedding host may adapt single media files"),
       title: z.string().trim().min(1).max(160).optional().describe("Optional display title for Preview and mobile Review Inbox."),
@@ -70,9 +69,9 @@ registerAppTool(
         throw new Error("Read-only preview cannot request review delivery");
       const config={...normalizeReviewConfig(review),...(readonly ? {readonly:true} : {}),...(title ? {title} : {}),...(mode ? {mode} : {})};
       const operation=startCompileOperation(path,config);
-      const previewUrl=previewPageUrl(operation.path);
-      publishPreviewPage();
-      const payload={...operation,previewUrl};
+      // The existing MCP Preview UI is the only published player surface.
+      // File Server continues to serve unchanged /files paths.
+      const payload=operation;
       return {
         content: [{ type: "text", text: `Compilation started: ${operation.path}` }],
         structuredContent: payload,

@@ -1,0 +1,32 @@
+import {test,expect} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {dirname,join} from 'node:path';
+import {buildPreviewBridgeScript} from '../bridge.mjs';
+import {RESOURCE_URI,TOOL_NAME,buildPreviewResourceResult} from '../preview.mjs';
+const root=dirname(fileURLToPath(import.meta.url));
+const source=(relative:string)=>readFileSync(join(root,'..',relative),'utf8');
+
+test('existing MCP Preview is the only host publication; no extra HTML route or URL',()=>{
+  const server=source('server.mjs');
+  const compile=source('compile-operation.mjs');
+  const assets=source('remote-assets.mjs');
+  expect(server).toContain('const payload=operation');
+  expect(server).toContain('ui: { resourceUri: RESOURCE_URI }');
+  expect(server).not.toContain('previewPageUrl');
+  expect(server).not.toContain('publishPreviewPage');
+  expect(server).not.toContain('designViewerUrl');
+  expect(server).not.toContain('previewUrl=');
+  expect(compile).not.toContain('publishPreviewOperation');
+  expect(assets).not.toContain('publishPreviewOperation');
+  expect(assets).toContain('export function resolvePreviewPath(');
+  expect(assets).toContain('export function publishPreviewRevision(');
+  expect(RESOURCE_URI).toMatch(/^ui:\/\/markcut\//);
+  expect(TOOL_NAME).toBe('markcut.preview');
+  const bridge=buildPreviewBridgeScript();
+  expect(bridge).toContain('ui/initialize');
+  expect(bridge).toContain('ui/notifications/tool-input');
+  expect(bridge).not.toContain('markcut/preview.html');
+  expect(bridge).not.toContain('markcut/design.html');
+  expect(bridge).not.toContain('setInterval(refreshDesign');
+});
