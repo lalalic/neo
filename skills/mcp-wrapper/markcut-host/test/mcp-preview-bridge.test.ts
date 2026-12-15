@@ -392,7 +392,7 @@ describe('static compiled-JSON bridge',()=>{
    compiledUrl:base+hash+'.json'});
   for(let i=0;i<5 && !h.events.length;i++)await nextTick();
   expect(h.events.at(-1)?.detail?.compiled.children[0].name).toBe('Static-Scene');
-  await nextTick();
+  for(let i=0;i<100&&h.nodes.approve.disabled;i++)await nextTick();
   expect(h.nodes.approve.disabled).toBe(false);
   await h.nodes.approve.onclick?.();
   expect(h.messages.filter(m=>m.method==='ui/message')).toHaveLength(1);

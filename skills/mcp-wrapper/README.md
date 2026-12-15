@@ -51,7 +51,7 @@ The Neo wrapper CLI owns terminal review delivery; no separate Review REST endpo
 
 Neo owns hosted MCP, static publication, URL migration, revision pointers,
 and review delivery under `markcut-host/`. It loads the installed Markcut
-local compiler and player, using the ordinary `markcut` mount. No publisher
+shared resolve-and-compile pipeline and player, using the ordinary `markcut` mount. The host keeps its per-source revision index in the private app data `markcut-preview/` directory, and compiled transport trees in the existing exports mount. No separate Markcut preview compiler or cache is required. No publisher
 variables or publisher configuration are passed to Markcut.
 The Federation argument identifies the installed Markcut executable (an older
 launch-mcp.sh path is accepted as an installation locator, not executed).

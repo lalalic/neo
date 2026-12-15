@@ -28,5 +28,5 @@ export function markcutPublisher(app=neoAppData()){
    }
   }
  }
- return {origin,exportRoot:join(app,'exports','markcut'),mountsFile,rewrites:rewrite};
+ return {origin,exportRoot:join(app,'exports','markcut'),stateRoot:join(app,'markcut-preview'),mountsFile,rewrites:rewrite};
 }

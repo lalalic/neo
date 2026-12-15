@@ -1,6 +1,8 @@
 import {markcutRoot,configureTestHost} from './fixture.mjs';
+import {hostRuntime} from '../runtime.mjs';
+const {readCompanionAudio,withCompanionAudio}=hostRuntime().compiler;
 import {describe,it,expect} from 'vitest';
-import {buildPreviewHtml,buildPreviewResourceResult,RESOURCE_URI,STABLE_RESOURCE_URI,PREVIEW_VERSION_NUMBER,LEGACY_RESOURCE_URIS,validateMarkdownPath,getPreviewMedia,readPreviewAudio,withPreviewAudio} from '../preview.mjs';
+import {buildPreviewHtml,buildPreviewResourceResult,RESOURCE_URI,STABLE_RESOURCE_URI,PREVIEW_VERSION_NUMBER,LEGACY_RESOURCE_URIS,validateMarkdownPath,getPreviewMedia} from '../preview.mjs';
 import {buildPreviewBridgeScript} from '../bridge.mjs';
 import {mkdtemp,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -73,8 +75,8 @@ describe('Markcut Remotion MCP App',()=>{
   expect(audio).toContain("p.addEventListener('play',play)");
  });
  it('maps every historical preview version and the stable URI to the latest',()=>{
-  expect(PREVIEW_VERSION_NUMBER).toBe(61);
-  expect(RESOURCE_URI).toBe('ui://markcut/video-preview-v61.html');
+  expect(PREVIEW_VERSION_NUMBER).toBe(62);
+  expect(RESOURCE_URI).toBe('ui://markcut/video-preview-v62.html');
   expect(STABLE_RESOURCE_URI).toBe('ui://markcut/video-preview.html');
   expect(LEGACY_RESOURCE_URIS).toHaveLength(PREVIEW_VERSION_NUMBER);
   expect(new Set([RESOURCE_URI,...LEGACY_RESOURCE_URIS]).size).toBe(PREVIEW_VERSION_NUMBER+1);
@@ -124,21 +126,21 @@ describe('Markcut Remotion MCP App',()=>{
   const dir=await mkdtemp(join(tmpdir(),'markcut-audio-'));
   try {
    await writeFile(join(dir,'.ghost.markcut.md'),'# video\n');
-   expect(await readPreviewAudio(join(dir,'.ghost.markcut.md'))).toEqual({});
+   expect(await readCompanionAudio(join(dir,'.ghost.markcut.md'))).toEqual({});
    await writeFile(join(dir,'clip.md'),'# video\naudio: sample.wav\n');
    await writeFile(join(dir,'sample.wav'),Buffer.from([82,73,70,70]));
-   const media=await readPreviewAudio(join(dir,'clip.md'));
+   const media=await readCompanionAudio(join(dir,'clip.md'));
    expect(media.audioSrc).toBe(join(dir,'sample.wav'));
    await writeFile(join(dir,'clip.md'),'# video\naudio: ../secret.wav\n');
-   await expect(readPreviewAudio(join(dir,'clip.md'))).rejects.toThrow(/audio must/);
+   expect(()=>readCompanionAudio(join(dir,'clip.md'))).toThrow(/audio must/);
    await writeFile(join(dir,'clip.md'),'# video\n');
    await writeFile(join(dir,'clip.wav'),Buffer.from([82,73,70,70]));
-   expect((await readPreviewAudio(join(dir,'clip.md'))).audioSrc).toBe(join(dir,'clip.wav'));
+   expect((await readCompanionAudio(join(dir,'clip.md'))).audioSrc).toBe(join(dir,'clip.wav'));
   } finally {await rm(dir,{recursive:true,force:true});}
  });
  it('uses native MarkCut AudioLeaf as a background track without changing original duration',()=>{
   const compiled={root:{id:'root',type:'root',isSeries:true,durationInSeconds:6,children:[{id:'scene',type:'component',durationInSeconds:6}]}};
-  const mixed=withPreviewAudio(compiled,'data:audio/wav;base64,QQ==');
+  const mixed={root:withCompanionAudio(compiled.root,'data:audio/wav;base64,QQ==')};
   expect(mixed.root.children[1]).toMatchObject({type:'audio',isBackground:true,start:0,end:6,volume:1});
   expect(compiled.root.children).toHaveLength(1);
   expect(mixed.root.durationInSeconds).toBe(6);

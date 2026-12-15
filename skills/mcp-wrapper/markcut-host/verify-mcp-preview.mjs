@@ -77,6 +77,12 @@ try {
   assert.match(JSON.stringify(await compiled(B)),/Beta-v1/);
   return {a:A.contentHash,b:B.contentHash};
  });
+ await check("concurrent detached operations for the same source share one revision",async()=>{
+  const pair=await Promise.all([preview(a),preview(a)]);
+  assert.equal(pair[0].contentHash,A.contentHash);
+  assert.equal(pair[1].contentHash,A.contentHash);
+  assert.equal(pair[0].compiledUrl,pair[1].compiledUrl);
+ });
  await check("repeated compile uses same immutable hash",async()=>{
   const identical=await preview(a);
   assert.equal(identical.contentHash,A.contentHash);
@@ -95,7 +101,7 @@ try {
    await writeFile(a,md("Alpha-"+i));
    versions.push(await preview(a));
   }
-  const cache=await readdir(join(run,".markcut","local-preview","cache"));
+  const cache=await readdir(join(exportRoot,"cache"));
   assert.equal(cache.filter(x=>/^[a-f0-9]{64}[.]json$/.test(x)).length,11); // 10 A + 1 B
   await readFile(join(exportRoot,"cache",versions[10].contentHash+".json"));
   await assert.rejects(readFile(join(exportRoot,"cache",versions[0].contentHash+".json")));

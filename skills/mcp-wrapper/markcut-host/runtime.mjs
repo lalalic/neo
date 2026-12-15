@@ -12,18 +12,19 @@ export function markcutRoot(entry) {
  if(!isAbsolute(entry))throw Error('Markcut entry must be absolute');
  // Older federation records used the removed script as an installation locator.
  const real=existsSync(entry)?realpathSync(entry):entry.endsWith("/scripts/launch-mcp.sh")?join(realpathSync(dirname(dirname(entry))),"bin","markcut"):realpathSync(entry);
- const root=existsSync(join(real,'src/mcp/preview.mjs'))?real:dirname(dirname(real));
+ const root=existsSync(join(real,'src/player/pipeline.mjs'))?real:dirname(dirname(real));
  if(!existsSync(join(root,'src/mcp/player-html.mjs')))throw Error('Markcut local compiler/player installation unavailable');
  return root;
 }
 export async function initializeHost(entry,config=markcutPublisher()){
  const root=markcutRoot(entry);
  const load=path=>import(pathToFileURL(join(root,path)).href);
- const [compiler,player]=await Promise.all([
-  load('src/mcp/preview.mjs'),load('src/mcp/player-html.mjs'),
+ const [compiler,player,fingerprint,profile,settings,maps]=await Promise.all([
+  load('src/player/pipeline.mjs'),load('src/mcp/player-html.mjs'),
+  load('src/player/source-fingerprint.mjs'),load('src/cli-profile.mjs'),load('src/config.mjs'),load('src/mcp/map-footage.mjs'),
  ]);
  publisher=config;EXPORT_ROOT=config.exportRoot;
- runtime={root,compiler,player,fingerprint:compiler,review,profile:compiler,require:createRequire(join(root,'package.json'))};
+ runtime={root,compiler,player,fingerprint,review,profile,settings,maps,require:createRequire(join(root,'package.json'))};
  return runtime;
 }
 export function hostRuntime(){if(!runtime)throw Error('Initialize Neo Markcut host first');return runtime;}

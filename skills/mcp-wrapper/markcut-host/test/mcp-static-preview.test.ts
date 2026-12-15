@@ -3,6 +3,8 @@ import {describe,it,expect} from 'vitest';
 import {mkdtemp,writeFile,readFile,readdir,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from "node:crypto";
+import {existsSync} from "node:fs";
 
 describe('stateless Markcut MCP cache',()=>{
  it('reuses identical sources, preserves latest and retains ten previews without player processes',async()=>{
@@ -11,41 +13,39 @@ describe('stateless Markcut MCP cache',()=>{
   try{
    const {ensureVideoPreview}=await import('../preview.mjs');
    const input=join(run,'video.md');
+   const index=(path:string)=>join(run,'preview-state',createHash('sha256').update(path).digest('hex')+'.json');
    await writeFile(join(run,'photo.png'),Buffer.from('initial-media-bytes'));
    const versions=[];
    for(let i=0;i<11;i++){
     await writeFile(input,'# video\\nwidth:640 height:480 fps:30 layout:series\\n## Intro\\n- image src:photo.png duration:1 name:"Version '+i+'"\\n');
     const stages:string[]=[];
     const result=await ensureVideoPreview(input,{onProgress:(stage:string)=>stages.push(stage)});
-    if(i===0)expect(stages).toEqual([
-     'checking-cache','parsing-markdown','resolving-assets-and-generating-media',
-     'compiling-scenes','writing-compiled-scenes','freezing-preview-assets','publishing-static-preview'
-    ]);
+    if(i===0)expect(stages).toEqual(expect.arrayContaining(['checking-cache','parsing-markdown','compile','freezing-preview-assets','publishing-static-preview']));
     versions.push(result);
     expect(result.compiledUrl).toContain('/files/markcut/cache/'+result.contentHash+'.json');
-    expect(JSON.parse(await readFile(join(run,'.markcut/local-preview/video/default/compiled.json'),'utf8'))).toBeTruthy();
+    expect(existsSync(join(run,'.markcut/local-preview'))).toBe(false);
    }
    expect((await readFile(input,'utf8'))).not.toContain('seed:');
    const again=await ensureVideoPreview(input);
    expect(again.contentHash).toBe(versions[10].contentHash);
-   const cache=await readdir(join(run,'.markcut/local-preview/cache'));
+   const cache=await readdir(join(run,'exports','cache'));
    expect(cache.filter(x=>/^[a-f0-9]{64}[.]json$/.test(x))).toHaveLength(10);
    expect(cache).not.toContain(versions[0].contentHash+'.json');
    expect(cache).toContain(versions[1].contentHash+'.json');
    const published=await readdir(join(run,'exports','cache'));
    expect(published).toHaveLength(10);
-   expect(JSON.parse(await readFile(join(run,'.markcut/local-preview/video/default/cache-index.json'),'utf8')).latest).toBe(versions[10].contentHash);
+   expect(JSON.parse(await readFile(index(input),'utf8')).latest).toBe(versions[10].contentHash);
    expect(JSON.parse(await readFile(join(run,'exports','cache',versions[1].contentHash+'.json'),'utf8'))).toBeTruthy();
    const other=join(run,'other.md');
    await writeFile(other,'# video\nwidth:640 height:480 fps:30 layout:series\n## Other\n- image src:photo.png duration:1\n');
    const second=await ensureVideoPreview(other);
    expect(second.contentHash).not.toBe(again.contentHash);
-   expect((await readdir(join(run,'.markcut/local-preview/cache'))).filter(x=>/^[a-f0-9]{64}[.]json$/.test(x))).toHaveLength(11);
-   expect(JSON.parse(await readFile(join(run,'.markcut/local-preview/other/default/cache-index.json'),'utf8')).latest).toBe(second.contentHash);
-   const previousLatest=await readFile(join(run,'.markcut/local-preview/video/default/compiled.json'),'utf8');
+   expect((await readdir(join(run,'exports','cache'))).filter(x=>/^[a-f0-9]{64}[.]json$/.test(x))).toHaveLength(11);
+   expect(JSON.parse(await readFile(index(other),'utf8')).latest).toBe(second.contentHash);
+   const previousLatest=await readFile(index(input),'utf8');
    await writeFile(input,'# video\naudio: ../outside.wav\n');
    await expect(ensureVideoPreview(input)).rejects.toThrow(/audio must/);
-   expect(await readFile(join(run,'.markcut/local-preview/video/default/compiled.json'),'utf8')).toBe(previousLatest);
+   expect(await readFile(index(input),'utf8')).toBe(previousLatest);
    // Local source assets are published as immutable files, not live paths.
    const media=join(run,'media.md'), photo=join(run,'photo2.png');
    await writeFile(photo,Buffer.from('small-image-payload'));

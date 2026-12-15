@@ -13,7 +13,7 @@ try{
  const input=fingerprintInputs(path);
  const actualHash=createHash("sha256").update(input.source).update("\0").update(JSON.stringify(input.assets)).digest("hex");
  if(actualHash!==sourceHash)throw new Error("Source changed while queued; retry preview");
- const result=await ensureVideoPreview(path,{onProgress:update});
+ const result=await ensureVideoPreview(path,{onProgress:update,expectedSourceHash:sourceHash});
  update("publishing");
  publishPreviewRevision(requestedPath,{...result,requestedPath,...(review.title ? {title:review.title} : {})});
  // Markcut is a pure preview provider. The embedding host owns review delivery.
