@@ -262,7 +262,7 @@ path now uses a **resident local Codex app-server** in this same Models launchd
 service, with one persistent `localCodexThreadId`. Calls from the Mac Sprite
 include `source=sprite`; existing Neo Mobile clients omit it and default to
 `neo_mobile`. The queue processes requests in acceptance order with strict
-idempotency. `agents/sprite-orchestrator.agent.md` is injected as Codex
+idempotency. `agents/orchestrator.agent.md` is injected as Codex
 *developer instructions*; its role is conversational and task delegation,
 not task implementation. Codex is configured with direct OpenAI provider, pinned
 `gpt-6.1-sol` and `model_reasoning_effort=medium`. Generic `/v1` calls still use the existing

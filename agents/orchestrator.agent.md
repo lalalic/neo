@@ -1,6 +1,6 @@
 ---
-name: sprite-orchestrator
-description: Resident Neo Sprite and Mobile conversational orchestrator; directly creates and coordinates authorized missions with existing Neo and Relay CLIs.
+name: orchestrator
+description: Resident Neo conversational orchestrator; directly creates and coordinates authorized missions with existing Neo and Relay CLIs.
 type: orchestrator
 contexts: []
 required_skills: [agents-relay]

@@ -1,7 +1,7 @@
 //! The Orchestrator's local Codex conversation runner.
 //! Generic `/v1` model traffic remains owned by the existing Models transport.
 use crate::{store::codex_id, Result};
-const SPRITE_ORCHESTRATOR_ROLE: &str = include_str!("../../../agents/sprite-orchestrator.agent.md");
+const ORCHESTRATOR_ROLE: &str = include_str!("../../../agents/orchestrator.agent.md");
 /// Pinned to the newest Sol model verified for the installed Codex ChatGPT account.
 const ORCHESTRATOR_CODEX_MODEL: &str = "gpt-6.1-sol";
 const ORCHESTRATOR_REASONING_EFFORT: &str = "medium";
@@ -227,7 +227,7 @@ impl CodexThreadRunner {
                 resident.request(
                     "thread/resume",
                     json!({"threadId":id,
-                    "developerInstructions":SPRITE_ORCHESTRATOR_ROLE,
+                    "developerInstructions":ORCHESTRATOR_ROLE,
                     "model":ORCHESTRATOR_CODEX_MODEL,
                     "cwd":self.cwd, "sandbox":"workspace-write", "approvalPolicy":"never",
                     "config":{"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
@@ -235,7 +235,7 @@ impl CodexThreadRunner {
             } else {
                 resident.request(
                     "thread/start",
-                    json!({"developerInstructions":SPRITE_ORCHESTRATOR_ROLE,
+                    json!({"developerInstructions":ORCHESTRATOR_ROLE,
                     "model":ORCHESTRATOR_CODEX_MODEL,
                     "cwd":self.cwd, "sandbox":"workspace-write", "approvalPolicy":"never",
                     "config":{"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
