@@ -12,22 +12,25 @@ import {
 } from '../remote-assets.mjs';
 
 describe('File Server browser preview reuses Neo Mobile Markcut Player',()=>{
- it('publishes a directly navigable source-indexed HTML artifact under existing /files/markcut mount',()=>{
+ it('publishes exactly one generic Player HTML and uses existing mounted video.md URLs',()=>{
   const dir=mkdtempSync(join(tmpdir(),'neo-markcut-browser-'));
   const source=join(dir,'video.md');writeFileSync(source,'# video\n');
   const hash=createHash('sha256').update(source).digest('hex');
   try{
    const url=publishBrowserPlayerPage(source);
-   expect(url).toBe('https://publisher.example.test/files/markcut/revisions/'+hash+'.html');
-   const html=readFileSync(join(EXPORT_ROOT,'revisions',hash+'.html'),'utf8');
+   expect(url).toBe('https://publisher.example.test/files/markcut/player/browser.html?source='+hash);
+   const html=readFileSync(join(EXPORT_ROOT,'player','browser.html'),'utf8');
    expect(html).toContain('id="remotion-root"');
    expect(html).toContain('window.__markcutRevision=revision');
    expect(html).toContain('https://publisher.example.test/files/markcut/player/');
-   expect(html).toContain('https://publisher.example.test/files/markcut/revisions/'+hash+'.browser.json');
+   expect(html).toContain('https://publisher.example.test/files/markcut/revisions/'+'f'.repeat(64)+'.browser.json');
    expect(html).not.toContain(source);
-   expect(html).not.toContain('design.html?');
    expect(publishBrowserPlayerPage(source)).toBe(url);
+   expect(existsSync(join(EXPORT_ROOT,'revisions',hash+'.html'))).toBe(false);
    expect(existsSync(join(EXPORT_ROOT,'revisions',hash+'.browser.json'))).toBe(false);
+   const mounted=()=> 'https://publisher.example.test/files/vlog/video.md';
+   expect(browserPlayerUrl(source,'https://publisher.example.test',mounted)).toBe(mounted());
+   expect(publishBrowserPlayerPage(source,{mount:mounted})).toBe(mounted());
    expect(()=>browserPlayerUrl('video.md')).toThrow(/absolute/);
   }finally{rmSync(dir,{recursive:true,force:true});}
  });

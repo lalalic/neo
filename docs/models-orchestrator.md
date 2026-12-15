@@ -64,8 +64,9 @@ The Orchestrator Chat alias **design-markcut <target>** (also **#design-markcut*
 discovered Neo Skill named design-markcut. This is an **immediate
 WebHelm Session/Markcut Preview** workflow, not an Agents Relay Job or
 a new ChatGPT thread. The Skill verifies the source video and working
-Neo Node/Profile, obtains the existing shared Markcut Player (the publisher's browserUrl
-  under /files/markcut/revisions/ for an ordinary browser tab) without
+Neo Node/Profile, obtains the existing shared Markcut Player (the publisher's browserUrl points
+  to the original mounted video.md for browser navigation, or the one shared
+  /files/markcut/player/browser.html for unmounted sources) without
   changing mounted video.md or /preview-files/ paths, then enters Split View only
 with the currently focused eligible user Tab. It reuses an existing
 verified Session, keeps the Session alive while design continues, and

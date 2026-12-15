@@ -301,34 +301,37 @@ export async function prunePublishedCache(hash) {
 // File Server's existing /files/markcut/ mount serves each video's published
 // browser artifact. This is the *same* Markcut Player JS as MCP + Neo Mobile;
 // do not create a design.html/preview.html route or modify source /files/ URLs.
-export function browserPlayerUrl(path,origin=publicOrigin()){
+// The File Server serves mounted Markcut Markdown directly as the Player on
+// browser navigation, while tool/data requests still get Markdown. Unmounted
+// sources use the *same* shared bootstrap through a source hash query.
+const SOURCE_TEMPLATE_KEY="f".repeat(64);
+export function browserPlayerUrl(path,origin=publicOrigin(),mount=resolveMountedFile){
   if(typeof path!=="string"||!isAbsolute(path)||extname(path).toLowerCase()!==".md")
     throw Error("File Server Preview requires an absolute Markdown path");
+  const mounted=mount(path,origin);
+  if(mounted)return mounted;
   const key=createHash("sha256").update(path).digest("hex");
-  return origin+"/files/markcut/revisions/"+key+".html";
+  return origin+"/files/markcut/player/browser.html?source="+key;
 }
 export function publishBrowserPlayerPage(path,{
   root=EXPORT_ROOT,origin=publicOrigin(),bundle=hostRuntime().player.playerBundlePath,
-  render=hostRuntime().player.buildFileServerPlayerHtml,
+  render=hostRuntime().player.buildFileServerPlayerHtml,mount=resolveMountedFile,
 }={}){
-  const url=browserPlayerUrl(path,origin);
-  const key=url.split("/").pop().slice(0,64);
   const playerScriptUrl=publishPlayerBundle(bundle,origin);
-  const revisionDataUrl=origin+"/files/markcut/revisions/"+key+".browser.json";
+  const revisionDataUrl=origin+"/files/markcut/revisions/"+SOURCE_TEMPLATE_KEY+".browser.json";
   const html=render({playerScriptUrl,revisionDataUrl});
-  const dir=join(root,"revisions");mkdirSync(dir,{recursive:true});
-  const target=join(dir,key+".html"),temp=target+"."+process.pid+".tmp";
+  const dir=join(root,"player");mkdirSync(dir,{recursive:true});
+  const target=join(dir,"browser.html"),temp=target+"."+process.pid+".tmp";
   if(!existsSync(target)||readFileSync(target,"utf8")!==html){
     writeFileSync(temp,html,{mode:0o644});
     renameSync(temp,target);
   }
-  return url;
+  return browserPlayerUrl(path,origin,mount);
 }
 export function publishBrowserPlayerRevision(path,result,media,{
   root=EXPORT_ROOT,origin=publicOrigin(),mount=resolveMountedFile,
 }={}){
-  const url=browserPlayerUrl(path,origin);
-  const key=url.split("/").pop().slice(0,64);
+  const key=createHash("sha256").update(path).digest("hex");
   if(!/^[a-f0-9]{64}$/.test(result?.contentHash) ||
      result.contentHash!==result.revisionId ||
      !media?.compiled || !(media.compiled.root||media.compiled).type)
@@ -347,5 +350,5 @@ export function publishBrowserPlayerRevision(path,result,media,{
   const target=join(folder,key+".browser.json"),temp=target+"."+process.pid+".tmp";
   writeFileSync(temp,JSON.stringify(payload),{mode:0o644});
   renameSync(temp,target);
-  return url;
+  return browserPlayerUrl(path,origin,mount);
 }

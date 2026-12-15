@@ -34,9 +34,12 @@ a request for a new long prompt. An inquiry about how it works is not a trigger.
    markcut preview video.md or markcut.preview MCP workflow. File Server
    mounts and /files/<mount>/<relative> paths are unchanged. Do not
    manufacture or require a design.html or preview.html URL namespace.
-   The existing publisher supplies browserUrl under the standard
-   /files/markcut/revisions/ mount when a browser tab is needed. This is
-   only a static launcher for the shared Markcut Player, not another Player.
+   The existing publisher supplies browserUrl: use the original
+   /files/<mount>/video.md when mounted (HTML browser navigation is negotiated
+   by File Server), or the single /files/markcut/player/browser.html?source=
+   bootstrap for an unmounted source. It is one shared Markcut Player with
+   no per-video HTML files. Wait for compilation to reach ready before
+   navigating; the File Server never triggers compilation on read.
    A Markdown file URL is a file, not proof of a running Player. The MCP
    App iframe is also not proof of a WebHelm-managed browser tab.
 4. Verify the actual Player URL/tab (browserUrl if published) on the selected WebHelm Node and
