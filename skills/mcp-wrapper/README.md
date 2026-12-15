@@ -4,7 +4,7 @@ One provider-specific `markcut.mjs` and its Neo.app Federation configuration
 wrap the external Markcut MCP provider. The wrapper itself remains independent
 of Neo.app Swift code, with a NeoY generic APNs transport, not a Node Core Review service.
 
-Use `markcut.mjs --federation /absolute/path/to/markcut/scripts/launch-mcp.sh`
+Use `markcut.mjs --federation /absolute/path/to/markcut/bin/markcut`
 to generate a JSON configuration. Set the existing Federation `markcut`
 provider URL to the resulting URL. Standard MCP Tool and Resource calls pass
 through unchanged, including MCP Apps UI metadata.
@@ -45,21 +45,27 @@ not lose the request. Neo.app publishes the wrapper's `review.preview` and app-o
 it is consumed by the phone and does not initiate a review or compile.
 `review.preview.acquire` serves pending requests through
 the authenticated Neo MCP gateway; the phone ACKs after local persistence.
-The standalone Markcut CLI delivers via the installed wrapper's `deliver`
-command, not via a separate Review REST endpoint.
+The Neo wrapper CLI owns terminal review delivery; no separate Review REST endpoint.
 
-## Independent publisher integration
+## Independent compiler integration
 
-The wrapper supplies `MARKCUT_PUBLIC_ORIGIN`, `MARKCUT_EXPORT_ROOT`,
-`MARKCUT_MOUNTS_FILE`, `MARKCUT_URL_REWRITES` and `MARKCUT_REVIEW_ADAPTER`.
-Markcut does not read Neo configuration or discover Neo. Neo publishes the
-ordinary `markcut` mount at `/files/markcut/`, and the generated media uses
-the generic preview-file route. The retired namespace is not an alias.
+Neo owns hosted MCP, static publication, URL migration, revision pointers,
+and review delivery under `markcut-host/`. It loads the installed Markcut
+local compiler and player, using the ordinary `markcut` mount. No publisher
+variables or publisher configuration are passed to Markcut.
+The Federation argument identifies the installed Markcut executable (an older
+launch-mcp.sh path is accepted as an installation locator, not executed).
 
-For terminal hosted review, explicitly run the host adapter:
+For terminal hosted review, explicitly run:
 ```sh
 node /absolute/path/to/skills/mcp-wrapper/markcut.mjs cli /absolute/path/to/markcut preview video.md --delivery event --event-template event.json
 ```
-Plain native Markcut preview needs no host and does not notify a phone.
-The offline migration `migrate-markcut-exports.mjs` defaults to dry-run;
-`--apply` requires a new private backup directory under app/migration-backups.
+Plain Markcut preview stays local. The offline migration
+`migrate-markcut-exports.mjs` defaults to dry-run and requires a private backup
+directory for `--apply`.
+
+Host integration tests use the installed Markcut test runner:
+```sh
+NEO_MARKCUT_TEST_ROOT=/absolute/path/to/markcut /absolute/path/to/markcut/node_modules/.bin/vitest run --config skills/mcp-wrapper/markcut-host/test/vitest.config.mjs
+node skills/mcp-wrapper/markcut-host/verify-mcp-preview.mjs /absolute/path/to/markcut
+```

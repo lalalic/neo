@@ -1,11 +1,10 @@
 // The host owns its deployment, public mounts and legacy URL policy.
-// Markcut receives only a generic publisher configuration.
+// This configuration is private to the Neo publisher; never passed to Markcut.
 import {readFileSync,existsSync} from 'node:fs';
 import {join} from 'node:path';
-import {fileURLToPath} from 'node:url';
 import {neoAppData} from './app-data.mjs';
 
-export function markcutPublisherEnv(env=process.env,app=neoAppData(env)){
+export function markcutPublisher(app=neoAppData()){
  const settings=JSON.parse(readFileSync(join(app,'deployment.json'),'utf8'));
  const candidate=settings.tunnelMode==='named'&&settings.publicHostname
    ? 'https://'+settings.publicHostname
@@ -29,7 +28,5 @@ export function markcutPublisherEnv(env=process.env,app=neoAppData(env)){
    }
   }
  }
- return {...env,MARKCUT_PUBLIC_ORIGIN:origin,MARKCUT_EXPORT_ROOT:join(app,'exports','markcut'),
-   MARKCUT_MOUNTS_FILE:mountsFile,MARKCUT_URL_REWRITES:JSON.stringify(rewrite),
-   MARKCUT_REVIEW_ADAPTER:fileURLToPath(new URL('./markcut.mjs',import.meta.url))};
+ return {origin,exportRoot:join(app,'exports','markcut'),mountsFile,rewrites:rewrite};
 }

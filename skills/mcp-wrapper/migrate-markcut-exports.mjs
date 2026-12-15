@@ -4,13 +4,13 @@ import {existsSync,lstatSync,readFileSync,writeFileSync,mkdirSync,readdirSync,re
 import {join,relative,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {neoAppData} from './app-data.mjs';
-import {markcutPublisherEnv} from './markcut-publisher.mjs';
+import {markcutPublisher} from './markcut-publisher.mjs';
 
 export function migrateExports({app=neoAppData(),apply=false,backup}={}){
  const source=join(app,'exports','_neoy','markcut'),target=join(app,'exports','markcut');
  if(!existsSync(source)||existsSync(target))throw Error('Expected only the legacy export tree; refusing ambiguous migration');
  if(lstatSync(source).isSymbolicLink()||!lstatSync(source).isDirectory())throw Error('Unsafe export root');
- const env=markcutPublisherEnv(process.env,app),rules=JSON.parse(env.MARKCUT_URL_REWRITES);
+ const {rewrites:rules}=markcutPublisher(app);
  const prefixes=Object.entries(rules).sort((a,b)=>b[0].length-a[0].length);
  const changes=[],archive=[];let jsonCount=0,legacyOriginCount=0,cacheLegacyOriginCount=0,unresolved=0;
  function walk(dir){

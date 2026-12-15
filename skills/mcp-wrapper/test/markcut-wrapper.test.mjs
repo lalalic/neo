@@ -247,7 +247,9 @@ test('Upstream stdio preview UI descriptor and resources/read are forwarded inta
  const server=join(dir,'backend.mjs');
  writeFileSync(server,`import readline from 'node:readline';\nfor await(const line of readline.createInterface({input:process.stdin})) {\nlet m=JSON.parse(line);\nlet result=m.method==='initialize'?{protocolVersion:'2025-06-18',capabilities:{tools:{},resources:{}},serverInfo:{name:'mock',version:'1'}}:m.method==='tools/list'?{tools:[{name:'markcut.preview',description:'original',inputSchema:{type:'object',properties:{}},_meta:{ui:{resourceUri:'ui://markcut/player.html'}}}]}:m.method==='resources/read'?{contents:[{uri:'ui://markcut/player.html',mimeType:'text/html;profile=mcp-app',text:'<h1>Player</h1>'}]}:{isError:true,content:[{type:'text',text:'fixture-error'}]};\nprocess.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n');\n}`);
  const script=fileURLToPath(new URL('../markcut.mjs',import.meta.url));
- const child=spawn(process.execPath,[script,process.execPath,server],{stdio:['pipe','pipe','pipe'],env:{...process.env,NEOY_PREVIEW_DELIVERY_DIR:dir}});
+ const proxy=new URL('../stdio-proxy.mjs',import.meta.url).href;
+ const program=`import {markcutProxyOptions} from ${JSON.stringify(new URL('../markcut.mjs',import.meta.url).href)}; import {startStdioProxy} from ${JSON.stringify(proxy)}; startStdioProxy({command:process.execPath,args:[${JSON.stringify(server)}],...markcutProxyOptions()});`;
+ const child=spawn(process.execPath,['--input-type=module','-e',program],{stdio:['pipe','pipe','pipe'],env:{...process.env,NEOY_PREVIEW_DELIVERY_DIR:dir}});
  const input=[{jsonrpc:'2.0',id:1,method:'initialize',params:{protocolVersion:'2025-06-18',capabilities:{},clientInfo:{name:'test',version:'1'}}},
  {jsonrpc:'2.0',id:2,method:'tools/list',params:{}},
  {jsonrpc:'2.0',id:3,method:'resources/read',params:{uri:'ui://markcut/player.html'}},

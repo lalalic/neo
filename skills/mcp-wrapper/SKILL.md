@@ -24,7 +24,7 @@ For local single-file previews, the Neo Wrapper accepts supported image
 (.png, .jpg, .jpeg, .webp, .gif), audio (.mp3, .wav, .m4a,
 .aac, .flac, .ogg) and video (.mp4, .mov, .m4v, .webm) paths.
 It writes one .ghost.markcut.md next to the media, then calls the
-unchanged Markcut Tool. Images display for 5 seconds; audio/video durations and visual aspect ratios
+Neo-hosted Markcut Tool. Images display for 5 seconds; audio/video durations and visual aspect ratios
 come from ffprobe (visual dimensions capped at 1280px). The same adapter supports managed media review without a Git checkpoint.
 New Run Git repositories ignore .ghost.* globally via Neo Run Git
 info/exclude; never commit ghost media adapters.
@@ -32,7 +32,7 @@ info/exclude; never commit ghost media adapters.
 ## Markcut example
 
 The single `markcut.mjs` wrapper routes `review.preview` through one `markcut.preview` invocation to the
-original Markcut Server. For managed Relay Tasks it calls
+Neo-owned Markcut host. For managed Relay Tasks it calls
 `agents-relay review interactive ...` through **CLI**, not direct HTTP, to bind the running execution, put the Task in `AWAITING_DECISION`,
 and recover from a failed render or notification. For standalone preview,
 Relay is not called. In Relay-managed mode the authoritative waiting event is
@@ -41,11 +41,11 @@ Relay is not called. In Relay-managed mode the authoritative waiting event is
 The wrapper must reuse the exact execution binding and
 Relay's canonical `task.interactive_decision` event template, with no separate invocation ID,
 Git commit, revision, or snapshot. Decisions are deduplicated by the existing Task execution. A `review_requested`
-receipt is not user approval or Task completion. Markcut owns preview media;
+receipt is not user approval or Task completion. Markcut owns local compiled media and player; Neo owns publication and hosted MCP;
 Neo Wrapper owns only pending delivery requests; Neo Mobile owns Review Inbox
 history and user decisions; Relay alone owns durable Task Review state.
 **Only Neo Wrapper** validates Relay-specific identities, creates the event
-binding, and retains the full request until acquired. Markcut transports opaque
+binding, and retains the full request until acquired. Neo transports opaque
 review templates; Neo Mobile publishes decisions through Events Bus or ChatGPT.
 
 After a non-readonly preview becomes ready, the wrapper persists the request in
@@ -62,7 +62,7 @@ not a Review-specific device API. There is no Review Core REST Inbox, Node
 Generate a machine-specific stdio Federation entry with:
 
 ```bash
-node skills/mcp-wrapper/markcut.mjs --federation "$HOME/Workspace/markcut/scripts/launch-mcp.sh"
+node skills/mcp-wrapper/markcut.mjs --federation "$HOME/Workspace/markcut/bin/markcut"
 ```
 
 Install that URL under the existing Federation provider name `markcut`, not

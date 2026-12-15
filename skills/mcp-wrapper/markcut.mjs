@@ -12,7 +12,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {startStdioProxy} from './stdio-proxy.mjs';
 import {neoAppData} from './app-data.mjs';
-import {markcutPublisherEnv} from './markcut-publisher.mjs';
+import {initializeHost,markcutRoot} from './markcut-host/runtime.mjs';
 // Neo owns orchestration; Neo.app owns the durable Review REST service.
 // All review operations use HTTP REST, never the Agent MCP Tool surface.
 export function reviewNotifyURL({portFile=join(neoAppData(),'deployment.json'),
@@ -259,7 +259,15 @@ export function startMarkcutWrapper(upstream,options={}){
     child.on('error',error=>{process.stderr.write('Neo Preview recovery: '+error.message+'\n');});
     child.unref();
   }
-  return startStdioProxy({command:upstream,args:options.args||[],env:markcutPublisherEnv(),toolName:'markcut.preview',
+  const root=markcutRoot(upstream);
+  const server=fileURLToPath(new URL('./markcut-host/server.mjs',import.meta.url));
+  // Preserve the login environment previously loaded by the provider launcher.
+  return startStdioProxy({command:"/bin/zsh",args:["-lc",'exec "$@"',"_",process.execPath,server,root,...(options.args||[])],...markcutProxyOptions()});
+}
+
+// Transport-neutral wrapper contract, also exercised against synthetic upstreams.
+export function markcutProxyOptions(){
+  return {toolName:'markcut.preview',
     description:'Neo-hosted generic Markcut preview. Neo Wrapper handles Relay review binding; Markcut only compiles and delivers caller-supplied event templates.',
     localTools:[{definition:acquireTool,call:acquireCall}],
     aliasName:'review.preview',aliasDescription:'Show a view-only media preview or request human review for the current Relay Task execution. Called by agents-relay review interactive CLI; never commits Git.',
@@ -291,7 +299,7 @@ export function startMarkcutWrapper(upstream,options={}){
           ...(input.relay!==undefined?{review:{relay:input.relay}}:{})};
       },
     }],
-    wrapCall:(message,forward)=>previewCall(message,forward)});
+    wrapCall:(message,forward)=>previewCall(message,forward)};
 }
 
 const HASH=/^[a-f0-9]{64}$/;
@@ -505,9 +513,16 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
   }else if(process.argv[2]==='cli'){
     const cli=process.argv[3]||'/opt/homebrew/bin/markcut';
     if(!isAbsolute(cli))throw Error('Markcut CLI must be an absolute path');
-    const child=spawn(cli,process.argv.slice(4),{stdio:'inherit',env:markcutPublisherEnv()});
+    const args=process.argv.slice(4);
+    if(args[0]==='preview'&&args.includes('--delivery')){
+      await initializeHost(cli);
+      const {runMobilePreview}=await import('./markcut-host/mobile-review-cli.mjs');
+      console.log(JSON.stringify(await runMobilePreview(args,{deliver:notifyReview})));
+    }else{
+    const child=spawn(cli,args,{stdio:'inherit'});
     child.on('error',error=>{console.error(error.message);process.exitCode=1;});
     child.on('exit',code=>{process.exitCode=code??1;});
+    }
   }else if(process.argv[2]==='--federation'){
     const upstream=process.argv[3]||process.env.NEO_MARKCUT_MCP_SERVER;
     process.stdout.write(JSON.stringify(federationConfiguration({upstream}),null,2)+'\n');
