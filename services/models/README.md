@@ -286,35 +286,22 @@ Models owns native Orchestrator helpers in `src/`. Legacy ChatGPT head bootstrap
 and WebHelm successor mapping remain only for the pre-migration path. No standalone
 Chat Gateway service or MCP is required.
 
-### Native Sprite/Neo Mobile mission delegation
+### Direct Sprite/Neo Mobile orchestration
 
-The resident `gpt-6.1-sol` Orchestrator is a **read-only conversational
-agent**, not a code or browser worker. Mac Sprite speech and Neo Mobile Chat
-submit the same **unaltered, natural-language user text**. There is no task
-mode selector or required `/research`, `/hotfix`, `/dev` prefix. Sol decides
-whether to answer directly, delegate read-only WebHelm Research, initiate a
-WebHelm autonomous Hotfix, or submit managed Relay development or other durable missions. The native
-dispatcher separately requires an affirmative owner action request; casual
-questions, brainstorming and ambiguous instructions never authorize a job.
-The older slash commands remain optional wire-compatible aliases.
-The Codex response schema allows only `control:null` or one typed `delegate`
-proposal, with `route=webhelm_research|webhelm_hotfix|relay_development|relay_mission`,
-`repository` and `objective` null for WebHelm, or a verified local Git basename and conversation-derived requirements with testable acceptance for Relay. The model's own `jobId`
-**must be null**; only the Neo service supplies a receipt-proven ID.
+The resident Sol agent directly invokes the existing Neo, Agents Relay and
+WebHelm CLIs for authorized missions. There is no dispatcher or route-control
+worker. The agent discovers the actual Git root, authors the Objective from
+confirmed conversation, applies Specify/Clarify and the existing Relay
+independent preflight contract, invokes job create, and reads back job show
+before returning a verified decimal-string jobId. It does not implement the Job.
+Ordinary questions never authorize a write. Rust observes the successful
+same-turn job show output before accepting a non-null jobId.
 
-A separate native dispatch worker processes a persisted one-shot intent, so
-external WebHelm or Relay CLIs cannot block the resident conversation thread.
-For WebHelm, use the installed Official ChatGPT `new-thread` Action and require
-an actual `submitted` response, canonical thread UUID and matching URL. For
-Relay development, use the independently reviewed objective Markdown, require
-`job-acceptance-reviewer=PASS`, then `job create --preflight=true
---initial-plan` and authoritative `job show` identity readback. A blocked
-review or missing repository never creates a job.
-
-The durable `ready` intent can safely resume after restart (no write yet).
-Immediately before external action it becomes `attempted`; a lost/uncertain
-receipt **must never auto-repeat** the action, and the client is told to
-reconcile provider state. A verified receipt is stored before terminal SSE
-and the owner's `/pending`→`/ack` delivery. An accepted task is not a completed
-mission. Generic Models `/v1` keeps its independent WebHelm Events Bus
-`reply.*` contract; local Codex uses only native Turn completion.
+The resident command sandbox permits writes in its private orchestration
+working directory and network access for the existing local services;
+no interactive approval prompts. Nested Relay preflight reviewers inherit a separate writable CODEX_HOME inside that directory, referencing the existing configuration and auth files read-only through symlinks; shared Codex databases and project roots remain outside the write sandbox. The agent remains responsible for intent,
+authorization and scope. The reply envelope retains control:null for client
+compatibility. The service only owns FIFO conversation, native turn completion,
+persistence, delivery, and notification. A crashed or uncertain turn is never
+replayed; legacy pending dispatcher proposals are retired, never executed.
+Generic /v1 retains the separate WebHelm Events Bus contract.

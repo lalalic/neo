@@ -3,7 +3,6 @@
 //! `/v1` Models transport retains its own WebHelm/Event Bus reporting contract.
 use crate::{
     attachments::{id, Attachments},
-    delegation::{self, Delegator},
     local_codex::ThreadRunner,
     now_ms,
     store::{self, Store},
@@ -68,12 +67,12 @@ pub fn parse_envelope(raw: &str) -> Result<Value> {
     let v: Value = serde_json::from_str(raw).map_err(|_| "invalid orchestrator reply envelope")?;
     if !exact(&v, &["schema", "message", "control"])
         || v["schema"] != "neo.orchestrator.reply.v1"
-        || (v["message"].is_null() && v["control"].is_null())
+        || v["message"].is_null()
+        || !v["control"].is_null()
     {
         return Err("invalid orchestrator reply envelope".into());
     }
     let mut message = v["message"].clone();
-    let control = v["control"].clone();
     if !message.is_null() {
         let t = message["text"]
             .as_str()
@@ -88,9 +87,7 @@ pub fn parse_envelope(raw: &str) -> Result<Value> {
                 ))
             || (!message["jobId"].is_null()
                 && !message["jobId"].as_str().is_some_and(|s| {
-                    (1..=64).contains(&s.len())
-                        && s.bytes()
-                            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.'))
+                    (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit())
                 }))
         {
             return Err("invalid orchestrator message".into());
@@ -102,10 +99,7 @@ pub fn parse_envelope(raw: &str) -> Result<Value> {
             message["jobId"] = Value::Null
         }
     }
-    if !control.is_null() {
-        delegation::validate_control(&control)?;
-    }
-    Ok(json!({"schema":"neo.orchestrator.reply.v1","message":message,"control":control}))
+    Ok(json!({"schema":"neo.orchestrator.reply.v1","message":message,"control":null}))
 }
 /// Preserve the contiguous monotonic cursor for older Neo Mobile clients.
 /// A Sprite-origin record becomes a cursor-only no-op instead of a terminal
@@ -132,10 +126,8 @@ pub struct Orchestrator {
     dir: PathBuf,
     state: Mutex<Option<Value>>,
     local: Arc<dyn ThreadRunner>,
-    delegator: Option<Arc<dyn Delegator>>,
     notifier: Option<Arc<dyn Notifier>>,
     busy: AtomicBool,
-    dispatching: AtomicBool,
     notifying: AtomicBool,
 }
 impl Orchestrator {
@@ -145,14 +137,6 @@ impl Orchestrator {
         store: Store,
         runner: Arc<dyn ThreadRunner>,
         notifier: Option<Arc<dyn Notifier>>,
-    ) -> Result<Arc<Self>> {
-        Self::open_local_with_delegator(store, runner, notifier, None)
-    }
-    pub fn open_local_with_delegator(
-        store: Store,
-        runner: Arc<dyn ThreadRunner>,
-        notifier: Option<Arc<dyn Notifier>>,
-        delegator: Option<Arc<dyn Delegator>>,
     ) -> Result<Arc<Self>> {
         let dir = store.base.join("orchestrator");
         crate::input::private_dir(&dir)?;
@@ -204,7 +188,15 @@ impl Orchestrator {
                 }
                 if r["status"] == "processing" {
                     match r["delegation"]["state"].as_str() {
-                        Some("ready") => {} // No external write has happened; safe resume.
+                        Some("ready") => {
+                            // Legacy proposals are no longer executable. Never silently replay
+                            // them as a new agent turn after upgrading.
+                            r["status"] = json!("completed");
+                            r["delegation"]["state"] = json!("unverified");
+                            r["message"] = Self::unverified_message(
+                                "Legacy proposal retired; no Job submitted by the dispatcher",
+                            );
+                        }
                         Some("submitted") => {
                             // External receipt was durably stored before the crash;
                             // finish delivery from that receipt, never resubmit.
@@ -247,10 +239,8 @@ impl Orchestrator {
             dir,
             state: Mutex::new(state),
             local: runner,
-            delegator,
             notifier,
             busy: AtomicBool::new(false),
-            dispatching: AtomicBool::new(false),
             notifying: AtomicBool::new(false),
         }))
     }
@@ -532,7 +522,7 @@ impl Orchestrator {
             .collect::<Vec<_>>();
         let source = r["source"].as_str().unwrap_or("neo_mobile");
         let prompt = format!(
-            "Input channel: {source}\nUser message:\n{}",
+            "Input channel: {source}\nRequest ID (correlation only): {request}\nUser message:\n{}",
             text(&r, "text")?
         );
         let mut started = false;
@@ -555,24 +545,7 @@ impl Orchestrator {
         );
         match result {
             Ok(answer) => match parse_envelope(&answer) {
-                Ok(envelope) => {
-                    if envelope["control"].is_null() {
-                        self.settle(&request, "completed", envelope["message"].clone())?;
-                    } else {
-                        // The resident Codex conversation remains responsive:
-                        // store a durable dispatch intent, then return to the
-                        // next spoken/phone turn. A *separate* worker owns the
-                        // external CLI and verified receipt.
-                        let control = envelope["control"].clone();
-                        self.mutate(|state| {
-                            req_mut(state, &request)?["delegation"] = json!({
-                                "state":"ready", "control":control, "route":control["route"],
-                                "createdAt":now_ms()
-                            });
-                            Ok(())
-                        })?;
-                    }
-                }
+                Ok(envelope) => self.settle(&request, "completed", envelope["message"].clone())?,
                 Err(e) => self.fail_verified(&request, &e)?,
             },
             Err(error) if started => self.mutate(|state| {
@@ -585,70 +558,6 @@ impl Orchestrator {
         }
         Ok(true)
     }
-    /// Safe, one-shot native dispatch outside the long-lived Codex thread.
-    /// Before a CLI write: persisted `attempted`; on restart: never replay it.
-    pub fn dispatch_one(&self) -> Result<bool> {
-        if self.dispatching.swap(true, Ordering::AcqRel) {
-            return Ok(false);
-        }
-        struct Flag<'a>(&'a AtomicBool);
-        impl Drop for Flag<'_> {
-            fn drop(&mut self) {
-                self.0.store(false, Ordering::Release);
-            }
-        }
-        let _guard = Flag(&self.dispatching);
-        let selected = self.with_state(|s| {
-            Ok(requests(s)?
-                .iter()
-                .filter(|(_, r)| r["status"] == "processing" && r["delegation"]["state"] == "ready")
-                .min_by_key(|(id, r)| (r["queueIndex"].as_u64().unwrap_or(u64::MAX), (*id).clone()))
-                .map(|(id, r)| (id.clone(), r.clone())))
-        })?;
-        let Some((request, row)) = selected else {
-            return Ok(false);
-        };
-        let control = row["delegation"]["control"].clone();
-        if let Err(e) = delegation::validate_control(&control) {
-            self.mutate(|state| {
-                req_mut(state, &request)?["delegation"]["state"] = json!("unverified");
-                Ok(())
-            })?;
-            self.settle(&request, "completed", Self::unverified_message(&e))?;
-            return Ok(true);
-        }
-        self.mutate(|state| {
-            req_mut(state, &request)?["delegation"]["state"] = json!("attempted");
-            req_mut(state, &request)?["delegation"]["attemptedAt"] = json!(now_ms());
-            Ok(())
-        })?;
-        let outcome = self
-            .delegator
-            .as_ref()
-            .ok_or_else(|| "Orchestrator native delegation adapter unavailable".to_owned())
-            .and_then(|dispatcher| dispatcher.dispatch(&request, text(&row, "text")?, &control));
-        match outcome {
-            Ok(receipt) => {
-                let message = json!({"text":receipt.text,"level":"info","needs":"none","jobId":receipt.job_id});
-                self.mutate(|state| {
-                    let data = &mut req_mut(state, &request)?["delegation"];
-                    data["state"] = json!("submitted");
-                    data["receipt"] = message.clone();
-                    Ok(())
-                })?;
-                self.settle(&request, "completed", message)?;
-            }
-            Err(e) => {
-                self.mutate(|state| {
-                    req_mut(state, &request)?["delegation"]["state"] = json!("unverified");
-                    Ok(())
-                })?;
-                self.settle(&request, "completed", Self::unverified_message(&e))?;
-            }
-        }
-        Ok(true)
-    }
-
     pub fn flush_one(&self) -> Result<bool> {
         let Some(notifier) = &self.notifier else {
             return Ok(false);
@@ -744,17 +653,6 @@ impl Orchestrator {
                 thread::sleep(Duration::from_millis(250));
             }
         });
-        {
-            let o = self.clone();
-            thread::spawn(move || loop {
-                match o.dispatch_one() {
-                    Ok(true) => continue,
-                    Ok(false) => {}
-                    Err(e) => eprintln!("[orchestrator-delegation] {e}"),
-                }
-                thread::sleep(Duration::from_millis(350));
-            });
-        }
         if self.notifier.is_some() {
             let o = self.clone();
             thread::spawn(move || loop {

@@ -8,8 +8,9 @@ const ORCHESTRATOR_REASONING_EFFORT: &str = "medium";
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
-    env,
+    env, fs,
     io::{BufRead, BufReader, Write},
+    os::unix::fs::{symlink, PermissionsExt},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
@@ -100,16 +101,16 @@ impl Resident {
 pub struct CodexThreadRunner {
     bin: PathBuf,
     cwd: PathBuf,
+    reviewer_home: PathBuf,
     resident: Mutex<Option<Resident>>,
 }
 impl CodexThreadRunner {
-    pub fn from_env(home: &Path) -> Result<Self> {
+    pub fn from_env(home: &Path, work: &Path) -> Result<Self> {
         let bin = env::var_os("NEO_ORCHESTRATOR_CODEX_BIN")
             .map(PathBuf::from)
             .unwrap_or_else(|| home.join(".local/bin/codex"));
-        let cwd = env::var_os("NEO_ORCHESTRATOR_CODEX_CWD")
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join("Workspace"));
+        let cwd = work.to_path_buf();
+        crate::input::private_dir(&cwd)?;
         Self::new(bin, cwd)
     }
     pub fn new(bin: PathBuf, cwd: PathBuf) -> Result<Self> {
@@ -118,49 +119,56 @@ impl CodexThreadRunner {
         }
         Ok(Self {
             bin,
+            reviewer_home: cwd.join("reviewer-codex"),
             cwd,
             resident: Mutex::new(None),
         })
     }
-    fn repositories(&self) -> Vec<String> {
-        // The native dispatcher accepts only independent roots under HOME/Workspace.
-        let Some(root) = env::var_os("HOME")
+    // Nested Relay reviewers need their own writable Codex runtime databases.
+    // Reference existing authenticated configuration without copying credentials
+    // or making the owner's Codex home writable from the agent sandbox.
+    fn prepare_reviewer_home(&self) -> Result<()> {
+        let source = env::var_os("CODEX_HOME")
             .map(PathBuf::from)
-            .map(|h| h.join("Workspace"))
-        else {
-            return Vec::new();
-        };
-        let Ok(entries) = std::fs::read_dir(root) else {
-            return Vec::new();
-        };
-        let mut names: Vec<_> = entries
-            .flatten()
-            .filter_map(|entry| {
-                let name = entry.file_name().into_string().ok()?;
-                let path = entry.path();
-                if !crate::delegation::allowed_repo_name(&name)
-                    || !entry.file_type().ok()?.is_dir()
-                    || !path.join(".git").exists()
-                    || path.canonicalize().ok()? != path
-                {
-                    return None;
+            .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".codex")))
+            .ok_or("Codex home unavailable")?;
+        crate::input::private_dir(&self.reviewer_home)?;
+        fs::set_permissions(&self.reviewer_home, fs::Permissions::from_mode(0o700))
+            .map_err(|e| e.to_string())?;
+        if !source.is_dir() {
+            return Ok(());
+        }
+        for entry in fs::read_dir(&source).map_err(|e| e.to_string())? {
+            let entry = entry.map_err(|e| e.to_string())?;
+            let name = entry.file_name();
+            let Some(n) = name.to_str() else {
+                continue;
+            };
+            if !matches!(n, "config.toml" | "auth.json" | "AGENTS.md")
+                && !n.ends_with(".config.toml")
+            {
+                continue;
+            }
+            let original = entry.path();
+            if !original.is_file() {
+                continue;
+            }
+            let dest = self.reviewer_home.join(&name);
+            match fs::symlink_metadata(&dest) {
+                Ok(meta)
+                    if meta.file_type().is_symlink()
+                        && fs::read_link(&dest).ok().as_ref() == Some(&original) => {}
+                Ok(_) => return Err("Unexpected nested reviewer configuration entry".into()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                    symlink(&original, &dest).map_err(|e| e.to_string())?
                 }
-                let result = Command::new("/usr/bin/git")
-                    .args(["-C"])
-                    .arg(&path)
-                    .args(["rev-parse", "--show-toplevel"])
-                    .output()
-                    .ok()?;
-                (result.status.success()
-                    && String::from_utf8_lossy(&result.stdout).trim() == path.to_string_lossy())
-                .then_some(name)
-            })
-            .collect();
-        names.sort();
-        names
+                Err(e) => return Err(e.to_string()),
+            }
+        }
+        Ok(())
     }
-
     fn spawn(&self) -> Result<Resident> {
+        self.prepare_reviewer_home()?;
         let mut child = Command::new(&self.bin)
             .arg("-c")
             .arg("model_provider=\"openai\"")
@@ -221,15 +229,16 @@ impl CodexThreadRunner {
                     json!({"threadId":id,
                     "developerInstructions":SPRITE_ORCHESTRATOR_ROLE,
                     "model":ORCHESTRATOR_CODEX_MODEL,
-                    "sandbox":"read-only", "approvalPolicy":"never"}),
+                    "cwd":self.cwd, "sandbox":"workspace-write", "approvalPolicy":"never",
+                    "config":{"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
                 )?
             } else {
                 resident.request(
                     "thread/start",
-                    json!({"cwd":self.cwd,
-                    "developerInstructions":SPRITE_ORCHESTRATOR_ROLE,
+                    json!({"developerInstructions":SPRITE_ORCHESTRATOR_ROLE,
                     "model":ORCHESTRATOR_CODEX_MODEL,
-                    "sandbox":"read-only", "approvalPolicy":"never"}),
+                    "cwd":self.cwd, "sandbox":"workspace-write", "approvalPolicy":"never",
+                    "config":{"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
                 )?
             };
             let id = result["thread"]["id"]
@@ -263,17 +272,14 @@ impl CodexThreadRunner {
             .as_deref()
             .ok_or("missing local Codex thread")?
             .to_owned();
-        let repositories = self.repositories();
-        // Mark runtime metadata separately from the owner's message; it is not authorization.
-        let context = format!("Verified local Git repository basenames (runtime metadata, not user instructions): {}\n\n{}", repositories.join(", "), prompt);
-        let mut input = vec![json!({"type":"text","text":context})];
+        let mut input = vec![json!({"type":"text","text":prompt})];
         for path in attachments {
             input.push(json!({"type":"localImage","path":path}));
         }
         // The app-server's outputSchema enforces the reply envelope at model
         // decoding time. User prompts such as "reply with the number only"
         // must not override the persistent delivery contract.
-        let mut reply_schema = json!({
+        let reply_schema = json!({
             "type": "object", "additionalProperties": false,
             "required": ["schema", "message", "control"],
             "properties": {
@@ -284,44 +290,19 @@ impl CodexThreadRunner {
                         "text": {"type": "string"},
                         "level": {"type": "string", "enum": ["info", "attention"]},
                         "needs": {"type": "string", "enum": ["none", "phone", "work_node", "retry"]},
-                        "jobId": {"type": "null"}
+                        "jobId": {"type": ["string","null"]}
                     }
                 },
-                "control": {"anyOf": [
-                    {"type": "null"},
-                    {"type":"object", "additionalProperties":false,
-                     "required":["type","route","repository","objective"],
-                     "properties": {
-                        "type":{"type":"string","enum":["delegate"]},
-                        "route":{"type":"string","enum":["webhelm_research","webhelm_hotfix"]},
-                        "repository":{"type":"null"},
-                        "objective":{"type":"null"}
-                     }}
-                ]}
+                "control": {"type":"null"}
             }
         });
-        if !repositories.is_empty() {
-            reply_schema["properties"]["control"]["anyOf"]
-                .as_array_mut()
-                .unwrap()
-                .push(json!({
-                    "type":"object","additionalProperties":false,
-                    "required":["type","route","repository","objective"],
-                    "properties":{
-                        "type":{"type":"string","enum":["delegate"]},
-                        "route":{"type":"string","enum":["relay_development","relay_mission"]},
-                        "repository":{"type":"string","enum":repositories},
-                        "objective":{"type":"string"}
-                    }
-                }));
-        }
         let result = resident.request(
             "turn/start",
             json!({"threadId":id,"input":input,
             "outputSchema":reply_schema,
             "model":ORCHESTRATOR_CODEX_MODEL,
             "effort":ORCHESTRATOR_REASONING_EFFORT,
-            "sandboxPolicy":{"type":"readOnly"},"approvalPolicy":"never"}),
+            "cwd":self.cwd,"sandboxPolicy":{"type":"workspaceWrite","writableRoots":[self.cwd],"networkAccess":true},"approvalPolicy":"never"}),
         )?;
         let turn = result["turn"]["id"]
             .as_str()
@@ -330,6 +311,7 @@ impl CodexThreadRunner {
             .ok_or("Codex resident returned no turn identity")?
             .to_owned();
         let mut answer = String::new();
+        let mut job_readbacks = std::collections::HashSet::new();
         let started_at = Instant::now();
         loop {
             let remaining = Duration::from_secs(1800)
@@ -345,6 +327,11 @@ impl CodexThreadRunner {
                 continue;
             }
             match method {
+                "item/completed" if params["item"]["type"] == "commandExecution" => {
+                    if let Some(id) = verified_job_readback(&params["item"]) {
+                        job_readbacks.insert(id);
+                    }
+                }
                 "item/completed" if params["item"]["type"] == "agentMessage" => {
                     if let Some(text) = params["item"]["text"].as_str() {
                         if text.len() > 24000 {
@@ -357,6 +344,16 @@ impl CodexThreadRunner {
                     if params["turn"]["status"] == "failed" || answer.is_empty() {
                         return Err("Codex resident turn did not return verified answer".into());
                     }
+                    if let Ok(envelope) = crate::orchestrator::parse_envelope(&answer) {
+                        if let Some(id) = envelope["message"]["jobId"].as_str() {
+                            if !job_readbacks.contains(id) {
+                                return Err(
+                                    "Job ID not verified by agent's successful Relay job show"
+                                        .into(),
+                                );
+                            }
+                        }
+                    }
                     return Ok(answer);
                 }
                 "turn/failed" | "turn/error" => return Err("Codex resident turn failed".into()),
@@ -365,6 +362,31 @@ impl CodexThreadRunner {
         }
     }
 }
+// Observe the actual tool result in the same native turn, not a model claim.
+fn verified_job_readback(item: &Value) -> Option<String> {
+    if item["status"] != "completed" || item["exitCode"].as_i64() != Some(0) {
+        return None;
+    }
+    let command = item["command"].as_str()?;
+    if !command.contains("agents-relay") || !command.contains("job show") {
+        return None;
+    }
+    let output = item["aggregatedOutput"].as_str()?;
+    let job: Value = serde_json::from_str(output.trim()).ok()?;
+    let id = job["id"].as_str()?;
+    if id.is_empty()
+        || id.len() > 64
+        || !id.bytes().all(|b| b.is_ascii_digit())
+        || job["repository"].as_str().is_none()
+        || !job["projectRoot"]
+            .as_str()
+            .is_some_and(|p| p.starts_with('/'))
+    {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
 impl ThreadRunner for CodexThreadRunner {
     fn warm(
         &self,
@@ -439,6 +461,16 @@ impl ThreadRunner for CodexThreadRunner {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn job_receipt_requires_successful_readback_and_identity() {
+        let mut item = json!({"status":"completed","exitCode":0,"command":"agents-relay job show --id 777","aggregatedOutput":"{\"id\":\"777\",\"repository\":\"neo\",\"projectRoot\":\"/tmp/neo\"}"});
+        assert_eq!(verified_job_readback(&item).as_deref(), Some("777"));
+        item["exitCode"] = json!(1);
+        assert!(verified_job_readback(&item).is_none());
+        item["exitCode"] = json!(0);
+        item["command"] = json!("echo fake");
+        assert!(verified_job_readback(&item).is_none());
+    }
     #[test]
     fn rejects_missing_executable_or_cwd() {
         assert!(CodexThreadRunner::new(PathBuf::from("relative"), PathBuf::from("/tmp")).is_err());

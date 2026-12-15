@@ -10,7 +10,11 @@ use std::{path::PathBuf, sync::Mutex};
 #[ignore = "requires authenticated local Codex and a verified model; run explicitly"]
 fn resident_local_codex_keeps_one_thread_and_uses_the_spoken_reply_contract() {
     let home = PathBuf::from(std::env::var("HOME").unwrap());
-    let cwd = home.join("Workspace/neo");
+    let tmp = tempfile::Builder::new()
+        .prefix("resident-continuity-")
+        .tempdir_in(home.join("Workspace/.tmp"))
+        .unwrap();
+    let cwd = tmp.path().to_path_buf();
     let runner = CodexThreadRunner::new(home.join(".local/bin/codex"), cwd.clone()).unwrap();
     // Prewarm without user input must NOT create/persist a ghost thread.
     runner

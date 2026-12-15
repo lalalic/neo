@@ -73,12 +73,12 @@ Sprite and Neo Mobile. The complete envelope is validated server-side:
 
 `level` is `info` or `attention`; `needs` is `none`, `phone`,
 `work_node`, or `retry`; `jobId` is an actual verified job ID or null.
-The `control` field is null for chat, or a typed delegate proposal with a verified repository and objective for Relay. **No Events Bus `reply.text` / `reply.completed`
+The `control` field is always null; the agent directly executes authorized orchestration. **No Events Bus `reply.text` / `reply.completed`
 is sent or awaited by the local Orchestrator.** These event types belong
 exclusively to the separate generic `/v1` WebHelm ChatGPT Thread transport,
 where they retain their own five-minute reporting cadence and completion
 protocol. Native turn completion and client delivery ACK must not be conflated.
-The old `replace-thread-id` control is retired; only validated delegation controls are accepted. Local Codex thread continuity uses the persisted UUID and verified
+All non-null controls are retired and rejected. Local Codex thread continuity uses the persisted UUID and verified
 app-server `thread/resume`. No ChatGPT Project/Thread successor logic runs in
 this new Orchestrator path; the generic model gateway keeps its own recovery.
 
@@ -147,32 +147,20 @@ when the currently accepted operational state can be preserved. Do not start
 an independent public listener, repoint a PM2 service to a disposable
 worktree, or enable a duplicate NATS ingress while migrating.
 
-## Mission delegation via native verified adapters
+## Agent-owned Job creation
 
-Both Mac Sprite speech and Neo Mobile Chat use one Sol Codex Thread, with
-schema-constrained `control` proposals rather than permitting direct shell,
-WebHelm, Agents Relay or repository tools inside the conversational agent.
-Plain conversation has `"control":null`. The iPhone does **not** ask users
-to pick Chat, Research, Hotfix or Dev Job or prepend `/research`, `/hotfix`,
-`/dev`; the resident Sol model chooses the task owner from the original message
-and persistent conversation context. The native dispatcher independently checks
-that the owner gave a clear action instruction, and only then accepts one of
-`webhelm_research`, `webhelm_hotfix`, `relay_development`, or `relay_mission`. Ambiguous repo
-identity or an informational question never authorizes a write.
+The resident Codex Orchestrator owns the full creation workflow using the
+installed Neo and Relay CLIs and their discovered Skills. It resolves the
+canonical project, prepares a standalone Objective with confirmed decisions,
+applies Specify/Clarify, obtains independent preflight PASS, creates the Job
+and verifies its identity using job show before returning jobId. Explicit
+create-only requests omit initial planning. For short research/hotfix it
+uses the installed WebHelm Action directly. No Rust dispatcher, route enum,
+queued external action or second worker exists.
 
-The independent Neo Models dispatch worker resolves an authorized route,
-records `ready → attempted → submitted` (or `unverified`) durably, and delivers
-only a genuine WebHelm ChatGPT Thread receipt or independently preflighted
-Agents Relay Job ID. A processing request keeps the corresponding iPhone
-bubble showing progress, while the long-running Codex thread stays free for
-more conversation. The owner sees the final real Job ID or an honest attention
-message if receipt verification fails. An uncertain write is never replayed.
-
-Managed Job creation requires a known canonical independent Git root,
-conversation-derived requirements and testable acceptance criteria, separate `job-acceptance-reviewer` PASS, Relay
-`--preflight=true --initial-plan`, and Job readback. The runtime injects verified repository basenames and restricts the reply schema to those roots; an absent root means clarification, not a null-repository dispatch. The objective preserves confirmed conversation context and the latest owner instruction. The conversational agent applies requirements/clarification principles without executing the file-producing Spec Kit workflow. This dispatcher does not
-bypass Relay review, final merge, task execution or authorization gates.
-Research/Hotfix use the existing WebHelm ChatGPT Official `new-thread` Action;
-its returned `submitted` status and canonical ChatGPT thread UUID/URL must
-match. These ChatGPT workers may have their own web delivery contracts;
-**the local Sol Codex Orchestrator itself does not publish Events Bus `reply.*`.**
+The service observes verified command output for any claimed Job ID, delivers
+the native reply, and preserves FIFO and uncertain-turn no-replay semantics.
+Legacy ready/attempted proposals are retired on upgrade; submitted historical
+receipts remain recoverable. The private agent working directory is writable,
+with network access for local services. Nested reviewers use a separate writable Codex runtime with references to existing read-only account configuration, not writes to the shared Codex home. Unrelated actions are not authorized.
+See the agents-relay Skill for the authoritative Job lifecycle.

@@ -71,7 +71,8 @@ for line in sys.stdin:
  elif method=="turn/start":
   assert params["threadId"]==THREAD and params["effort"]=="medium"
   assert params["model"]=="gpt-6.1-sol"
-  assert params["outputSchema"]["properties"]["control"]["anyOf"]
+  assert params["outputSchema"]["properties"]["control"]=={"type":"null"}
+  assert params["sandboxPolicy"]["type"]=="workspaceWrite" and params["sandboxPolicy"]["networkAccess"]
   with open(os.environ["FIXTURE_CODEX_ACTIONS"],"a") as f:f.write(json.dumps(params)+"\n")
   result={"turn":{"id":TURN}}
  else: raise RuntimeError(method)
