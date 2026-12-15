@@ -1,3 +1,4 @@
+import './fixture.mjs';
 import {describe,it,expect} from "vitest";
 import {externalizePreviewMedia,resolveMountedFile,resolvePreviewSource,resolvePreviewPath,publishPlayerBundle,publicOrigin,EXPORT_ROOT,versionPreviewMedia} from "../remote-assets.mjs";
 import {readFileSync,rmSync,writeFileSync,mkdirSync,mkdtempSync,symlinkSync,realpathSync} from "node:fs";

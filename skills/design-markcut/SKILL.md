@@ -33,10 +33,13 @@ a request for a new long prompt. An inquiry about how it works is not a trigger.
 3. Locate or invoke the existing Markcut Player using the standard
    markcut preview video.md or markcut.preview MCP workflow. File Server
    mounts and /files/<mount>/<relative> paths are unchanged. Do not
-   manufacture or require another hosted preview HTML or URL namespace.
+   manufacture or require a design.html or preview.html URL namespace.
+   The existing publisher supplies browserUrl under the standard
+   /files/markcut/revisions/ mount when a browser tab is needed. This is
+   only a static launcher for the shared Markcut Player, not another Player.
    A Markdown file URL is a file, not proof of a running Player. The MCP
    App iframe is also not proof of a WebHelm-managed browser tab.
-4. Verify the actual Player URL/tab on the selected WebHelm Node and
+4. Verify the actual Player URL/tab (browserUrl if published) on the selected WebHelm Node and
    user-aware Chrome Profile. A Native Preview requires the source to
    exist on that node; Neo Master's private path is not automatically
    available on Worknode. If no browser-reachable Player exists through

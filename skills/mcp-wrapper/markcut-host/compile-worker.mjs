@@ -1,6 +1,6 @@
 import {createHash} from "node:crypto";
-import {ensureVideoPreview} from "./preview.mjs";
-import {publishPreviewRevision} from "./remote-assets.mjs";
+import {ensureVideoPreview,getPreviewMedia} from "./preview.mjs";
+import {publishPreviewRevision,publishBrowserPlayerRevision} from "./remote-assets.mjs";
 import {writeOperation} from "./compile-operation.mjs";
 import {initializeHost} from "./runtime.mjs";
 const [root,id,path,requestedPath,sourceHash,reviewText]=process.argv.slice(2);
@@ -16,6 +16,9 @@ try{
  const result=await ensureVideoPreview(path,{onProgress:update,expectedSourceHash:sourceHash});
  update("publishing");
  publishPreviewRevision(requestedPath,{...result,requestedPath,...(review.title ? {title:review.title} : {})});
+ // Like Neo Mobile Review, give the shared Player a fully resolved media
+ // snapshot. versionPreviewMedia rewrites originals to normalized proxies.
+ publishBrowserPlayerRevision(path,result,getPreviewMedia(result.contentHash));
  // Markcut is a pure preview provider. The embedding host owns review delivery.
  writeOperation(id,{id,state:"ready",stage:"complete",startedAt,updatedAt:Date.now(),requestedPath,
    result:{...result,requestedPath,requestId:id,review,...(review.title ? {title:review.title} : {})}});

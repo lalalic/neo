@@ -7,11 +7,11 @@ import {RESOURCE_URI,TOOL_NAME,buildPreviewResourceResult} from '../preview.mjs'
 const root=dirname(fileURLToPath(import.meta.url));
 const source=(relative:string)=>readFileSync(join(root,'..',relative),'utf8');
 
-test('existing MCP Preview is the only host publication; no extra HTML route or URL',()=>{
+test('MCP and File Server browser artifacts run one shared Markcut Player; no extra route',()=>{
   const server=source('server.mjs');
   const compile=source('compile-operation.mjs');
   const assets=source('remote-assets.mjs');
-  expect(server).toContain('const payload=operation');
+  expect(server).toContain('const payload={...operation,browserUrl}');
   expect(server).toContain('ui: { resourceUri: RESOURCE_URI }');
   expect(server).not.toContain('previewPageUrl');
   expect(server).not.toContain('publishPreviewPage');
@@ -19,6 +19,8 @@ test('existing MCP Preview is the only host publication; no extra HTML route or 
   expect(server).not.toContain('previewUrl=');
   expect(compile).not.toContain('publishPreviewOperation');
   expect(assets).not.toContain('publishPreviewOperation');
+  expect(assets).toContain('export function publishBrowserPlayerPage(');
+  expect(assets).toContain('publishPlayerBundle(bundle,origin)');
   expect(assets).toContain('export function resolvePreviewPath(');
   expect(assets).toContain('export function publishPreviewRevision(');
   expect(RESOURCE_URI).toMatch(/^ui:\/\/markcut\//);

@@ -1,10 +1,10 @@
 import {readFileSync,mkdirSync,writeFileSync,existsSync,realpathSync,renameSync,copyFileSync,statSync} from "node:fs";
-import {join,resolve,sep,isAbsolute,extname} from "node:path";
+import {join,resolve,sep,isAbsolute,extname,basename} from "node:path";
 import {fileURLToPath} from "node:url";
 import {createHash} from "node:crypto";
 
 // Neo owns resource publication and URL conversion.
-import {EXPORT_ROOT,hostPublisher} from "./runtime.mjs";
+import {EXPORT_ROOT,hostPublisher,hostRuntime} from "./runtime.mjs";
 export {EXPORT_ROOT};
 const DATA_URI = /data:(image|audio|video)\/[a-z0-9.+-]+(?:;base64)?,[a-z0-9%+\/=._~!$&()*,:;@?-]+/gi;
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -296,4 +296,56 @@ export async function prunePublishedCache(hash) {
   }
   await Promise.all(variants.map(name=>rm(join(cache,name),{force:true})));
   await rm(join(EXPORT_ROOT,"generated",hash),{recursive:true,force:true});
+}
+
+// File Server's existing /files/markcut/ mount serves each video's published
+// browser artifact. This is the *same* Markcut Player JS as MCP + Neo Mobile;
+// do not create a design.html/preview.html route or modify source /files/ URLs.
+export function browserPlayerUrl(path,origin=publicOrigin()){
+  if(typeof path!=="string"||!isAbsolute(path)||extname(path).toLowerCase()!==".md")
+    throw Error("File Server Preview requires an absolute Markdown path");
+  const key=createHash("sha256").update(path).digest("hex");
+  return origin+"/files/markcut/revisions/"+key+".html";
+}
+export function publishBrowserPlayerPage(path,{
+  root=EXPORT_ROOT,origin=publicOrigin(),bundle=hostRuntime().player.playerBundlePath,
+  render=hostRuntime().player.buildFileServerPlayerHtml,
+}={}){
+  const url=browserPlayerUrl(path,origin);
+  const key=url.split("/").pop().slice(0,64);
+  const playerScriptUrl=publishPlayerBundle(bundle,origin);
+  const revisionDataUrl=origin+"/files/markcut/revisions/"+key+".browser.json";
+  const html=render({playerScriptUrl,revisionDataUrl});
+  const dir=join(root,"revisions");mkdirSync(dir,{recursive:true});
+  const target=join(dir,key+".html"),temp=target+"."+process.pid+".tmp";
+  if(!existsSync(target)||readFileSync(target,"utf8")!==html){
+    writeFileSync(temp,html,{mode:0o644});
+    renameSync(temp,target);
+  }
+  return url;
+}
+export function publishBrowserPlayerRevision(path,result,media,{
+  root=EXPORT_ROOT,origin=publicOrigin(),mount=resolveMountedFile,
+}={}){
+  const url=browserPlayerUrl(path,origin);
+  const key=url.split("/").pop().slice(0,64);
+  if(!/^[a-f0-9]{64}$/.test(result?.contentHash) ||
+     result.contentHash!==result.revisionId ||
+     !media?.compiled || !(media.compiled.root||media.compiled).type)
+    throw Error("Invalid compiled Markcut browser revision");
+  const payload={
+    revisionId:result.revisionId,contentHash:result.contentHash,
+    compiled:media.compiled,
+    ...(media.variants?{variants:media.variants}:{}),
+    ...(media.documents?{documents:media.documents}:{}),
+    path:mount(path,origin)||basename(path),
+    compiledUrl:result.compiledUrl,
+    review:{readonly:true,delivery:"text"},
+  };
+  const folder=join(root,"revisions");
+  mkdirSync(folder,{recursive:true});
+  const target=join(folder,key+".browser.json"),temp=target+"."+process.pid+".tmp";
+  writeFileSync(temp,JSON.stringify(payload),{mode:0o644});
+  renameSync(temp,target);
+  return url;
 }

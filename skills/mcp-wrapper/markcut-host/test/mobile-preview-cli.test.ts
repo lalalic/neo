@@ -1,3 +1,4 @@
+import './fixture.mjs';
 import {describe,it,expect} from 'vitest';
 import {parseEventPreviewOptions,buildReviewRequest,submitReview} from '../mobile-review-cli.mjs';
 
