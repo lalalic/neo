@@ -28,6 +28,17 @@ Evaluate at least:
 - test coverage and test results that are observable from the repository;
 - blocking issues that prevent approval.
 
+For an audiovisual artifact in the declared review scope, derive quality
+criteria from the durable Job objective, delivery requirements, audience and
+authored creative intent (including `instruction-sound`). Use Markcut Inspect
+as measurement evidence, not a quality verdict: `inspect --audio` provides
+signal and track measurements and optional A/B differences; `--music`
+provides source musical landmarks. Sample actual playback where required.
+Judge intentional silence, balance, dynamics, timing and picture in context;
+never infer creative approval from a fixed signal threshold or tool success.
+Record the applicable criterion, timed evidence and any necessary revision.
+This does not expand the immutable PR review scope or create a new gate.
+
 The Final Review obligation is the **whole durable Job objective**, not merely
 the changed code or release candidate. Artifact correctness or release
 readiness may pass while the Job objective remains incomplete.

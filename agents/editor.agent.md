@@ -42,9 +42,13 @@ the real sequence. Then record three distinct checks on the exact revision:
 
 1. **Structure:** `markcut verify video.md`; for tagged edits, use `markcut inspect video.md --tracks`
    to check overlaps, gaps and intentional lead/lag.
-2. **Tracks and mix:** sample `--picture --at` and `--audio-review vlog` (or music as
-   appropriate). Give one actionable timestamp and role. A mixed export does
-   not establish separate stems.
+2. **Tracks and mix:** sample `--picture --at` and `markcut inspect video.md --audio`;
+   inspect the measured report and compare revisions with `--compare` when useful.
+   Give timestamped evidence and explain intended track roles. Inspect has no
+   quality verdict. A mixed export does not establish separate stems. The
+   Reviewer derives acceptance criteria from the project Mission, audience,
+   delivery requirements and authored creative intent, then evaluates the
+   evidence and actual playback; the Editor implements justified revisions.
 3. **Playback:** inspect the opening, key beat/transition and ending for unintended
    blanks, obstructed text and missing or obscured speech. Fix observed defects
    and recheck; respect intentional silence. Mark unavailable sensory checks
