@@ -50,9 +50,42 @@ def request(port, path, body=None, auth=True, headers=None):
     try: return urllib.request.urlopen(req,timeout=10)
     except urllib.error.HTTPError as e:return e
 
+def write_codex_fixture(root):
+    # Native Orchestrator uses its own Codex app-server, never the WebHelm
+    # response event bus. Exercise the actual JSON-RPC transport with a fixture.
+    codex_actions=root/"codex-actions.jsonl"
+    codex=root/"codex";codex.write_text(r"""#!/usr/bin/env python3
+import json, os, sys
+from pathlib import Path
+THREAD="22222222-2222-4222-8222-222222222222"
+TURN="33333333-3333-4333-8333-333333333333"
+def send(value):
+ print(json.dumps(value),flush=True)
+for line in sys.stdin:
+ msg=json.loads(line)
+ method=msg.get("method")
+ if method=="initialized": continue
+ params=msg.get("params",{})
+ if method=="initialize": result={}
+ elif method in ("thread/start","thread/resume"): result={"thread":{"id":THREAD}}
+ elif method=="turn/start":
+  assert params["threadId"]==THREAD and params["effort"]=="medium"
+  assert params["model"]=="gpt-6.1-sol"
+  assert params["outputSchema"]["properties"]["control"]["anyOf"]
+  with open(os.environ["FIXTURE_CODEX_ACTIONS"],"a") as f:f.write(json.dumps(params)+"\n")
+  result={"turn":{"id":TURN}}
+ else: raise RuntimeError(method)
+ send({"jsonrpc":"2.0","id":msg["id"],"result":result})
+ if method=="turn/start":
+  reply={"schema":"neo.orchestrator.reply.v1","message":{"text":"mobile report","level":"info","needs":"none","jobId":None},"control":None}
+  send({"jsonrpc":"2.0","method":"item/completed","params":{"turnId":TURN,"item":{"type":"agentMessage","text":json.dumps(reply)}}})
+  send({"jsonrpc":"2.0","method":"turn/completed","params":{"turn":{"id":TURN,"status":"completed"}}})
+""");codex.chmod(0o700)
+    return codex,codex_actions
+
 def main(binary):
     with tempfile.TemporaryDirectory(prefix="neo-models-rust-") as tmp:
-        root=Path(tmp);home=root/"home";home.mkdir()
+        root=Path(tmp);home=root/"home";home.mkdir();(home/"Workspace").mkdir()
         state=root/"state";token=root/"token";token.write_text(TOKEN);token.chmod(0o600)
         actions=root/"actions.jsonl"
         fixture=root/"webhelm";fixture.write_text("""#!/usr/bin/env python3
@@ -87,6 +120,7 @@ elif args[:3]==["platform","run","chatgpt"]:
   print(json.dumps({"status":"submitted","thread_id":"fixture_thread_123","thread_url":"https://chatgpt.com/c/fixture_thread_123","verified_by":"fixture"}))
 else: sys.exit(2)
 """);fixture.chmod(0o700)
+        codex,codex_actions=write_codex_fixture(root)
         nats_port=free_port();port=free_port();prefix="test.models.native.job"
         with contextlib.ExitStack() as stack:
             log=stack.enter_context(open(root/"nats.log","w"))
@@ -100,6 +134,7 @@ else: sys.exit(2)
             env={**os.environ,"HOME":str(home),"NEO_MODELS_STATE_DIR":str(state),
                 "NEO_MODELS_TOKEN_FILE":str(token),"NEO_MODEL_GATEWAY_PORT":str(port),
                 "NEO_MODELS_WEBHELM_COMMAND":str(fixture),"FIXTURE_ACTIONS":str(actions),
+                "NEO_ORCHESTRATOR_CODEX_BIN":str(codex),"FIXTURE_CODEX_ACTIONS":str(codex_actions),
                 "EVENTS_BUS_NATS_URL":f"nats://127.0.0.1:{nats_port}","EVENTS_BUS_SUBJECT_PREFIX":prefix,
                 "EVENTS_BUS_CONFIG":str(root/"absent.json"),"NEO_MODEL_REPLY_EVENTS":"1",
                 "NEO_MODEL_HOLD_CHATGPT_SESSION":"1","NEO_MODEL_WEBHELM_PLATFORM":"chatgpt"}
@@ -270,27 +305,24 @@ else: sys.exit(2)
             assert request(port,"/orchestrator-chat/messages",msg,headers=hdr).status==202
             assert request(port,"/orchestrator-chat/messages",{**msg,"text":"different"},headers=hdr).status==409
             assert request(port,"/orchestrator-chat/attachments",chunk).status==400
-            rows=wait_action(9)
-            config=rows[8]["config"]
-            assert config["thread_id"]=="fixture_thread_123"
-            assert config["thinking_level"]=="instant"
-            assert len(config["file"])==1 and Path(config["file"][0]).read_bytes()==data,config
-            assert "mobile turn" in config["message"]
-            assert "5 MINUTES" not in config["enforcement_context"]
-            assert "neo.orchestrator.reply.v1" in config["enforcement_context"]
-            assert len(config["enforcement_context"].encode("utf-16-le"))//2<=1500
-            mobile_id=re.search(r"resp_[0-9a-f]{40}",config["enforcement_context"]).group()
-            envelope=json.dumps({"schema":"neo.orchestrator.reply.v1","message":{"text":"mobile report","level":"info","needs":"none"}})
-            publish(nats_port,"test.models.native",mobile_id,"reply.text",{"seq":1,"text":envelope})
-            publish(nats_port,"test.models.native",mobile_id,"reply.completed",{})
+            # The mobile turn reaches the local Codex fixture with its staged
+            # attachment and does not submit a WebHelm action or publish reply.*.
+            for _ in range(100):
+                if codex_actions.exists() and codex_actions.stat().st_size:break
+                time.sleep(.05)
+            params=json.loads(codex_actions.read_text().splitlines()[0])
+            assert "mobile turn" in params["input"][0]["text"]
+            attached=Path(params["input"][1]["path"])
+            assert attached.read_bytes()==data
+            assert len(wait_action(8))==8
             for _ in range(100):
                 pending=json.load(request(port,"/orchestrator-chat/pending?requestId="+rid))
                 item=pending["pending"][0]
                 if item["status"]=="completed":break
                 time.sleep(.05)
             assert item["status"]=="completed" and item["message"]["text"]=="mobile report",item
-            assert pending["accepted"] and len(wait_action(9))==9
-            print("PASS native Orchestrator queue, idempotency, verified attachments and private Responses transport",flush=True)
+            assert pending["accepted"] and len(wait_action(8))==8
+            print("PASS native Orchestrator queue, idempotency, verified attachments and isolated Codex transport",flush=True)
             with request(port,"/orchestrator-chat/events?cursor=0") as stream:
                 names=[]
                 while "event: message.completed" not in names:
@@ -302,8 +334,7 @@ else: sys.exit(2)
             assert request(port,"/orchestrator-chat/ack",{"deliveryId":item["deliveryId"]}).status==200
             pending=json.load(request(port,"/orchestrator-chat/pending?requestId="+rid))
             assert pending["accepted"] and not pending["pending"],pending
-            assert not Path(config["file"][0]).exists()
-            assert json.load(request(port,"/v1/responses/"+mobile_id))["output"]==[]
+            assert not attached.exists()
             assert request(port,"/v1/responses",{"model":"neo","input":"forged"},headers={"thread-id":CODEX,"x-neo-orchestrator-grant":"forged"}).status==403
             print("PASS native Orchestrator cursor replay, ACK privacy cleanup and forged grant rejection",flush=True)
             # A managed Resume is explicitly fenced by its exact Codex owner
@@ -314,27 +345,36 @@ else: sys.exit(2)
                 headers={**resumed_headers,"thread-id":"44444444-4444-4444-8444-444444444444"}).status==400
             resumed_body=turn("resume_fixture_one","resume this execution")
             resumed=json.load(request(port,"/v1/responses",resumed_body,headers=resumed_headers))["id"]
-            rows=wait_action(12)
-            assert [r["action"] for r in rows[9:12]]==["get_thread_state","stop_conversation","new-turn"],rows[9:12]
-            assert all(r["config"]["thread_id"]=="fixture_thread_123" for r in rows[9:12])
-            assert "resume this execution" in rows[11]["config"]["message"]
+            rows=wait_action(11)
+            assert [r["action"] for r in rows[8:11]]==["get_thread_state","stop_conversation","new-turn"],rows[8:11]
+            assert all(r["config"]["thread_id"]=="fixture_thread_123" for r in rows[8:11])
+            assert "resume this execution" in rows[10]["config"]["message"]
             publish(nats_port,"test.models.native",resumed,"reply.text",{"seq":1,"text":"resume takeover verified"})
             publish(nats_port,"test.models.native",resumed,"reply.completed",{})
             await_status(resumed,"completed")
             assert json.load(request(port,"/v1/responses",resumed_body,headers=resumed_headers))["id"]==resumed
             next_id=json.load(request(port,"/v1/responses",turn("resume_fixture_two","next user turn"),headers=resumed_headers))["id"]
-            assert wait_action(13)[12]["action"]=="new-turn"
+            assert wait_action(12)[11]["action"]=="new-turn"
             publish(nats_port,"test.models.native",next_id,"reply.text",{"seq":1,"text":"normal turn verified"})
             publish(nats_port,"test.models.native",next_id,"reply.completed",{})
             await_status(next_id,"completed")
             actions.with_suffix(".wrong-stop").touch()
             blocked_headers={**headers,"x-neo-resume-token":CODEX+":55555555-5555-4555-8555-555555555555"}
-            blocked=json.load(request(port,"/v1/responses",turn("resume_fixture_blocked","must not send"),headers=blocked_headers))["id"]
+            # The event bus may complete before the prior CLI Send receipt.
+            # Retry only an explicit pre-admission receipt fence, never an accepted Send.
+            for _ in range(100):
+                response=request(port,"/v1/responses",turn("resume_fixture_blocked","must not send"),headers=blocked_headers)
+                value=json.load(response)
+                if response.status==202:
+                    blocked=value["id"];break
+                assert response.status==400 and value["error"]["message"] in ("previous same-thread submission still awaiting receipt","same-thread recovery in progress; retry after receipt"),value
+                time.sleep(.03)
+            else: raise AssertionError("previous submission receipt never settled")
             failure=await_status(blocked,"failed")
             assert "stop outcome unverified" in failure["error"]["message"],failure
-            assert [r["action"] for r in wait_action(15)[13:]]==["get_thread_state","stop_conversation"]
+            assert [r["action"] for r in wait_action(14)[12:]]==["get_thread_state","stop_conversation"]
             assert request(port,"/v1/responses",turn("resume_fixture_no_repeat","must not resend"),headers=blocked_headers).status==400
-            assert len(wait_action(15))==15
+            assert len(wait_action(14))==14
             print("PASS explicit Resume fence, Stop before Send, once per invocation, unverified Stop blocks delivery",flush=True)
 
 

@@ -265,7 +265,7 @@ include `source=sprite`; existing Neo Mobile clients omit it and default to
 idempotency. `agents/sprite-orchestrator.agent.md` is injected as Codex
 *developer instructions*; its role is conversational and task delegation,
 not task implementation. Codex is configured with direct OpenAI provider, pinned
-`gpt-6.1-sol` and `model_reasoning_effort=low`. Generic `/v1` calls still use the existing
+`gpt-6.1-sol` and `model_reasoning_effort=medium`. Generic `/v1` calls still use the existing
 WebHelm model transport and retain their independent tests and release gate.
 Old Project/Thread mappings and durable request state are not deleted by the
 migration. Interrupted local turns become uncertain and are never replayed.
@@ -293,13 +293,13 @@ agent**, not a code or browser worker. Mac Sprite speech and Neo Mobile Chat
 submit the same **unaltered, natural-language user text**. There is no task
 mode selector or required `/research`, `/hotfix`, `/dev` prefix. Sol decides
 whether to answer directly, delegate read-only WebHelm Research, initiate a
-WebHelm autonomous Hotfix, or submit managed Relay Development. The native
+WebHelm autonomous Hotfix, or submit managed Relay development or other durable missions. The native
 dispatcher separately requires an affirmative owner action request; casual
 questions, brainstorming and ambiguous instructions never authorize a job.
 The older slash commands remain optional wire-compatible aliases.
 The Codex response schema allows only `control:null` or one typed `delegate`
-proposal, with `route=webhelm_research|webhelm_hotfix|relay_development`,
-`repository` null or a checked local Git basename. The model's own `jobId`
+proposal, with `route=webhelm_research|webhelm_hotfix|relay_development|relay_mission`,
+`repository` and `objective` null for WebHelm, or a verified local Git basename and conversation-derived requirements with testable acceptance for Relay. The model's own `jobId`
 **must be null**; only the Neo service supplies a receipt-proven ID.
 
 A separate native dispatch worker processes a persisted one-shot intent, so

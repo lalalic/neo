@@ -50,12 +50,14 @@ impl Delegator for Fixture {
 fn proposal(route: &str, repo: Value) -> String {
     json!({"schema":"neo.orchestrator.reply.v1",
         "message":{"text":"checking delegation","level":"info","needs":"none","jobId":null},
-        "control":{"type":"delegate","route":route,"repository":repo}})
+        "control":{"type":"delegate","route":route,"repository":repo,"objective":if route.starts_with("relay_") {json!("Implement the confirmed feature; verify the result.")} else {Value::Null}}})
     .to_string()
 }
 #[test]
 fn typed_control_requires_canonical_schema() {
     assert!(parse_envelope(&proposal("relay_development", json!("neox"))).is_ok());
+    assert!(parse_envelope(&proposal("relay_mission", json!("neox"))).is_ok());
+    assert!(parse_envelope(&proposal("relay_development", Value::Null)).is_err());
     assert!(parse_envelope(&proposal("webhelm_research", Value::Null)).is_ok());
     assert!(parse_envelope(&proposal("webhelm_hotfix", Value::Null)).is_ok());
     assert!(parse_envelope(&proposal("relay_development", json!("../../etc"))).is_err());
@@ -108,6 +110,14 @@ fn verified_relay_receipt_overrides_model_claim_and_is_idempotent_after_ack() {
     );
     let delivery = status["pending"][0]["deliveryId"].as_str().unwrap();
     o.ack(delivery).unwrap();
+    let acked = store::read(&dir.path().join("orchestrator/state.json"))
+        .unwrap()
+        .unwrap();
+    assert!(
+        acked["requests"]["mobile-dev-7788"]["delegation"]["control"]
+            .get("objective")
+            .is_none()
+    );
     o.submit(&msg).unwrap();
     assert!(!o.process_one().unwrap());
     assert_eq!(fake.called.lock().unwrap().len(), 1);

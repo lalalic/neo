@@ -27,6 +27,12 @@ fn sol_routes_natural_language_without_mode_prefixes() {
             Some("relay_development"),
             Some("neox"),
         ),
+        (
+            "请为 WebHelm 创建 Relay Job，多阶段研究浏览器自动化的可靠性、独立审查并交付报告",
+            Some("relay_mission"),
+            Some("webhelm"),
+        ),
+        ("请创建 Relay Job，开发一个新功能", None, None),
     ];
     for (user, expected, repository) in cases {
         let runner =
@@ -36,13 +42,21 @@ fn sol_routes_natural_language_without_mode_prefixes() {
         let reply = runner.run(&prompt, None, &[], &mut |_id| Ok(())).unwrap();
         let envelope = parse_envelope(&reply).unwrap();
         let actual_route = envelope["control"]["route"].as_str();
-        assert_eq!(actual_route, expected, "classification differs for {user}");
+        assert_eq!(
+            actual_route, expected,
+            "classification differs for {user}: {reply}"
+        );
         assert_eq!(
             envelope["control"]["repository"].as_str(),
             repository,
             "repository differs for {user}"
         );
         assert!(envelope["message"]["jobId"].is_null());
+        if repository.is_some() {
+            assert!(envelope["control"]["objective"]
+                .as_str()
+                .is_some_and(|s| !s.trim().is_empty()));
+        }
         println!(
             "PASS natural-language route {:?}, user_char_count={} (proposal only)",
             expected,

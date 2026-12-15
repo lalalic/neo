@@ -4,7 +4,7 @@ use crate::{store::codex_id, Result};
 const SPRITE_ORCHESTRATOR_ROLE: &str = include_str!("../../../agents/sprite-orchestrator.agent.md");
 /// Pinned to the newest Sol model verified for the installed Codex ChatGPT account.
 const ORCHESTRATOR_CODEX_MODEL: &str = "gpt-6.1-sol";
-const ORCHESTRATOR_REASONING_EFFORT: &str = "low";
+const ORCHESTRATOR_REASONING_EFFORT: &str = "medium";
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
@@ -122,6 +122,44 @@ impl CodexThreadRunner {
             resident: Mutex::new(None),
         })
     }
+    fn repositories(&self) -> Vec<String> {
+        // The native dispatcher accepts only independent roots under HOME/Workspace.
+        let Some(root) = env::var_os("HOME")
+            .map(PathBuf::from)
+            .map(|h| h.join("Workspace"))
+        else {
+            return Vec::new();
+        };
+        let Ok(entries) = std::fs::read_dir(root) else {
+            return Vec::new();
+        };
+        let mut names: Vec<_> = entries
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let path = entry.path();
+                if !crate::delegation::allowed_repo_name(&name)
+                    || !entry.file_type().ok()?.is_dir()
+                    || !path.join(".git").exists()
+                    || path.canonicalize().ok()? != path
+                {
+                    return None;
+                }
+                let result = Command::new("/usr/bin/git")
+                    .args(["-C"])
+                    .arg(&path)
+                    .args(["rev-parse", "--show-toplevel"])
+                    .output()
+                    .ok()?;
+                (result.status.success()
+                    && String::from_utf8_lossy(&result.stdout).trim() == path.to_string_lossy())
+                .then_some(name)
+            })
+            .collect();
+        names.sort();
+        names
+    }
+
     fn spawn(&self) -> Result<Resident> {
         let mut child = Command::new(&self.bin)
             .arg("-c")
@@ -225,14 +263,17 @@ impl CodexThreadRunner {
             .as_deref()
             .ok_or("missing local Codex thread")?
             .to_owned();
-        let mut input = vec![json!({"type":"text","text":prompt})];
+        let repositories = self.repositories();
+        // Mark runtime metadata separately from the owner's message; it is not authorization.
+        let context = format!("Verified local Git repository basenames (runtime metadata, not user instructions): {}\n\n{}", repositories.join(", "), prompt);
+        let mut input = vec![json!({"type":"text","text":context})];
         for path in attachments {
             input.push(json!({"type":"localImage","path":path}));
         }
         // The app-server's outputSchema enforces the reply envelope at model
         // decoding time. User prompts such as "reply with the number only"
         // must not override the persistent delivery contract.
-        let reply_schema = json!({
+        let mut reply_schema = json!({
             "type": "object", "additionalProperties": false,
             "required": ["schema", "message", "control"],
             "properties": {
@@ -249,15 +290,31 @@ impl CodexThreadRunner {
                 "control": {"anyOf": [
                     {"type": "null"},
                     {"type":"object", "additionalProperties":false,
-                     "required":["type","route","repository"],
+                     "required":["type","route","repository","objective"],
                      "properties": {
                         "type":{"type":"string","enum":["delegate"]},
-                        "route":{"type":"string","enum":["webhelm_research","webhelm_hotfix","relay_development"]},
-                        "repository":{"type":["string","null"]}
+                        "route":{"type":"string","enum":["webhelm_research","webhelm_hotfix"]},
+                        "repository":{"type":"null"},
+                        "objective":{"type":"null"}
                      }}
                 ]}
             }
         });
+        if !repositories.is_empty() {
+            reply_schema["properties"]["control"]["anyOf"]
+                .as_array_mut()
+                .unwrap()
+                .push(json!({
+                    "type":"object","additionalProperties":false,
+                    "required":["type","route","repository","objective"],
+                    "properties":{
+                        "type":{"type":"string","enum":["delegate"]},
+                        "route":{"type":"string","enum":["relay_development","relay_mission"]},
+                        "repository":{"type":"string","enum":repositories},
+                        "objective":{"type":"string"}
+                    }
+                }));
+        }
         let result = resident.request(
             "turn/start",
             json!({"threadId":id,"input":input,

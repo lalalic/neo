@@ -3,7 +3,7 @@ import contextlib, hashlib, json, os, socket, subprocess, sys, tempfile, threadi
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse,parse_qs
-from gateway_fixture import free_port,wait_port,request,TOKEN
+from gateway_fixture import free_port,wait_port,request,TOKEN,write_codex_fixture
 
 PREFIX="test.monitor.job"
 AT="2026-11-24T00:00:00.000Z"
@@ -31,7 +31,7 @@ def eventually(fn):
     raise AssertionError("fixture condition not reached")
 def main(binary):
     with tempfile.TemporaryDirectory(prefix="neo-relay-monitor-") as tmp, contextlib.ExitStack() as stack:
-        root=Path(tmp);home=root/"home";home.mkdir()
+        root=Path(tmp);home=root/"home";home.mkdir();(home/"Workspace").mkdir()
         state=root/"state";orch=state/"orchestrator";orch.mkdir(parents=True)
         (orch/"bootstrap-head.json").write_text(json.dumps({"projectId":"g-p-fixtureproject","threadId":"fixture_thread_123"}))
         monitor=state/"orchestrator-relay-events";monitor.mkdir()
@@ -54,7 +54,8 @@ def main(binary):
         threading.Thread(target=dashboard.serve_forever,daemon=True).start();stack.callback(dashboard.server_close);stack.callback(dashboard.shutdown)
         p=dashboard.server_port;nats=free_port();port=free_port()
         log=stack.enter_context(open(root/"nats.log","w"));broker=subprocess.Popen(["nats-server","-a","127.0.0.1","-p",str(nats)],stdout=log,stderr=log);stack.callback(stop,broker);wait_port(nats)
-        env={**os.environ,"HOME":str(home),"NEO_MODELS_STATE_DIR":str(state),"NEO_MODELS_TOKEN_FILE":str(token),"NEO_MODEL_GATEWAY_PORT":str(port),"EVENTS_BUS_NATS_URL":f"nats://127.0.0.1:{nats}","EVENTS_BUS_SUBJECT_PREFIX":PREFIX,"EVENTS_BUS_CONFIG":str(root/"absent.json"),"NEO_MODEL_REPLY_EVENTS":"0","NEO_ORCHESTRATOR_RELAY_EVENTS":"1","NEO_MODELS_RELAY_URL":f"http://127.0.0.1:{p}","EVENTS_BUS_API_URL":f"http://127.0.0.1:{p}"}
+        codex,codex_actions=write_codex_fixture(root)
+        env={**os.environ,"NEO_ORCHESTRATOR_CODEX_BIN":str(codex),"FIXTURE_CODEX_ACTIONS":str(codex_actions),"HOME":str(home),"NEO_MODELS_STATE_DIR":str(state),"NEO_MODELS_TOKEN_FILE":str(token),"NEO_MODEL_GATEWAY_PORT":str(port),"EVENTS_BUS_NATS_URL":f"nats://127.0.0.1:{nats}","EVENTS_BUS_SUBJECT_PREFIX":PREFIX,"EVENTS_BUS_CONFIG":str(root/"absent.json"),"NEO_MODEL_REPLY_EVENTS":"0","NEO_ORCHESTRATOR_RELAY_EVENTS":"1","NEO_MODELS_RELAY_URL":f"http://127.0.0.1:{p}","EVENTS_BUS_API_URL":f"http://127.0.0.1:{p}"}
         env.pop("NEO_MODELS_LEGACY_ORIGIN",None)
         log=stack.enter_context(open(root/"gateway.log","w"));server=subprocess.Popen([binary],env=env,stdout=log,stderr=log);stack.callback(stop,server);wait_port(port)
         def pending():return json.load(request(port,"/orchestrator-chat/pending"))["pending"]

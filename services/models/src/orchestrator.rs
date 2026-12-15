@@ -441,6 +441,15 @@ impl Orchestrator {
             for k in ["text", "message", "files", "attachments"] {
                 r.as_object_mut().unwrap().remove(k);
             }
+            // A conversation-derived Objective is private turn content too.
+            // Keep route, state and verified receipt for reconciliation only.
+            if let Some(control) = r
+                .get_mut("delegation")
+                .and_then(|d| d.get_mut("control"))
+                .and_then(Value::as_object_mut)
+            {
+                control.remove("objective");
+            }
             for e in s["events"].as_array_mut().ok_or("invalid events")? {
                 if e["requestId"] == request {
                     for k in ["message", "text", "level", "needs", "jobId"] {

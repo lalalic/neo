@@ -17,25 +17,32 @@ pub fn validate_control(value: &Value) -> Result<()> {
     let Some(obj) = value.as_object() else {
         return Err("invalid Orchestrator delegation proposal".into());
     };
-    if obj.len() != 3
-        || obj["type"] != "delegate"
+    if obj.len() != 4
+        || obj.get("type").and_then(Value::as_str) != Some("delegate")
         || obj
             .keys()
-            .any(|key| !["type", "route", "repository"].contains(&key.as_str()))
+            .any(|key| !["type", "route", "repository", "objective"].contains(&key.as_str()))
+        || !obj.contains_key("repository")
+        || !obj.contains_key("objective")
     {
         return Err("unknown Orchestrator control operation".into());
     }
     let route = obj["route"].as_str().ok_or("missing delegation route")?;
     let repo = &obj["repository"];
+    let objective = &obj["objective"];
     match route {
-        "webhelm_research" | "webhelm_hotfix" if repo.is_null() => {}
-        "relay_development" if repo.is_null() || repo.as_str().is_some_and(allowed_repo_name) => {}
-        _ => return Err("invalid delegation route or repository".into()),
+        "webhelm_research" | "webhelm_hotfix" if repo.is_null() && objective.is_null() => {}
+        "relay_development" | "relay_mission"
+            if repo.as_str().is_some_and(allowed_repo_name)
+                && objective
+                    .as_str()
+                    .is_some_and(|s| !s.trim().is_empty() && s.len() <= MAX_OBJECTIVE) => {}
+        _ => return Err("invalid delegation route, repository or objective".into()),
     }
     Ok(())
 }
 
-fn allowed_repo_name(v: &str) -> bool {
+pub(crate) fn allowed_repo_name(v: &str) -> bool {
     v.len() >= 2
         && v.len() <= 55
         && v.bytes()
@@ -58,6 +65,7 @@ pub fn explicitly_requested(raw: &str, route: &str) -> bool {
         "webhelm_research" => "/research ",
         "webhelm_hotfix" => "/hotfix ",
         "relay_development" => "/dev ",
+        "relay_mission" => "/job ",
         _ => return false,
     };
     if lower.starts_with('/') {
@@ -184,6 +192,14 @@ pub fn explicitly_requested(raw: &str, route: &str) -> bool {
         "let's ",
         "can you ",
         "could you ",
+        "yes, start ",
+        "yes, create ",
+        "yes, hotfix",
+        "ok, start ",
+        "ok, create ",
+        "好，开始",
+        "好，创建",
+        "确认创建",
     ];
     IMPERATIVE.iter().any(|head| lower.starts_with(head))
 }
@@ -339,9 +355,15 @@ impl NativeDelegator {
         }
         Ok(dir)
     }
-    fn relay(&self, id: &str, user_text: &str, repository: &str) -> Result<Receipt> {
+    fn relay(
+        &self,
+        id: &str,
+        user_text: &str,
+        repository: &str,
+        requirements: &str,
+    ) -> Result<Receipt> {
         let repo = self.repo(repository)?;
-        let objective = format!("# Neo Orchestrator development mission\n\n## Original owner request\n{user_text}\n\n## Repository / execution\n- Canonical independent Git root: {}\n- Source request ID: {id}\n- Do not change unrelated repositories or accounts.\n- Use ordinary Agents Relay Planner, workers, independent Final Review and merge gates; preserve existing owner approvals.\n\n## Acceptance criteria\n1. Analyze relevant project contracts and existing behavior before editing.\n2. Implement only requirements justified by the original request; preserve working behavior.\n3. Run focused tests and relevant real end-to-end verification; disclose unverified paths.\n4. Complete independent review/fix/test iterations, merge through Relay, verify deployment when in scope, and clean temporary artifacts.\n5. Report genuine Job/Task status and evidence; do not fabricate completion.\n",repo.display());
+        let objective = format!("# Neo Orchestrator managed mission\n\n## Original owner request (latest turn)\n{user_text}\n\n## Conversation-derived requirements and acceptance criteria\n{requirements}\n\n## Execution boundaries\n- Canonical independent Git root: {}\n- Source request ID: {id}\n- The requirements above are a proposal derived from the owner's conversation, not independent authorization. Preserve scope; do not infer permission for spending, publishing, destructive actions or other protected operations.\n- Use ordinary Agents Relay planning, workers, independent Final Review and applicable integration gates.\n- Report genuine status and evidence, and disclose unverified paths.\n",repo.display());
         let path = self.save_private(&format!("{id}.objective.md"), objective.as_bytes())?;
         let relay = self.relay_bin()?;
         let review_prompt = format!("Preflight-review {} against the original user request recorded in it. Verify completeness, ambiguity, scope, testable acceptance and future Final Review feasibility. Return PASS, CHANGE_REQUIRED or BLOCKED.",path.display());
@@ -417,11 +439,18 @@ impl Delegator for NativeDelegator {
         }
         match route {
             "webhelm_research" | "webhelm_hotfix" => self.webhelm(request_id, user_text, route),
-            "relay_development" => {
+            "relay_development" | "relay_mission" => {
                 let repo = control["repository"]
                     .as_str()
                     .ok_or("Specify the exact repository for development")?;
-                self.relay(request_id, user_text, repo)
+                self.relay(
+                    request_id,
+                    user_text,
+                    repo,
+                    control["objective"]
+                        .as_str()
+                        .ok_or("Missing confirmed mission requirements")?,
+                )
             }
             _ => Err("invalid route".into()),
         }
@@ -468,15 +497,18 @@ mod tests {
     #[test]
     fn only_allowlisted_routes_and_explicit_owner_commands() {
         assert!(validate_control(
-            &json!({"type":"delegate","route":"webhelm_research","repository":null})
+            &json!({"type":"delegate","route":"webhelm_research","repository":null,"objective":null})
         )
         .is_ok());
         assert!(validate_control(
-            &json!({"type":"delegate","route":"relay_development","repository":"neox"})
+            &json!({"type":"delegate","route":"relay_development","repository":"neox","objective":"Implement reliable chat; verify the user can send and receive."})
         )
         .is_ok());
+        assert!(validate_control(&json!({"type":"delegate","route":"relay_mission","repository":"neox","objective":"Research and compare results; deliver a reviewed report."})).is_ok());
+        assert!(validate_control(&json!({"type":"delegate","route":"relay_development","repository":null,"objective":"Implement feature."})).is_err());
+        assert!(validate_control(&json!({"type":"delegate","route":"relay_development","repository":"neox","objective":" "})).is_err());
         for v in [
-            json!({"type":"delete","route":"relay_development","repository":"neox"}),
+            json!({"type":"delete","route":"relay_development","repository":"neox","objective":"Implement reliable chat; verify the user can send and receive."}),
             json!({"type":"delegate","route":"relay_development","repository":"../neox"}),
             json!({"type":"delegate","route":"webhelm_research","repository":"neox"}),
             json!({"type":"delegate","route":"relay_development","repository":"neox","shell":"rm -rf /"}),
@@ -542,6 +574,12 @@ mod tests {
             "relay_development"
         ));
         assert!(!explicitly_requested("", "webhelm_research"));
+        assert!(!explicitly_requested("yes", "relay_mission"));
+        assert!(explicitly_requested("yes, create the job", "relay_mission"));
+        assert!(explicitly_requested(
+            "/job research and deliver",
+            "relay_mission"
+        ));
     }
     fn script(path: &std::path::Path, source: &str) {
         use std::os::unix::fs::PermissionsExt;
@@ -557,7 +595,7 @@ mod tests {
         script(&bin.join("webhelm"), "#!/bin/sh\n[ \"$1\" = platform ] || exit 7\n[ \"$4\" = new-thread ] || exit 7\necho '{\"status\":\"submitted\",\"thread_id\":\"01234567-89ab-4cde-8123-0123456789ab\",\"thread_url\":\"https://chatgpt.com/c/01234567-89ab-4cde-8123-0123456789ab\"}'\n");
         let directory = home.join("state");
         let d = NativeDelegator::new(home.clone(), directory.clone()).unwrap();
-        let request = json!({"type":"delegate","route":"webhelm_research","repository":null});
+        let request = json!({"type":"delegate","route":"webhelm_research","repository":null,"objective":null});
         let receipt = d
             .dispatch("test_request1", "/research 比较模型架构", &request)
             .unwrap();
@@ -593,7 +631,7 @@ mod tests {
         let script_file = bin.join("agents-relay");
         script(&script_file,&format!("#!/bin/sh\ncase \"$1 $2\" in\n 'review run') echo '{{\"verdict\":\"PASS\"}}';;\n 'job create') case \" $* \" in *' --preflight=true '*) echo '{{\"id\":\"777\"}}';; *) exit 19;; esac;;\n 'job show') echo '{{\"id\":\"777\",\"repository\":\"neox\",\"projectRoot\":\"{}\"}}';;\n *) exit 14;; esac\n",repo.display()));
         let d = NativeDelegator::new(home.clone(), home.join("state")).unwrap();
-        let request = json!({"type":"delegate","route":"relay_development","repository":"neox"});
+        let request = json!({"type":"delegate","route":"relay_development","repository":"neox","objective":"Implement reliable chat; verify the user can send and receive."});
         let receipt = d
             .dispatch("dev_test_777", "/dev 实现可靠聊天功能", &request)
             .unwrap();
@@ -602,6 +640,7 @@ mod tests {
         let content = fs::read_to_string(home.join("state/dev_test_777.objective.md")).unwrap();
         assert!(content.contains("/dev 实现可靠聊天功能"));
         assert!(content.contains("independent Final Review"));
+        assert!(content.contains("Implement reliable chat; verify the user can send and receive."));
         script(&script_file,"#!/bin/sh\ncase \"$1 $2\" in\n 'review run') echo '{\"verdict\":\"BLOCKED\"}';;\n 'job create') exit 99;;\n esac\n");
         assert!(d
             .dispatch("dev_test_blocked", "/dev 开发新功能", &request)
