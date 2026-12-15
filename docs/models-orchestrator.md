@@ -57,6 +57,24 @@ Authenticated owner routes (the public HTTPS facade uses the *same* paths):
 | `POST /orchestrator-chat/ack` | ACK terminal `deliveryId` **after** persisting the reply on the phone; scrub message/attachment data from operational state |
 | `GET /orchestrator-chat/health` | Redacted service readiness and queue counters; 503 if existing head mapping is not verified |
 
+## Named interactive video design intent
+
+The Orchestrator Chat alias **design-markcut <target>** (also **#design-markcut**,
+"Design Markcut <target>" or "进入 Markcut 设计模式") loads the
+discovered Neo Skill named design-markcut. This is an **immediate
+WebHelm Session/Markcut Preview** workflow, not an Agents Relay Job or
+a new ChatGPT thread. The Skill verifies the source video and working
+Neo Node/Profile, obtains a readonly Preview, then enters Split View only
+with the currently focused eligible user Tab. It reuses an existing
+verified Session, keeps the Session alive while design continues, and
+requires a positive design_mode.status result before claiming success.
+"exit design-markcut" exits only the task-owned Session. On older
+Chrome that lacks native Split View, report the limitation; the Preview
+player's window.markcutPreview bridge still supports playback context
+through WebHelm. This alias is injected in the compiled resident Codex
+developer role, so deployment of role changes requires rebuilding and
+restarting the Models service (preserving the existing thread mapping).
+
 ## Native Codex reply and client-delivery contract
 
 The Orchestrator processes **native Codex app-server** notifications:

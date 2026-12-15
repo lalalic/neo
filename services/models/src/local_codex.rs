@@ -462,6 +462,27 @@ impl ThreadRunner for CodexThreadRunner {
 mod tests {
     use super::*;
     #[test]
+    fn named_design_markcut_is_a_live_session_not_a_relay_job() {
+        let skill = include_str!("../../../skills/design-markcut/SKILL.md");
+        for phrase in [
+            "design-markcut",
+            "#design-markcut",
+            "Design Markcut",
+            "进入 Markcut 设计模式",
+        ] {
+            assert!(
+                ORCHESTRATOR_ROLE.contains(phrase),
+                "missing orchestrator trigger: {phrase}"
+            );
+        }
+        assert!(ORCHESTRATOR_ROLE.contains("execute its WebHelm Design"));
+        assert!(skill.contains("helpers.design_mode.enter()"));
+        assert!(skill.contains("helpers.design_mode.status()"));
+        assert!(skill.contains("window.markcutPreview"));
+        assert!(skill.contains("not a software hotfix, Relay Job"));
+        assert!(skill.contains("Do **not** stop a"));
+    }
+    #[test]
     fn job_receipt_requires_successful_readback_and_identity() {
         let mut item = json!({"status":"completed","exitCode":0,"command":"agents-relay job show --id 777","aggregatedOutput":"{\"id\":\"777\",\"repository\":\"neo\",\"projectRoot\":\"/tmp/neo\"}"});
         assert_eq!(verified_job_readback(&item).as_deref(), Some("777"));
