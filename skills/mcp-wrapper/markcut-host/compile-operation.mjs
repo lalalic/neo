@@ -3,7 +3,7 @@ import {randomUUID,createHash} from "node:crypto";
 import {mkdirSync,writeFileSync,renameSync,statSync,readFileSync,readdirSync,rmSync} from "node:fs";
 import {join} from "node:path";
 import {fileURLToPath} from "node:url";
-import {EXPORT_ROOT,publicOrigin,resolvePreviewPath,publishDesignOperation} from "./remote-assets.mjs";
+import {EXPORT_ROOT,publicOrigin,resolvePreviewPath,publishPreviewOperation} from "./remote-assets.mjs";
 import {validateMarkdownPath} from "./preview.mjs";
 import {hostRuntime} from "./runtime.mjs";
 const operationFolder=()=>join(EXPORT_ROOT,"operations");
@@ -39,7 +39,7 @@ export function startCompileOperation(path,review={delivery:"text"},selection={}
  cleanupOldOperations();
  const id=randomUUID(),startedAt=Date.now();
   writeOperation(id,{id,state:"compiling",stage:"queued",startedAt,requestedPath:path});
- publishDesignOperation(valid,id);
+ publishPreviewOperation(valid,id);
  const worker=fileURLToPath(new URL("./compile-worker.mjs",import.meta.url));
   const child=spawn(process.execPath,[worker,root,id,valid,path,sourceHash,JSON.stringify(review),...(selection.profilePath ? ["--profile",selection.profilePath] : []),...templateArguments(selection.cliOverrides)],{detached:true,stdio:"ignore"});
  child.on("error",e=>{

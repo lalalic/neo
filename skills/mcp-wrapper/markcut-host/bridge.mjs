@@ -2,8 +2,8 @@ export function buildPreviewBridgeScript() {
 return `
 const feedback=document.getElementById('feedback'),status=document.getElementById('status'),pathLabel=document.getElementById('path-label');
 let nextId=0,identity=null,busy=false,expectedPath=null,activePath=null,activeReview={delivery:"text"},expectedDelivery="text",expectedReadonly=false,submittedRevision=null,submission=null;
-const standaloneDesign=typeof location!=='undefined' && location.pathname.endsWith('/markcut/design.html');
-if(standaloneDesign){window.__markcutDesignMode=true;document.body.classList.add('markcut-design-mode');}
+const standalonePreview=typeof location!=='undefined' && location.pathname.endsWith('/markcut/preview.html');
+if(standalonePreview){window.__markcutHostedPreview=true;document.body.classList.add('markcut-hosted-preview');}
 
 const comments=[];
 let questions=[],questionAnswers={};
@@ -262,7 +262,7 @@ function reviewReadonly(readonly,message){
 }
 async function renderRevision(data){
  const generation=++renderGeneration;
- if(!standaloneDesign&&identity?.revisionId&&identity.revisionId!==data.revisionId)clearComments();
+ if(!standalonePreview&&identity?.revisionId&&identity.revisionId!==data.revisionId)clearComments();
  if(data.path){pathLabel.textContent=data.path;showVideoName(data.path,data.title||data.videoTitle);}
  if(!data.compiled&&!data.compiledUrl){status.textContent='Compiled scenes unavailable';return;}
  identity={requestId:data.requestId||data.operationId||data.revisionId,previewId:data.id,revisionId:data.revisionId,contentHash:data.contentHash};
@@ -325,7 +325,7 @@ async function initialize(){
  catch(e){status.textContent=e.message||'MCP initialization failed';}
 }
 async function submit(decision){
- if(standaloneDesign||busy||isViewOnly()||informationalView)return;
+ if(standalonePreview||busy||isViewOnly()||informationalView)return;
  if(document.getElementById(isQuestionMode()?'questions-submit':(decision==='approved'?'approve':'changes')).disabled){
   status.textContent='Review disabled for this revision or delivery configuration.';return;
  }
@@ -375,38 +375,27 @@ document.getElementById('approve').onclick=()=>submit('approved');
 document.getElementById('changes').onclick=()=>submit('changes_requested');
 redrawComments();
 updateDeliveryMode();
-if(standaloneDesign){
- // Readonly design draft notes, never submitted as Review.
- window.__markcutDesignNotes=()=>allComments();
- const query=new URLSearchParams(location.search);
- const rawPath=query.get('path'),source=query.get('source');
- const mountedValid=Boolean(rawPath && /^\\/files\\/(?!markcut\\/)[A-Za-z0-9_-]+\\/(?:[^/?#]+\\/)*[^/?#]+\\.md$/i.test(rawPath) &&
-    !rawPath.split('/').some(part=>part==='.'||part==='..'||part.startsWith('.')));
- const sourceValid=Boolean(source && /^[a-f0-9]{64}$/.test(source));
- // Exactly one mounted path or previously published source identity.
- if((mountedValid?1:0)+(sourceValid?1:0)!==1 || (rawPath && !mountedValid) || (source && !sourceValid)){
-   status.textContent='Invalid mounted or published design source.';
+if(standalonePreview){
+ // Preview notes stay local to this page and are never a formal Review.
+ window.__markcutPreviewNotes=()=>allComments();
+ const source=new URLSearchParams(location.search).get('source');
+ if(!source || !/^[a-f0-9]{64}$/.test(source)){
+   status.textContent='Invalid Preview source identity.';
  } else {
-  expectedPath=mountedValid?rawPath:null;
-  if(mountedValid)showVideoName(rawPath);
-  else showVideoName(null,'Published Markcut Preview');
+  showVideoName(null,'Published Markcut Preview');
   status.textContent='Waiting for Markcut compilation…';
-  const digestPromise=sourceValid?Promise.resolve(source):crypto.subtle.digest('SHA-256',new TextEncoder().encode(rawPath))
-   .then(bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join(''));
   async function matchesIdentity(value){
-   if(typeof value!=='string' || !value)return false;
-   if(mountedValid)return value===rawPath;
+   if(typeof value!=='string'||!value)return false;
    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
-   const key=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
-   return key===source;
+   return Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('')===source;
   }
-  const compileStatus=document.getElementById('design-compile-status');
-  async function refreshCompileStatus(hash){
+  const compileStatus=document.getElementById('preview-compile-status');
+  async function refreshCompileStatus(){
    const base=__MARKCUT_ORIGIN__+'/files/markcut/';
-   const latest=await fetch(base+'design-operations/'+hash+'.json',{cache:'no-store'});
+   const latest=await fetch(base+'preview-operations/'+source+'.json',{cache:'no-store'});
    if(!latest.ok){if(latest.status===404)compileStatus.textContent='';return;}
    const pointer=await latest.json();
-   if(!await matchesIdentity(pointer.requestedPath) || !/^[a-f0-9-]{36}$/.test(pointer.operationId))return;
+   if(!await matchesIdentity(pointer.requestedPath)||!/^[a-f0-9-]{36}$/.test(pointer.operationId))return;
    const response=await fetch(base+'operations/'+pointer.operationId+'.json',{cache:'no-store'});
    if(!response.ok)return;
    const operation=await response.json();
@@ -421,20 +410,19 @@ if(standaloneDesign){
    if(loading)return;
    loading=true;
    try{
-    const hash=await digestPromise;
-    const url=__MARKCUT_ORIGIN__+'/files/markcut/revisions/'+hash+'.json?time='+Date.now();
+    const url=__MARKCUT_ORIGIN__+'/files/markcut/revisions/'+source+'.json?time='+Date.now();
     const response=await fetch(url,{cache:'no-store'});
     if(!response.ok){if(!identity)status.textContent='Waiting for Markcut compilation…';return;}
     const data=await response.json();
     if(!await matchesIdentity(data.requestedPath) || !data.compiledUrl || typeof data.contentHash!=='string')return;
     const changed=!identity || identity.contentHash!==data.contentHash;
     if(changed){
-      window.__markcutDesignRestoreTime=Number(window.__markcutPlaybackContext?.timeSeconds)||0;
+      window.__markcutPreviewRestoreTime=Number(window.__markcutPlaybackContext?.timeSeconds)||0;
       await renderRevision({...data,review:{delivery:'text',readonly:true}});
     }
    }catch(error){status.textContent='Preview refresh failed: '+String(error?.message||error);}
    finally{
-    try{await refreshCompileStatus(await digestPromise);}
+    try{await refreshCompileStatus();}
     catch(error){compileStatus.textContent='Compile status unavailable: '+String(error?.message||error);}
     loading=false;
    }

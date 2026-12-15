@@ -35,16 +35,16 @@ a request for a new long prompt. An inquiry about how it works is not a trigger.
    with the verified absolute source path and `readonly:true` in an args file.
    Do not use the model's direct `markcut.preview` iframe as a substitute for
    the WebHelm Session. Reconcile existing operations before retrying, wait for
-   the **ready** receipt, verify `designUrl` and compiled source identity, and
-   confirm that the page loads. A `compiling` receipt is NOT a ready Preview.
-   Hosted Design Viewer supports both mounted Markdown and an opaque source
-   identity for an already published unmounted file; **never** expose a private
-   source directory through a new file mount just to make Split View work.
+   the **ready** receipt, verify the returned `previewUrl` and compiled source
+   identity, and confirm that the page loads. A `compiling` receipt is NOT a ready Preview.
+   The single hosted Markcut Preview page supports a stable source identity
+   for mounted and already published unmounted Markdown. **Never** expose a
+   private source directory through a new file mount just to enable Split View.
    If no hosted preview is available, use the native Preview on the selected
    Node only when a real local file exists there; never invent a URL.
 4. Start or reuse **one owned WebHelm Session** on that same Node/Profile
-   with the verified Preview URL. Discover current Sessions before creating
-   another. When the working Node is `work` or another remote Neo peer, use
+   with the verified `previewUrl` (not an MCP iframe or legacy design.html
+   URL). Discover current Sessions before creating another. When the working Node is `work` or another remote Neo peer, use
    `neo cluster invoke <node> exec -- run -- <webhelm CLI>` on that node,
    rather than running WebHelm on Neo Master. Make the **Preview** the leased
    managed Tab. Keep the user's existing ordinary Chat Tab untouched.
