@@ -19,6 +19,8 @@ export function markcutPublisher(app=neoAppData()){
  // Exact path-prefix allowlists prevent rewriting arbitrary external assets.
  const former=origin==='https://my.neo.qili2.com'
    ? ['https://neoy.qili2.com','https://neo.qili2.com',origin] : [origin];
+ // Legacy input-only URL migration: output is canonical /files/ and no
+ // /preview-files/ HTTP endpoint is exposed. remote-assets converts old links.
  for(const host of former){
   for(const route of ['/files/','/preview-files/']){
    rewrite[host+route+'_neoy/markcut/']=origin+route+'markcut/';

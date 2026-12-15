@@ -79,72 +79,53 @@ export function publishPlayerBundle(bundlePath, origin=publicOrigin()) {
   return origin+"/files/markcut/player/"+filename;
 }
 
-// Preview media URLs are a transport view, not the authored Markdown source.
-// Include a stable revision of the source file in their cache key. A CDN may
-// otherwise keep serving an old large original after the publisher activates a
-// smaller preview proxy under the same mounted source path.
-export function versionPreviewMedia(compiled, origin=publicOrigin(), mountedRoots=null, exportRoot=EXPORT_ROOT) {
-  const prefix=origin+"/preview-files/";
-  const originalPrefix=origin+"/files/";
+// Markcut Vision owns normalized asset selection. The publisher only resolves
+// source URLs against user-approved file mounts and provides an HTTPS address
+// for the already-existing proxy. Each media stream retains its original src
+// and gains an optional normalized field. No transport rewrite of src and no
+// File Server-specific /preview-files/ routing is required.
+export function versionPreviewMedia(compiled,origin=publicOrigin(),mountedRoots=null,exportRoot=EXPORT_ROOT){
   const mounts=mountedRoots||configuredMounts();
-  const versioned=(value)=>{
-    if(typeof value!=="string"||(!value.startsWith(prefix)&&!value.startsWith(originalPrefix)))return value;
-    let url;
-    try {url=new URL(value);}catch{return value;}
-    if(url.origin!==origin)return value;
-    // Old previews and generated snapshots used regular /files/ URLs, which
-    // bypassed the proxy entirely. Redirect only real video source URLs;
-    // /files/ still returns the original outside the Markcut preview tree.
-    if(url.pathname.startsWith("/files/")){
-      if(!/\.(?:mp4|mov|m4v|webm|png|jpe?g|heic|webp)$/i.test(url.pathname))return value;
-      const mount=url.pathname.slice("/files/".length).split("/")[0];
-      const generated=url.pathname.startsWith("/files/markcut/generated/");
-      if(!generated && (mount==="markcut" || typeof mounts[mount]!=="string"))return value;
-      url.pathname="/preview-files/"+url.pathname.slice("/files/".length);
-    }
-    if(!url.pathname.startsWith("/preview-files/"))return value;
-    const parts=url.pathname.slice("/preview-files/".length).split("/");
-    let mount,relative;
-    try {[mount,...relative]=parts.map(decodeURIComponent);}catch{return value;}
-    let fingerprint="unmounted";
-    if(/^[A-Za-z0-9_-]{1,64}$/.test(mount) && relative.length &&
-       relative.every(s=>s&&!s.startsWith(".")&&s!==".."&&!s.includes("/")&&!s.includes("\\"))){
-      try{
-        let root, pathParts;
-        if(mount==="markcut" && relative[0]==="generated" && relative.length>=3){
-          root=realpathSync(join(exportRoot,"generated"));
-          pathParts=relative.slice(1);
-        } else if(mount!=="markcut" && typeof mounts[mount]==="string"){
-          root=realpathSync(mounts[mount]);
-          pathParts=relative;
-        }
-        if(root && pathParts){
-          const source=realpathSync(resolve(root,...pathParts));
-          if(source.startsWith(root+sep)){
-            const stats=statSync(source);
-            fingerprint=`${stats.size}:${stats.mtimeMs}`;
-          }
-        }
-      }catch{}
-    }
-    const version=createHash("sha256").update("markcut-preview-proxy-v2\0")
-      .update(url.pathname).update("\0").update(fingerprint).digest("hex").slice(0,16);
-    url.searchParams.set("pv",version);
-    return url.href;
-  };
-  const walk=(value)=>{
-    if(typeof value==="string"){
-      if(value.includes("<video") && value.includes("src=")){
-        return value.replace(/(\bsrc\s*=\s*)(['"])(https:\/\/[^'"\n]+)\2/g,
-          (all,prefix,quote,uri)=>prefix+quote+versioned(uri)+quote);
-      }
-      return versioned(value);
-    }
-    if(Array.isArray(value))return value.map(walk);
-    if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,value.type==="alpha"&&k==="src"?v:walk(v)]));
+  const {normalizedMediaFile,withNormalizedStreams}=hostRuntime().normalizedMedia;
+  const repairLegacy=(value)=>{
+    if(typeof value==="string")return value.replace(/https:\/\/[^/\s"'<>\x60)]+\/preview-files\/[^\s"'<>\x60)]+/g,uri=>
+      uri.replace("/preview-files/","/files/").replace(/\?pv=[a-f0-9]{16}(?=$|#)/,""));
+    if(Array.isArray(value))return value.map(repairLegacy);
+    if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,repairLegacy(v)]));
     return value;
   };
-  return walk(rewritePublishedUrls(compiled));
+  const restored=repairLegacy(rewritePublishedUrls(compiled));
+  return withNormalizedStreams(restored,src=>{
+    if(typeof src!=="string"||!src.startsWith(origin+"/files/"))return null;
+    let url;
+    try{url=new URL(src);}catch{return null;}
+    if(url.origin!==origin||!url.pathname.startsWith("/files/"))return null;
+    const parts=url.pathname.slice("/files/".length).split("/").map(p=>{try{return decodeURIComponent(p);}catch{return "";}});
+    const [mount,...relative]=parts;
+    if(mount==="markcut"||!/^[A-Za-z0-9_-]{1,64}$/.test(mount)||!relative.length||
+       relative.some(p=>!p||p.startsWith(".")||p===".."||p.includes("/")||p.includes("\\")))return null;
+    const mountPath=mounts[mount];
+    if(typeof mountPath!=="string"||!isAbsolute(mountPath))return null;
+    let root,original;
+    try{
+      root=realpathSync(mountPath);
+      original=realpathSync(resolve(root,...relative));
+      if(!original.startsWith(root+sep))return null;
+    }catch{return null;}
+    const file=normalizedMediaFile(original);
+    if(!file)return null;
+    // The proxy is in the same media folder as its raw source. The File Server
+    // authorizes only manifest-selected normalized assets on ordinary /files/.
+    const proxyUrl=new URL(src);
+    proxyUrl.pathname=proxyUrl.pathname.slice(0,proxyUrl.pathname.lastIndexOf("/")+1)+
+      ".normalized/"+encodeURIComponent(basename(file));
+    proxyUrl.hash="";
+    proxyUrl.search="";
+    const stat=statSync(file);
+    const key=createHash("sha256").update(file+"\0"+stat.size+"\0"+stat.mtimeMs).digest("hex").slice(0,16);
+    proxyUrl.searchParams.set("pv",key);
+    return proxyUrl.href;
+  });
 }
 
 export function resolvePreviewSource(src,sourceDir,origin=publicOrigin(),mounts=null) {
@@ -176,15 +157,11 @@ export function externalizePreviewMedia(compiled,revisionId,origin=publicOrigin(
     if(!real.startsWith(root+sep)){if(alphaMask)throw Error("Alpha mask escapes preview source folder");return resolvePreviewSource(src,sourceDir,origin);}
     const cacheKey=alphaMask?"alpha:"+real:real;
     if(frozenPaths.has(cacheKey))return frozenPaths.get(cacheKey);
-    // Dedicated preview route lets host reuse normalized media proxies without changing video.md.
-    // If no proxy exists, host serves the original media at the same preview URL.
-    if(!alphaMask && /\.(mov|mp4|m4v|webm|png|jpe?g|heic|webp)$/i.test(real)) {
+    // Preserve the authored source URL. Markcut Vision separately chooses
+    // normalized media during publish; the Player selects it at preview time.
+    if(!alphaMask && /\.(mov|mp4|m4v|webm|png|jpe?g|heic|webp|wav|mp3|m4a|ogg)$/i.test(real)){
       const mounted=resolveMountedFile(real,origin);
-      if(mounted) {
-        const previewUrl=mounted.replace(origin+"/files/",origin+"/preview-files/");
-        frozenPaths.set(cacheKey,previewUrl);
-        return previewUrl;
-      }
+      if(mounted){frozenPaths.set(cacheKey,mounted);return mounted;}
     }
     const stats=statSync(real);
     if(!stats.isFile()||stats.size>512*1024*1024)throw new Error("Preview local media must be a file of at most 512 MB");
@@ -231,7 +208,7 @@ export function externalizePreviewMedia(compiled,revisionId,origin=publicOrigin(
     }
     if(Array.isArray(value))return value.map(replace);
     if(value&&typeof value==="object")return Object.fromEntries(Object.entries(value).map(([key,v])=>
-      [key,key==="src" && typeof v==="string" && !v.startsWith("data:")
+      [key,(key==="src"||key==="normalized") && typeof v==="string" && !v.startsWith("data:")
         ? snapshotSource(v,value.type==="alpha") : replace(v)]));
     return value;
   }

@@ -17,7 +17,8 @@ try{
  update("publishing");
  publishPreviewRevision(requestedPath,{...result,requestedPath,...(review.title ? {title:review.title} : {})});
  // Like Neo Mobile Review, give the shared Player a fully resolved media
- // snapshot. versionPreviewMedia rewrites originals to normalized proxies.
+ // snapshot. Markcut Vision attaches an explicit normalized field to each
+ // eligible media stream; the Player chooses it without modifying src.
  publishBrowserPlayerRevision(path,result,getPreviewMedia(result.contentHash));
  // Markcut is a pure preview provider. The embedding host owns review delivery.
  writeOperation(id,{id,state:"ready",stage:"complete",startedAt,updatedAt:Date.now(),requestedPath,

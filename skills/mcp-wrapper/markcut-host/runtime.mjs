@@ -19,12 +19,12 @@ export function markcutRoot(entry) {
 export async function initializeHost(entry,config=markcutPublisher()){
  const root=markcutRoot(entry);
  const load=path=>import(pathToFileURL(join(root,path)).href);
- const [compiler,player,fingerprint,profile,settings,maps]=await Promise.all([
+ const [compiler,player,fingerprint,profile,settings,maps,normalizedMedia]=await Promise.all([
   load('src/player/pipeline.mjs'),load('src/mcp/player-html.mjs'),
-  load('src/player/source-fingerprint.mjs'),load('src/cli-profile.mjs'),load('src/config.mjs'),load('src/mcp/map-footage.mjs'),
+  load('src/player/source-fingerprint.mjs'),load('src/cli-profile.mjs'),load('src/config.mjs'),load('src/mcp/map-footage.mjs'),load('src/vision/normalized-media.mjs'),
  ]);
  publisher=config;EXPORT_ROOT=config.exportRoot;
- runtime={root,compiler,player,fingerprint,review,profile,settings,maps,require:createRequire(join(root,'package.json'))};
+ runtime={root,compiler,player,fingerprint,review,profile,settings,maps,normalizedMedia,require:createRequire(join(root,'package.json'))};
  return runtime;
 }
 export function hostRuntime(){if(!runtime)throw Error('Initialize Neo Markcut host first');return runtime;}

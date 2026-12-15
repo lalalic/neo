@@ -60,8 +60,9 @@ describe('File Server browser preview reuses Neo Mobile Markcut Player',()=>{
    expect(payload.path).toBe('https://publisher.example.test/files/vlog/video.md');
    expect(payload.review).toEqual({readonly:true,delivery:'text'});
    expect(payload.compiled).toEqual(mobileMedia.compiled);
-   const rewritten=payload.compiled.root.children[0].children[0].src;
-   expect(rewritten).toMatch(/^https:\/\/publisher\.example\.test\/preview-files\/vlog\/run\/input\/media\/001\.mov\?pv=[a-f0-9]{16}$/);
+   const media=payload.compiled.root.children[0].children[0];
+   expect(media.src).toBe(original);
+   expect(media.normalized).toMatch(/^https:\/\/publisher\.example\.test\/files\/vlog\/run\/input\/media\/\.normalized\/001\.mp4\?pv=[a-f0-9]{16}$/);
    expect(snapshot.root.children[0].children[0].src).toBe(original);
    expect(readFileSync(source,'utf8')).toBe('# video\n');
   }finally{
