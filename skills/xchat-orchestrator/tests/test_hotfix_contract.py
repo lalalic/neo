@@ -59,11 +59,25 @@ class XChatHarnessContractTests(unittest.TestCase):
         self.assertIn("MCP already provides tools", BOOTSTRAP)
         self.assertIn("Load the selected `SKILL.md` only when relevant", BOOTSTRAP)
         self.assertIn("`name`, `description`, and `absolutePath`", BOOTSTRAP)
-        self.assertIn("`#skill-name`", BOOTSTRAP)
+        self.assertIn("`/skill-name [task]`", BOOTSTRAP)
+        self.assertIn("`#skill-name [task]` remains a compatibility alias", BOOTSTRAP)
         self.assertIn("Neo MCP already provides tools", CUSTOM)
         self.assertNotIn("Bearer", CUSTOM)
         self.assertNotIn("ASD-STE100", CUSTOM)
         self.assertNotIn("pm2", CUSTOM)
+
+
+    def test_slash_commands_are_agent_interpreted_without_platform_adapter(self):
+        self.assertIn("that actually reaches this chat", BOOTSTRAP)
+        self.assertIn("Platform-native slash commands may be intercepted", BOOTSTRAP)
+        self.assertIn("do not require platform UI adapters", BOOTSTRAP)
+        self.assertIn("`/skill skill-name [task]`", BOOTSTRAP)
+        self.assertIn("`/skills`", BOOTSTRAP)
+        self.assertIn("`/agents`", BOOTSTRAP)
+        self.assertIn("`/agent name [task]`", BOOTSTRAP)
+        self.assertIn("`neo agent list`", BOOTSTRAP)
+        self.assertIn("Selection does not impersonate a worker", BOOTSTRAP)
+        self.assertIn("Never guess unknown or ambiguous Skill/Agent names", BOOTSTRAP)
 
 
 if __name__ == "__main__":

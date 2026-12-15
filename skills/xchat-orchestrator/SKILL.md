@@ -19,7 +19,7 @@ At session start, follow `xchat-bootstrap.md`; **a normal chat needs no Project/
 
 ## Capability discovery
 
-At the start of each orchestration task, discover available skills with `neo skill list` for an unbound chat or `neo skill list --project <local_path>` for a verified task target. Target-local skills under `<local_path>/skills/` override shared/global skills for that target. Select auxiliary skills from their names and descriptions, then read only the relevant `SKILL.md` files before planning or delegating work. Do not assume a fixed skill set and do not preload every skill body. Explicit `#skill-name` selections from the user take precedence.
+At the start of each orchestration task, discover available skills with `neo skill list` for an unbound chat or `neo skill list --project <local_path>` for a verified task target. Target-local skills under `<local_path>/skills/` override shared/global skills for that target. Select auxiliary skills from their names and descriptions, then read only the relevant `SKILL.md` files before planning or delegating work. Do not assume a fixed skill set and do not preload every skill body. Follow the explicit selection syntax in `xchat-bootstrap.md`; a user-selected Skill takes precedence.
 
 ## Code exploration through Neo Shell
 
