@@ -376,28 +376,37 @@ document.getElementById('changes').onclick=()=>submit('changes_requested');
 redrawComments();
 updateDeliveryMode();
 if(standaloneDesign){
- // Agent reads draft notes in the shared tab; design notes are
- // never published as a review or sent to an MCP host.
+ // Readonly design draft notes, never submitted as Review.
  window.__markcutDesignNotes=()=>allComments();
- const rawPath=new URLSearchParams(location.search).get('path');
- // The browser can only address a public, mounted Markdown file. Never
- // expose a local absolute path, accept another origin, or query published preview assets.
- if(!rawPath || !/^\\/files\\/(?!markcut\\/)[A-Za-z0-9_-]+\\/(?:[^/?#]+\\/)*[^/?#]+\\.md$/i.test(rawPath) ||
-    rawPath.split('/').some(part=>part==='.'||part==='..'||part.startsWith('.'))){
-   status.textContent='Invalid design path: use a mounted /files/<mount>/video.md URL.';
+ const query=new URLSearchParams(location.search);
+ const rawPath=query.get('path'),source=query.get('source');
+ const mountedValid=Boolean(rawPath && /^\\/files\\/(?!markcut\\/)[A-Za-z0-9_-]+\\/(?:[^/?#]+\\/)*[^/?#]+\\.md$/i.test(rawPath) &&
+    !rawPath.split('/').some(part=>part==='.'||part==='..'||part.startsWith('.')));
+ const sourceValid=Boolean(source && /^[a-f0-9]{64}$/.test(source));
+ // Exactly one mounted path or previously published source identity.
+ if((mountedValid?1:0)+(sourceValid?1:0)!==1 || (rawPath && !mountedValid) || (source && !sourceValid)){
+   status.textContent='Invalid mounted or published design source.';
  } else {
-  expectedPath=rawPath;
-  showVideoName(rawPath);
+  expectedPath=mountedValid?rawPath:null;
+  if(mountedValid)showVideoName(rawPath);
+  else showVideoName(null,'Published Markcut Preview');
   status.textContent='Waiting for Markcut compilation…';
-  const digestPromise=crypto.subtle.digest('SHA-256',new TextEncoder().encode(rawPath))
+  const digestPromise=sourceValid?Promise.resolve(source):crypto.subtle.digest('SHA-256',new TextEncoder().encode(rawPath))
    .then(bytes=>Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join(''));
+  async function matchesIdentity(value){
+   if(typeof value!=='string' || !value)return false;
+   if(mountedValid)return value===rawPath;
+   const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value));
+   const key=Array.from(new Uint8Array(bytes),x=>x.toString(16).padStart(2,'0')).join('');
+   return key===source;
+  }
   const compileStatus=document.getElementById('design-compile-status');
   async function refreshCompileStatus(hash){
    const base=__MARKCUT_ORIGIN__+'/files/markcut/';
    const latest=await fetch(base+'design-operations/'+hash+'.json',{cache:'no-store'});
    if(!latest.ok){if(latest.status===404)compileStatus.textContent='';return;}
    const pointer=await latest.json();
-   if(pointer.requestedPath!==rawPath || !/^[a-f0-9-]{36}$/.test(pointer.operationId))return;
+   if(!await matchesIdentity(pointer.requestedPath) || !/^[a-f0-9-]{36}$/.test(pointer.operationId))return;
    const response=await fetch(base+'operations/'+pointer.operationId+'.json',{cache:'no-store'});
    if(!response.ok)return;
    const operation=await response.json();
@@ -417,10 +426,9 @@ if(standaloneDesign){
     const response=await fetch(url,{cache:'no-store'});
     if(!response.ok){if(!identity)status.textContent='Waiting for Markcut compilation…';return;}
     const data=await response.json();
-    if(data.requestedPath!==rawPath || !data.compiledUrl || typeof data.contentHash!=='string')return;
+    if(!await matchesIdentity(data.requestedPath) || !data.compiledUrl || typeof data.contentHash!=='string')return;
     const changed=!identity || identity.contentHash!==data.contentHash;
     if(changed){
-      // Preserve player context while React's existing player reloads its tree.
       window.__markcutDesignRestoreTime=Number(window.__markcutPlaybackContext?.timeSeconds)||0;
       await renderRevision({...data,review:{delivery:'text',readonly:true}});
     }

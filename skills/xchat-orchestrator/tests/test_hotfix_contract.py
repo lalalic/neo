@@ -67,6 +67,15 @@ class XChatHarnessContractTests(unittest.TestCase):
         self.assertNotIn("pm2", CUSTOM)
 
 
+    def test_design_markcut_opens_webhelm_not_inline_mcp_app(self):
+        skill = (ROOT.parents[1] / "skills/design-markcut/SKILL.md").read_text(encoding="utf-8")
+        self.assertIn("`/design-markcut`", BOOTSTRAP)
+        self.assertIn("A visible inline `markcut.preview` widget is **not** evidence", BOOTSTRAP)
+        self.assertIn("design_mode.enter()", BOOTSTRAP)
+        self.assertIn("neo cluster invoke", skill)
+        self.assertIn("Hosted Design Viewer supports both mounted Markdown", skill)
+        self.assertIn("Do not use the model's direct `markcut.preview` iframe", skill)
+
     def test_slash_commands_are_agent_interpreted_without_platform_adapter(self):
         self.assertIn("that actually reaches this chat", BOOTSTRAP)
         self.assertIn("Platform-native slash commands may be intercepted", BOOTSTRAP)

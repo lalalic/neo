@@ -6,7 +6,10 @@ description: Open or resume interactive Markcut video design in WebHelm Design M
 # Design Markcut — interactive preview mission
 
 **Intent:** design-markcut <video.md | capture directory | latest WebHelm demo>.
-Equivalent explicit natural language: "Design Markcut ...", "#design-markcut ...", "进入 Markcut 设计模式...".
+Equivalent explicit natural language: "Design Markcut ...", "/design-markcut ...",
+"#design-markcut ...", "进入 Markcut 设计模式...". A user's explicit
+"neo bootstrap again, then /design-markcut" is also a request to execute
+this Skill after bootstrap; do not treat it as an inline-preview-only request.
 This is a **live browser collaboration**, not a software hotfix, Relay Job,
 new ChatGPT thread, Review approval, generic design inspiration search, or
 a request for a new long prompt. An inquiry about how it works is not a trigger.
@@ -27,18 +30,26 @@ a request for a new long prompt. An inquiry about how it works is not a trigger.
    Check the installed webhelm and markcut Skills. Read WebHelm's
    references/design-mode.md and Markcut's
    references/preview-webmcp.md when available.
-3. Locate an existing valid readonly Markcut Design Preview for this video.md
-   or invoke neo mcp call markcut.preview with the verified absolute path
-   and readonly:true using an args file. Reconcile any existing operation
-   before retrying; await the **ready** receipt, verify its designUrl and
-   compiled source identity, and confirm the actual page loads. Do not confuse
-   a returned compiling receipt with a ready Preview. If the source is not
-   host-mounted, use a bounded local native markcut preview on the selected
-   Node instead of inventing a hosted URL.
+3. Locate an existing valid readonly Markcut Design Preview for this video.md,
+   or publish via the **Neo Master shell/CLI** `neo mcp call markcut.preview`
+   with the verified absolute source path and `readonly:true` in an args file.
+   Do not use the model's direct `markcut.preview` iframe as a substitute for
+   the WebHelm Session. Reconcile existing operations before retrying, wait for
+   the **ready** receipt, verify `designUrl` and compiled source identity, and
+   confirm that the page loads. A `compiling` receipt is NOT a ready Preview.
+   Hosted Design Viewer supports both mounted Markdown and an opaque source
+   identity for an already published unmounted file; **never** expose a private
+   source directory through a new file mount just to make Split View work.
+   If no hosted preview is available, use the native Preview on the selected
+   Node only when a real local file exists there; never invent a URL.
 4. Start or reuse **one owned WebHelm Session** on that same Node/Profile
    with the verified Preview URL. Discover current Sessions before creating
-   another. Make the **Preview** the leased managed Tab. Keep the user's
-   existing ordinary Chat Tab untouched.
+   another. When the working Node is `work` or another remote Neo peer, use
+   `neo cluster invoke <node> exec -- run -- <webhelm CLI>` on that node,
+   rather than running WebHelm on Neo Master. Make the **Preview** the leased
+   managed Tab. Keep the user's existing ordinary Chat Tab untouched.
+   Verify the same Chrome profile has a focused, eligible *ordinary user*
+   Tab before Split View. No ChatGPT tab may be guessed or moved by the agent.
 
 ## Open the actual Design Mode
 
@@ -60,6 +71,9 @@ Tab; the old-Chrome player context bridge still works.
 Persist the Session ID in the orchestrator's task context (not a shared
 hardcoded config). On repeated design-markcut for the same valid Session,
 reuse it and call status instead of duplicating tabs or sessions.
+A Markcut MCP iframe opened inside ChatGPT is **not** WebHelm Design Mode.
+Continue after preview publication to run the WebHelm helper; if it cannot
+enter, state the exact verified blocker rather than saying “opened”.
 Only claim "Design Mode open" after positive status. Do **not** stop a
 successfully opened Session at the end of the orchestrator turn: Session
 Stop would unsplit the user Tabs. On a failed setup, stop only the Session

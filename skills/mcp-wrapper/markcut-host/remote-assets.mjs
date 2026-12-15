@@ -246,14 +246,16 @@ export function publishDesignOperation(path,operationId,{
   root=EXPORT_ROOT,origin=publicOrigin(),mount=resolveMountedFile,
 }={}) {
   const mounted=mount(path,origin);
-  if(!mounted)return;
-  const canonical=new URL(mounted).pathname;
+  const identities=[path];
+  if(mounted)identities.push(new URL(mounted).pathname);
   const dir=join(root,"design-operations");
-  const key=createHash("sha256").update(canonical).digest("hex");
   mkdirSync(dir,{recursive:true});
-  const target=join(dir,key+".json"),temp=target+"."+process.pid+".tmp";
-  writeFileSync(temp,JSON.stringify({requestedPath:canonical,operationId}),{mode:0o644});
-  renameSync(temp,target);
+  for(const identity of new Set(identities)){
+    const key=createHash("sha256").update(identity).digest("hex");
+    const target=join(dir,key+".json"),temp=target+"."+process.pid+".tmp";
+    writeFileSync(temp,JSON.stringify({requestedPath:identity,operationId}),{mode:0o644});
+    renameSync(temp,target);
+  }
 }
 
 export function publishPreviewRevision(requestedPath,payload,{

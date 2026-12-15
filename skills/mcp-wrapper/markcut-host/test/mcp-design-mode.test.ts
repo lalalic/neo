@@ -14,13 +14,17 @@ const hash='a'.repeat(64);
 const digest='b'.repeat(64);
 
 describe('NeoY standalone Markcut design mode',()=>{
- it('returns a viewer URL only for an existing mounted video.md',()=>{
+ it('returns a mounted viewer URL or an opaque published preview identity',()=>{
   const origin='https://publisher.example.test';
   const file='/mounted/vlog/video.md';
   const url=designViewerUrl(file,origin,()=>origin+'/files/vlog/video.md');
   expect(new URL(url!).searchParams.get('path')).toBe('/files/vlog/video.md');
   expect(url).not.toMatch(/session|revision|review/);
-  expect(designViewerUrl(file,origin,()=>null)).toBeNull();
+  const unmounted=designViewerUrl(file,origin,()=>null);
+  expect(new URL(unmounted!).searchParams.get('source')).toBe(createHash('sha256').update(file).digest('hex'));
+  expect(unmounted).not.toContain(file);
+  expect(new URL(unmounted!).searchParams.has('path')).toBe(false);
+  expect(()=>designViewerUrl('relative.md',origin,()=>null)).toThrow();
   expect(()=>designViewerUrl(file,origin,()=>origin+'/files/markcut/cache/evil.md')).toThrow();
   expect(()=>designViewerUrl(file,origin,()=>origin+'/files/vlog/../secret.md')).toThrow();
  });
@@ -41,7 +45,22 @@ describe('NeoY standalone Markcut design mode',()=>{
    const operationId='12345678-1234-1234-1234-123456789abc';
    publishDesignOperation(caller,operationId,{root,origin:'https://publisher.example.test',mount:()=> 'https://publisher.example.test'+canonical});
    expect(JSON.parse(await readFile(join(root,'design-operations',key(canonical)+'.json'),'utf8'))).toEqual({requestedPath:canonical,operationId});
+   expect(JSON.parse(await readFile(join(root,'design-operations',key(caller)+'.json'),'utf8'))).toEqual({requestedPath:caller,operationId});
    expect(JSON.parse(await readFile(join(root,'revisions',key(canonical)+'.json'),'utf8'))).toEqual(mounted);
+  }finally{await rm(root,{recursive:true,force:true});}
+ });
+ it('keeps a published unmounted source in the readonly revision and operation indexes',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'markcut-unmounted-design-'));
+  const source='/private/capture/webhelm-video.md',origin='https://publisher.example.test';
+  const key=createHash('sha256').update(source).digest('hex');
+  try{
+   const url=designViewerUrl(source,origin,()=>null);
+   expect(new URL(url!).searchParams.get('source')).toBe(key);
+   publishPreviewRevision(source,{requestedPath:source,path:source,contentHash:hash,
+    compiledUrl:origin+'/files/markcut/cache/'+hash+'.json'}, {root,origin,mount:()=>null});
+   publishDesignOperation(source,'12345678-1234-1234-1234-123456789abc',{root,origin,mount:()=>null});
+   expect(JSON.parse(await readFile(join(root,'design-operations',key+'.json'),'utf8'))).toEqual({requestedPath:source,operationId:'12345678-1234-1234-1234-123456789abc'});
+   expect(JSON.parse(await readFile(join(root,'revisions',key+'.json'),'utf8')).contentHash).toBe(hash);
   }finally{await rm(root,{recursive:true,force:true});}
  });
  it('publishes the same player without creating a second viewer',async()=>{
@@ -65,8 +84,8 @@ describe('NeoY standalone Markcut design mode',()=>{
   expect(viewer).not.toContain('spawn(');
   expect(viewer).not.toContain('SIGINT');
  });
- it('loads and refreshes the original player without MCP initialize or review messages',async()=>{
-  const path='/files/vlog/video.md';
+ it.each(['mounted','published'])('loads and refreshes %s Preview without MCP host or review messages',async(mode)=>{
+  const path=mode==='mounted'?'/files/vlog/video.md':'/private/webhelm/video.md';
   let current=hash;
   const operationId='12345678-1234-1234-1234-123456789abc';
   let operationState='ready';
@@ -91,7 +110,7 @@ describe('NeoY standalone Markcut design mode',()=>{
    if(url.includes('/cache/'))return {ok:true,json:async()=>({width:640,height:360,fps:30,children:[]})};
    throw Error('Unexpected URL '+url);
   };
-  const context=vm.createContext({window,document,location:{pathname:'/files/markcut/design.html',search:'?path='+encodeURIComponent(path)},
+  const context=vm.createContext({window,document,location:{pathname:'/files/markcut/design.html',search:mode==='mounted'?'?path='+encodeURIComponent(path):'?source='+createHash('sha256').update(path).digest('hex')},
    fetch,crypto:webcrypto,TextEncoder,URL,URLSearchParams,setTimeout,clearTimeout,CustomEvent:class {type:string;detail:any;
     constructor(type:string,options:any){this.type=type;this.detail=options.detail;}}});
   vm.runInContext(buildPreviewBridgeScript().replaceAll('__MARKCUT_ORIGIN__',JSON.stringify('https://publisher.example.test')),context);
