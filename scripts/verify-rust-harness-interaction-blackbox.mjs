@@ -88,7 +88,7 @@ try{
     await check('Live Neo.app readonly audio Preview reaches ready/complete',async()=>{
       const f=join(base,'preview.json');jsonFile(f,{path:audio,title:'Rust CLI readonly audio fixture',readonly:true});const r=await cli(['mcp','call','markcut.preview','--args-file',f]);ok(r);const receipt=data(r).structuredContent;assert.equal(receipt.review.readonly,true);assert.match(receipt.operationId,/^[0-9a-f-]+$/i);
       const deployment=join(process.env.NEO_HOME??join(homedir(),'.neo'),'data','app','deployment.json');const config=existsSync(deployment)?JSON.parse(readFileSync(deployment,'utf8')):{};const port=config.mcpPort===9224?6767:(config.mcpPort??6767);
-      const url='http://127.0.0.1:'+port+'/files/_neoy/markcut/operations/'+receipt.operationId+'.json';let finished;
+      const url='http://127.0.0.1:'+port+'/files/markcut/operations/'+receipt.operationId+'.json';let finished;
       for(let i=0;i<50;i++){try{const response=await fetch(url,{signal:AbortSignal.timeout(2000)});if(response.ok){const result=await response.json();if(result.state==='failed')throw Error('Preview compilation failed');if(result.state==='ready'){finished=result;break}}}catch(e){if(e.message==='Preview compilation failed')throw e}await wait(250)}
       assert.ok(finished,'Preview ready receipt not observed');assert.equal(finished.stage,'complete');assert.ok(finished.result);
     });

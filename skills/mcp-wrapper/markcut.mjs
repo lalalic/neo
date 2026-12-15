@@ -12,6 +12,7 @@ import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {startStdioProxy} from './stdio-proxy.mjs';
 import {neoAppData} from './app-data.mjs';
+import {markcutPublisherEnv} from './markcut-publisher.mjs';
 // Neo owns orchestration; Neo.app owns the durable Review REST service.
 // All review operations use HTTP REST, never the Agent MCP Tool surface.
 export function reviewNotifyURL({portFile=join(neoAppData(),'deployment.json'),
@@ -258,7 +259,7 @@ export function startMarkcutWrapper(upstream,options={}){
     child.on('error',error=>{process.stderr.write('Neo Preview recovery: '+error.message+'\n');});
     child.unref();
   }
-  return startStdioProxy({command:upstream,args:options.args||[],toolName:'markcut.preview',
+  return startStdioProxy({command:upstream,args:options.args||[],env:markcutPublisherEnv(),toolName:'markcut.preview',
     description:'Neo-hosted generic Markcut preview. Neo Wrapper handles Relay review binding; Markcut only compiles and delivers caller-supplied event templates.',
     localTools:[{definition:acquireTool,call:acquireCall}],
     aliasName:'review.preview',aliasDescription:'Show a view-only media preview or request human review for the current Relay Task execution. Called by agents-relay review interactive CLI; never commits Git.',
@@ -318,7 +319,7 @@ export async function relayControl(command,fields,{exec=runFile}={}){
 }
 
 export const operationsDirectory=()=>process.env.NEOY_MARKCUT_OPERATIONS_DIR ||
-  join(neoAppData(),'exports','_neoy','markcut','operations');
+  join(neoAppData(),'exports','markcut','operations');
 export const deliveryDirectory=()=>process.env.NEOY_PREVIEW_DELIVERY_DIR ||
   join(neoAppData(),'apns','preview-requests');
 function deliveryRecord(id,directory){if(!UUID.test(id))throw new Error('Invalid operation ID');return join(directory,id+'.json');}
@@ -501,6 +502,12 @@ if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
     for await(const part of process.stdin){input+=part;if(input.length>65536)throw Error('Review request too large');}
     const result=await notifyReview(JSON.parse(input));
     process.stdout.write(JSON.stringify(result)+'\n');
+  }else if(process.argv[2]==='cli'){
+    const cli=process.argv[3]||'/opt/homebrew/bin/markcut';
+    if(!isAbsolute(cli))throw Error('Markcut CLI must be an absolute path');
+    const child=spawn(cli,process.argv.slice(4),{stdio:'inherit',env:markcutPublisherEnv()});
+    child.on('error',error=>{console.error(error.message);process.exitCode=1;});
+    child.on('exit',code=>{process.exitCode=code??1;});
   }else if(process.argv[2]==='--federation'){
     const upstream=process.argv[3]||process.env.NEO_MARKCUT_MCP_SERVER;
     process.stdout.write(JSON.stringify(federationConfiguration({upstream}),null,2)+'\n');

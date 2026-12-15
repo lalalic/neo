@@ -3,10 +3,10 @@ import {spawn} from 'node:child_process';
 import readline from 'node:readline';
 import {randomUUID} from 'node:crypto';
 
-export function startStdioProxy({command,args=[],toolName,wrapCall,description,aliasName,aliasDescription,aliasInputSchema,transformAlias,extraAliases=[],localTools=[],stdin=process.stdin,stdout=process.stdout}) {
+export function startStdioProxy({command,args=[],toolName,wrapCall,description,aliasName,aliasDescription,aliasInputSchema,transformAlias,extraAliases=[],localTools=[],env=process.env,stdin=process.stdin,stdout=process.stdout}) {
   if(!command||typeof command!=='string'||!command.startsWith('/'))throw Error('MCP upstream command must be absolute');
   const aliases=[...(aliasName?[{name:aliasName,description:aliasDescription,inputSchema:aliasInputSchema,transform:transformAlias}]:[]),...extraAliases];
-  const child=spawn(command,args,{stdio:['pipe','pipe','inherit'],env:process.env});
+  const child=spawn(command,args,{stdio:['pipe','pipe','inherit'],env});
   const pending=new Map();
   const send=message=>stdout.write(JSON.stringify(message)+'\n');
   const requestChild=message=>new Promise((resolve,reject)=>{

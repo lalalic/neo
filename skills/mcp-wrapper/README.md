@@ -47,3 +47,19 @@ it is consumed by the phone and does not initiate a review or compile.
 the authenticated Neo MCP gateway; the phone ACKs after local persistence.
 The standalone Markcut CLI delivers via the installed wrapper's `deliver`
 command, not via a separate Review REST endpoint.
+
+## Independent publisher integration
+
+The wrapper supplies `MARKCUT_PUBLIC_ORIGIN`, `MARKCUT_EXPORT_ROOT`,
+`MARKCUT_MOUNTS_FILE`, `MARKCUT_URL_REWRITES` and `MARKCUT_REVIEW_ADAPTER`.
+Markcut does not read Neo configuration or discover Neo. Neo publishes the
+ordinary `markcut` mount at `/files/markcut/`, and the generated media uses
+the generic preview-file route. The retired namespace is not an alias.
+
+For terminal hosted review, explicitly run the host adapter:
+```sh
+node /absolute/path/to/skills/mcp-wrapper/markcut.mjs cli /absolute/path/to/markcut preview video.md --delivery event --event-template event.json
+```
+Plain native Markcut preview needs no host and does not notify a phone.
+The offline migration `migrate-markcut-exports.mjs` defaults to dry-run;
+`--apply` requires a new private backup directory under app/migration-backups.

@@ -16,7 +16,7 @@ test('wrapper uses canonical app storage with no legacy directory',()=>{
   writeFileSync(join(home,'layout-v1'),'1\n');
   writeFileSync(join(home,'data','app','deployment.json'),JSON.stringify({mcpPort:18888}));
   assert.equal(neoAppData(),join(home,'data','app'));
-  assert.equal(operationsDirectory(),join(home,'data','app','exports','_neoy','markcut','operations'));
+  assert.equal(operationsDirectory(),join(home,'data','app','exports','markcut','operations'));
   assert.equal(deliveryDirectory(),join(home,'data','app','apns','preview-requests'));
   assert.equal(defaultDirectory(),deliveryDirectory());
   assert.equal(reviewNotifyURL({override:null}),'http://127.0.0.1:18888/mobile/notify');
