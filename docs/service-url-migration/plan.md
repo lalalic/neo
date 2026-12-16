@@ -1,5 +1,5 @@
 # Implementation Plan — Unified Service URLs
-Source: [spec.md](spec.md) | [canonical contract](../../docs/service-url-architecture.md)
+Source: [spec.md](spec.md) | [canonical contract](../service-url-architecture.md)
 Execution: isolated `hotfix/service-url-20261211` worktree per repo; no Relay Job. Direct final cutover, no legacy route maintenance.
 
 ## Architecture lens

@@ -11,4 +11,6 @@ Run from the Neo repository root after building the indicated native binary. The
 - `verify-rust-harness-reliability-blackbox.mjs`: release binary fault injection.
 - `verify-rust-relay-isolated.mjs /absolute/agents-relay/repo`: disposable Relay integration, with optional terminal/reliability modes.
 
-For example: `node crates/neo-cli/tests/acceptance/verify-rust-harness-cli-blackbox.mjs --isolated-only`. The migration acceptance contracts in `specs/003-neo-harness-rust-port/contracts/` document prerequisites and historical evidence.
+For example: `node crates/neo-cli/tests/acceptance/verify-rust-harness-cli-blackbox.mjs --isolated-only`. The migration acceptance contracts in `crates/neo-cli/docs/contracts/` document prerequisites and historical evidence.
+
+The original Rust-port Spec Kit snapshot is available in Git history. Use these current owner-local test drivers and the referenced contracts for release checks; retained acceptance evidence is dated, not proof of the current build. Isolated write-path E2E and real Docker/provider/relay live acceptance remain separate gates when relevant. No paid provider run without explicit authorization.

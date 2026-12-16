@@ -216,4 +216,4 @@ receipt. See [E2E fixture details](e2e/README.md).
 
 CI additionally runs the single-Dockerfile container smoke suite via
 [Neo Compute tiny Dockerfile E2E](../../.github/workflows/neo-compute-e2e.yml) on GPU-related
-commits, covering both `batch` and `web` without provider credentials or cost.
+commits, covering both `batch` and `web` without provider credentials or cost. For changes to the native runtime or wrapper, verify the Linux/amd64 static build and real Docker batch/web gate before release; local macOS tests and dry-runs alone do not establish container parity.

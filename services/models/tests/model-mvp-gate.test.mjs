@@ -37,9 +37,12 @@ test('live gate fails before any Codex request without matching candidate eviden
   assert.match(failed.stderr,/candidate evidence does not contain all three MVP passes/);
 });
 
-test('MVP2 gate contains no speculative repeat Enter on pending second Turn',()=>{
+test('MVP2 gate resumes the exact native UUID once and verifies exactly two Gateway responses',()=>{
   const source=requireSource();
-  assert.match(source,/Exactly one Enter per Turn/);
+  assert.match(source,/def native_two_turns\(/);
+  assert.match(source,/\x27exec\x27, \x27resume\x27/);
+  assert.match(source,/thread_uuid, p2/);
+  assert.match(source,/if len\(responses\) != 2:/);
   assert.doesNotMatch(source,/retries\s*</);
   assert.match(source,/validate_native_turn_count\(state, s1\['id'\], started_ms\)/);
 });

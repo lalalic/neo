@@ -1,7 +1,7 @@
 # Service URL Architecture — Specification
 Status: approved scope, implementation in progress (2026-12-11)
 Owner: Neo service architecture. No Relay Job.
-Canonical architecture: [../../docs/service-url-architecture.md](../../docs/service-url-architecture.md)
+Canonical architecture: [../service-url-architecture.md](../service-url-architecture.md)
 
 ## Goal
 Separate public product websites, owner-operated personal Neo MCP, and multi-application shared Cloudflare services under stable branded HTTPS endpoints. Perform a direct URL cutover; no permanent compatibility redirects, alias domains or legacy route maintenance.

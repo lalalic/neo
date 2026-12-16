@@ -1,6 +1,6 @@
 # Neo URL Architecture — Canonical Service Contract
 
-This is the one authoritative URL naming and migration contract for Neo and WebHelm. Read before changing DNS, tunnel ingress, Cloudflare Workers, personal Gateway, OAuth, Stripe, WebHelm service endpoints, model APIs or bootstrap documents. The migration tasks are in [specs/006-unified-service-urls](../specs/006-unified-service-urls/).
+This is the one authoritative URL naming and migration contract for Neo and WebHelm. Read before changing DNS, tunnel ingress, Cloudflare Workers, personal Gateway, OAuth, Stripe, WebHelm service endpoints, model APIs or bootstrap documents. The migration tasks are in [specs/006-unified-service-urls](service-url-migration/).
 
 ## Public surface
 | Category | Canonical public HTTPS URL | Owner | Notes |
@@ -41,7 +41,7 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 - Cloudflare DNS/TLS/Workers routing, Stripe Dashboard endpoint config: operational changes, not a new local service.
 
 ## Acceptance and status
-See the feature [spec](../specs/006-unified-service-urls/spec.md), [plan](../specs/006-unified-service-urls/plan.md) and [tasks](../specs/006-unified-service-urls/tasks.md). Treat unverified DNS, OAuth or billing as **pending**; do not silently claim cutover.
+See the feature [spec](service-url-migration/spec.md), [plan](service-url-migration/plan.md) and [tasks](service-url-migration/tasks.md). Treat unverified DNS, OAuth or billing as **pending**; do not silently claim cutover.
 
 
 ## Cross-repository URL regression gate

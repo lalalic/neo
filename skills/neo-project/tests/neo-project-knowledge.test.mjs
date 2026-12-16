@@ -45,7 +45,7 @@ test('all Neo Project Skill local Markdown links resolve after relocation', () =
 });
 
 test('Harness entry points refer to canonical Skill rather than deleted Project docs', () => {
-  for (const relative of ['README.md', 'AGENTS.md', 'specs/001-neo-project-run/plan.md', 'specs/001-neo-project-run/tasks.md']) {
+  for (const relative of ['README.md', 'AGENTS.md']) {
     const s = read(join(repo, relative));
     assert.doesNotMatch(s, /docs\/(neo-project-run-contract|neo-harness-project-layout|project-worker-prompt-evals)\.md/);
     assert.match(s, /skills\/neo-project\//);
