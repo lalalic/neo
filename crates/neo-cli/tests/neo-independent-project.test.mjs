@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
-const cli = process.env.NEO_CLI_BIN || resolve(import.meta.dirname, '../target/debug/neo-rs');
+const cli = process.env.NEO_CLI_BIN || resolve(import.meta.dirname, '../../../target/debug/neo-rs');
 
 test('independent local-only Neo Project resolves and dry-runs without any GitHub remote', () => {
   const root = mkdtempSync(join(tmpdir(), 'neo-independent-project-'));
@@ -21,7 +21,7 @@ test('independent local-only Neo Project resolves and dry-runs without any GitHu
     writeFileSync(join(project, 'project.run.json'), JSON.stringify({ schemaVersion: 1, input: { type: 'url', schemes: ['https'] } }));
     const configPath = join(root, 'config.json');
     writeFileSync(configPath, JSON.stringify({ schemaVersion: 1, neoRoot: projectsRoot }));
-    const env = { ...process.env, NEO_WORKSPACE_CONFIG: configPath, NEO_ROOT: projectsRoot, NEO_HARNESS_ROOT: resolve(import.meta.dirname, "..") };
+    const env = { ...process.env, HOME: root, NEO_HOME: join(root, ".neo"), NEO_WORKSPACE_CONFIG: configPath, NEO_ROOT: projectsRoot, NEO_HARNESS_ROOT: resolve(import.meta.dirname, "../../..") };
     const info = JSON.parse(execFileSync(cli, ['project', 'resolve', 'vlog'], { env, encoding: 'utf8' }));
     assert.equal(info.git_root, realpathSync(project));
     assert.equal(info.local_path, realpathSync(project));

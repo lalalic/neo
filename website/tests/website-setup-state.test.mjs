@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
-const code=await readFile(new URL('../website/setup/setup.js',import.meta.url),'utf8');
+const code=await readFile(new URL('../setup/setup.js',import.meta.url),'utf8');
 function element(tag){
  return {tag,children:[],dataset:{},attributes:{},textContent:'',hidden:true,
   append(...items){this.children.push(...items)},replaceChildren(...items){this.children=items},

@@ -194,7 +194,7 @@ One `services/compute/e2e/Dockerfile` builds two service modes from the same dep
 Node.js fixture. Run the local, non-billing unit and dry-run verification first:
 
 ```sh
-node --test test/neo-compute-e2e.test.mjs
+node --test services/compute/tests/neo-compute-e2e.test.mjs
 node services/compute/e2e/run.mjs
 node services/compute/e2e/container-smoke.mjs   # local Docker Buildx; no HF/Vast rental
 ```

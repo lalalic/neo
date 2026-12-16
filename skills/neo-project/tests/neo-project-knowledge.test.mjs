@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const skillDir = join(repo, 'skills/neo-project');
 const references = ['project-contract.md', 'run-contract.md', 'harness-integration.md', 'worker-evals.md'];
 const read = (file) => readFileSync(file, 'utf8');

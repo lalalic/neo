@@ -20,8 +20,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/configure-pages@v5
+      - name: Stage public website without tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/neo-pages"
+          rsync -a --exclude=/tests/ website/ "$RUNNER_TEMP/neo-pages/"
+          test ! -e "$RUNNER_TEMP/neo-pages/tests"
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: website
+          path: ${{ runner.temp }}/neo-pages
       - uses: actions/deploy-pages@v4
         id: deployment

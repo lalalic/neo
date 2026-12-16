@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
 
-const script=new URL('../services/models/mvp-gate.py',import.meta.url).pathname;
+const script=new URL('../mvp-gate.py',import.meta.url).pathname;
 const python=(args)=>spawnSync('python3',[script,...args],{encoding:'utf8'});
 
 test('MVP gate rejects invocation without candidate/live phase',t=>{

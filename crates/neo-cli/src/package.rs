@@ -64,6 +64,18 @@ fn write_committed_assets(root: &Path, out: &Path) -> Result<(usize, Vec<String>
         if !safe_relative(rel) {
             return Err(format!("Unsafe tracked Harness asset: {rel}"));
         }
+        // Repository-level integration tests colocated with shared Agents and Skills
+        // are developer sources, not executable Harness assets.
+        if [
+            "agents/tests/",
+            "skills/neo-project/tests/",
+            "skills/elevenlabs-stt/tests/",
+        ]
+        .iter()
+        .any(|prefix| rel.starts_with(prefix))
+        {
+            continue;
+        }
         if mode == "120000" {
             // Link targets could resolve outside the repo or change without a
             // commit. Record the omission, not a mutable external snapshot.

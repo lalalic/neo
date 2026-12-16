@@ -4,7 +4,7 @@ import {mkdtempSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawnSync} from 'node:child_process';
-import {makeEnvelope,validatePlan,buildCommand,render} from '../scripts/audio-bed.mjs';
+import {makeEnvelope,validatePlan,buildCommand,render} from '../audio-bed.mjs';
 const fixture=()=>{
  const dir=mkdtempSync(join(tmpdir(),'neo-audio-bed-'));
  const music=join(dir,'bed.wav'),fx=join(dir,'fx.wav');

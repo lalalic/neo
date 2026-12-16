@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {transcribeFile,toVtt,validateScribe} from '../skills/elevenlabs-stt/scripts/scribe.mjs';
+import {transcribeFile,toVtt,validateScribe} from '../scripts/scribe.mjs';
 
 const doc={language_code:'zh',text:'观众是衣食父母，Hello world!',words:[
  {type:'word',text:'观众',start:0,end:0.35,speaker_id:'speaker_0'},
@@ -83,7 +83,7 @@ test('unknown HTTP billing status is not automatically retried',async t=>{
  assert.equal(calls,1);
 });
 test('Neo shared Visioner offers Scribe through an authorized product-derived profile',async()=>{
- const root=new URL('../',import.meta.url);
+ const root=new URL('../../../',import.meta.url);
  const {readFile}=await import('node:fs/promises');
  const visioner=await readFile(new URL('agents/visioner.agent.md',root),'utf8');
  const skill=await readFile(new URL('skills/elevenlabs-stt/SKILL.md',root),'utf8');

@@ -56,7 +56,7 @@ hostname or a prefix-aware frontend/proxy. Do not weaken Neo's token gate.
 ## No-spend regression
 
 ```sh
-node --test test/neo-compute-comfyui.test.mjs test/neo-gpu-web.test.mjs
+node --test services/compute/tests/neo-compute-comfyui.test.mjs services/compute/tests/neo-compute-container-web.test.mjs
 neo compute build --dockerfile services/compute/examples/comfyui/Dockerfile \
   --mode web --port 8188 --name comfyui --dry-run
 ```

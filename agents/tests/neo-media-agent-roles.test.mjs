@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync,existsSync} from 'node:fs';
 import {dirname,resolve,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const neo=dirname(dirname(fileURLToPath(import.meta.url)));
+const neo=resolve(dirname(fileURLToPath(import.meta.url)),"../..");
 const file=(name)=>readFileSync(join(neo,'agents',name+'.agent.md'),'utf8');
 test('Neo exposes standalone reusable Visioner, Editor and Publisher Agents',()=>{
  for(const name of ['visioner','editor','publisher']){

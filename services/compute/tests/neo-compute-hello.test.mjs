@@ -7,7 +7,7 @@ import {spawnSync,spawn} from 'node:child_process';
 import {createServer} from 'node:net';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
+const root=resolve(fileURLToPath(new URL('../../../',import.meta.url)));
 const hello=join(root,'services/compute/examples/hello-neo');
 
 test('Hello Neo default image uses no CUDA Toolkit, ML framework or model download',()=>{

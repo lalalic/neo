@@ -86,6 +86,16 @@ fn staged_compute_assets_use_service_layout() {
         );
     }
     assert!(!f.package.join("compute").exists());
+    for dir in [
+        "agents/tests",
+        "skills/neo-project/tests",
+        "skills/elevenlabs-stt/tests",
+    ] {
+        assert!(
+            !f.package.join(dir).exists(),
+            "packaged developer tests: {dir}"
+        );
+    }
 }
 
 #[test]

@@ -2,9 +2,9 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {existsSync,readFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
-import {imagePlan} from '../services/compute/e2e/native-cli.mjs';
+import {imagePlan} from '../e2e/native-cli.mjs';
 
-const root=resolve(import.meta.dirname,'..');
+const root=resolve(import.meta.dirname,'../../..');
 const docker=readFileSync(join(root,'services/compute/examples/comfyui/Dockerfile'),'utf8');
 
 test('prebuilt ComfyUI image is immutable, inherits upstream CMD, and avoids installers',()=>{

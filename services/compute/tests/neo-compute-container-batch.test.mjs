@@ -7,7 +7,7 @@ import {spawn,spawnSync} from 'node:child_process';
 import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
-const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
+const root=resolve(fileURLToPath(new URL('../../..',import.meta.url)));
 const fixture=()=>{const p=mkdtempSync(join(tmpdir(),'neo-gpu-node-test-'));return p;};
 
 test('Compute runtime accepts inputs, executes Docker CMD, and exposes outputs once',async()=>{

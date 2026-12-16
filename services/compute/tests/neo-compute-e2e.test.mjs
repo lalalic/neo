@@ -8,9 +8,9 @@ import {createServer} from 'node:net';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createHash} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-import {reusableFixtureImage} from '../services/compute/e2e/reuse.mjs';
-import {gatewayCredentialReady} from '../services/compute/e2e/gateway-prereq.mjs';
-const root=resolve(fileURLToPath(new URL('..',import.meta.url)));
+import {reusableFixtureImage} from '../e2e/reuse.mjs';
+import {gatewayCredentialReady} from '../e2e/gateway-prereq.mjs';
+const root=resolve(fileURLToPath(new URL('../../..',import.meta.url)));
 const fixture=join(root,'services/compute/e2e/fixture.mjs');
 const runner=join(root,'services/compute/e2e/run.mjs');
 function temp(){return mkdtempSync(join(tmpdir(),'neo-gpu-fixture-test-'));}
