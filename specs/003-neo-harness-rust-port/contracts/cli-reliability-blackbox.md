@@ -2,9 +2,9 @@
 
 ```sh
 cargo build --release --offline -p neo-harness-cli --bin neo-rs
-node scripts/verify-rust-relay-isolated.mjs /absolute/agents-relay --reliability
-node scripts/verify-rust-harness-reliability-blackbox.mjs
-NEO_BLACKBOX_LOCAL_GGUF=/absolute/cached-model.gguf node scripts/verify-rust-harness-reliability-blackbox.mjs
+node crates/neo-cli/tests/acceptance/verify-rust-relay-isolated.mjs /absolute/agents-relay --reliability
+node crates/neo-cli/tests/acceptance/verify-rust-harness-reliability-blackbox.mjs
+NEO_BLACKBOX_LOCAL_GGUF=/absolute/cached-model.gguf node crates/neo-cli/tests/acceptance/verify-rust-harness-reliability-blackbox.mjs
 ```
 
 The actual optimized CLI runs against installed Rust Relay binaries in a

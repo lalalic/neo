@@ -11,8 +11,8 @@ import {existsSync,mkdirSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSyn
 import {homedir,tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const binary=join(root,'target/debug/neo-rs');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
+const binary=process.env.NEO_CLI_BIN||join(root,'target/debug/neo-rs');
 const relay=process.env.NEO_BLACKBOX_RELAY_BINARY||join(homedir(),'.local/share/agents-relay/live/bin/agents-relay-rust');
 const live=process.argv.slice(2).includes('--live-ui');
 assert(process.argv.slice(2).every(x=>x==='--live-ui'),'Usage: [--live-ui]');

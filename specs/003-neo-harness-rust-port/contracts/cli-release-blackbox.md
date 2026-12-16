@@ -4,7 +4,7 @@ Build and run on Neo Master, without changing the production launcher:
 
 ```sh
 cargo build --release --offline -p neo-harness-cli --bin neo-rs
-node scripts/verify-rust-harness-release-blackbox.mjs
+node crates/neo-cli/tests/acceptance/verify-rust-harness-release-blackbox.mjs
 ```
 
 The driver uses a disposable HOME and versioned prefix. It links a private

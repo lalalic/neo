@@ -2,7 +2,7 @@
 /**
  * Real Neo Harness Rust -> Rust Relay E2E in a disposable Git/SQLite/daemon.
  * Requires Node 22.5+ only as a TEST DRIVER (not as a Harness runtime).
- * Usage: node scripts/verify-rust-relay-isolated.mjs /absolute/agents-relay/repo
+ * Usage: node crates/neo-cli/tests/acceptance/verify-rust-relay-isolated.mjs /absolute/agents-relay/repo
  * Nothing in the user's production Relay SQLite, Jobs or Projects is modified.
  */
 import assert from 'node:assert/strict';
@@ -16,13 +16,13 @@ import { createServer } from 'node:net';
 import { createServer as createHttpServer } from 'node:http';
 import { fileURLToPath } from 'node:url';
 
-const harnessRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+const harnessRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
 const sourceRoot = process.argv[2];
 const terminal = process.argv.includes("--terminal");
 const reliability = process.argv.includes("--reliability");
 assert(!(terminal && reliability), "Select one test mode");
 if (!sourceRoot || !isAbsolute(sourceRoot)) {
-  process.stderr.write('Usage: node scripts/verify-rust-relay-isolated.mjs /absolute/agents-relay/repo\n');
+  process.stderr.write('Usage: node crates/neo-cli/tests/acceptance/verify-rust-relay-isolated.mjs /absolute/agents-relay/repo\n');
   process.exit(2);
 }
 const original = process.env.NEO_TEST_RELAY_BIN_DIR || join(homedir(), '.local/share/agents-relay/live/bin');
@@ -124,6 +124,7 @@ async function main() {
     const environment = {
       ...process.env,
       HOME: home,
+      NEO_HOME: join(home,".neo"),
       AGENTS_RELAY_STORE_DIR: join(home, '.agents-relay/stores'),
       AGENTS_RELAY_WORKSPACE_ROOT: workspace,
       NEO_ROOT: workspace,

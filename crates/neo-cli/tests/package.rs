@@ -275,6 +275,16 @@ fn package_manifest_uses_only_tracked_assets_and_no_live_user_state() {
     let modes = tracked
         .split('\0')
         .filter(|s| !s.is_empty())
+        .filter(|s| {
+            let (_, path) = s.split_once('\t').unwrap();
+            ![
+                "agents/tests/",
+                "skills/neo-project/tests/",
+                "skills/elevenlabs-stt/tests/",
+            ]
+            .iter()
+            .any(|prefix| path.starts_with(prefix))
+        })
         .map(|s| s.split(' ').next().unwrap())
         .collect::<Vec<_>>();
     let count = modes

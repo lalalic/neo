@@ -9,8 +9,8 @@ import {spawnSync} from 'node:child_process';
 import {existsSync} from 'node:fs';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const rust=join(root,'target/debug/neo-rs');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
+const rust=process.env.NEO_CLI_BIN||join(root,'target/debug/neo-rs');
 if(!existsSync(rust)){
   console.error('Rust native binary is unavailable; build and retry.');
   process.exit(2);

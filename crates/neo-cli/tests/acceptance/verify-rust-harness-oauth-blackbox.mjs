@@ -10,8 +10,8 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,rmSync,existsSync,statS
 import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const binary=join(root,'target/debug/neo-rs');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
+const binary=process.env.NEO_CLI_BIN||join(root,'target/debug/neo-rs');
 const base=mkdtempSync(join(tmpdir(),'neo-oauth-blackbox-'));
 const results=[];let server;
 const verify=async(name,fn)=>{try{await fn();results.push({name,status:'PASS'});}catch(e){results.push({name,status:'FAIL',reason:e.code==='ERR_ASSERTION'?'Assertion failed':e.name});}};
@@ -50,7 +50,7 @@ try {
  });
  await new Promise((ok,bad)=>{server.once('error',bad);server.listen(0,'127.0.0.1',ok);});
  origin='https://127.0.0.1:'+server.address().port;
- const env={...process.env,HOME:home,NEO_MCP_OPERATOR_TOKEN_FILE:op,NEO_MCP_LOOPBACK_CA_FILE:ca};
+ const env={...process.env,HOME:home,NEO_HOME:join(home,".neo"),NEO_MCP_OPERATOR_TOKEN_FILE:op,NEO_MCP_LOOPBACK_CA_FILE:ca};
  function cli(args,e=env){return new Promise(done=>{const child=spawn(binary,['mcp','token',...args],{cwd:root,env:e,stdio:['ignore','pipe','pipe']});let stdout='',stderr='';const timer=setTimeout(()=>child.kill('SIGKILL'),20000);child.stdout.on('data',b=>stdout+=b);child.stderr.on('data',b=>stderr+=b);child.once('close',code=>{clearTimeout(timer);done({code,stdout,stderr});});});}
  const output=join(home,'access.token');
  const issue=(file,options={})=>cli(['issue','--output',file,'--origin',options.origin||origin,'--client-name','Neo blackbox fixture'],options.env||env);

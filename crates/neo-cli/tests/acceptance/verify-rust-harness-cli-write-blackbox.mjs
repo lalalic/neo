@@ -14,8 +14,8 @@ import {join,dirname,resolve} from 'node:path';
 import {realpathSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const native=join(root,'target/debug/neo-rs');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
+const native=process.env.NEO_CLI_BIN||join(root,'target/debug/neo-rs');
 const relay=process.env.NEO_BLACKBOX_RELAY_BINARY||join(process.env.HOME||'', '.local/share/agents-relay/live/bin/agents-relay-rust');
 const relaySource=process.env.NEO_BLACKBOX_RELAY_SOURCE||'/Users/chengli/Workspace/agents-relay';
 assert(existsSync(native),'Build the native Rust Neo CLI first');
@@ -80,7 +80,7 @@ try{
     writeFileSync(exe,'#!/bin/sh\nprintf "provider command invoked" >> "$HOME/provider-called"\nexit 99\n');
     chmodSync(exe,0o755);
   }
-  const env={...process.env,HOME:home,NEO_HARNESS_ROOT:root,NEO_ROOT:workspace,
+  const env={...process.env,HOME:home,NEO_HOME:join(home,".neo"),NEO_HARNESS_ROOT:root,NEO_ROOT:workspace,
     NEO_WORKSPACE_CONFIG:join(home,'.config/neo/workspace.json'),
     NEO_RELAY_EXECUTABLE:relay,AGENTS_RELAY_WORKSPACE_ROOT:workspace,
     NEO_MCP_OPERATOR_TOKEN_FILE:join(home,'operator-dummy'),
@@ -261,7 +261,7 @@ try{
   });
 
   await verify('Rust Neo CLI creates/resumes one Job through isolated real Rust Relay',async()=>{
-    const script=join(root,'scripts/verify-rust-relay-isolated.mjs');
+    const script=join(root,'crates/neo-cli/tests/acceptance/verify-rust-relay-isolated.mjs');
     const result=await run(process.execPath,['--no-warnings',script,relaySource],{env:process.env,timeout:120000});
     assert.equal(result.code,0,`Isolated Relay fixture failed: ${result.stderr.slice(-1200)}`);const summary=obj(result);
     assert.equal(summary.passed,true);assert.equal(summary.jobs,1);

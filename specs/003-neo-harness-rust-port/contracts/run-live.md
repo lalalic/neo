@@ -51,7 +51,7 @@ creation via the kernel directory lock.
 Use the repeatable real-daemon acceptance test:
 
 ```sh
-node scripts/verify-rust-relay-isolated.mjs /absolute/path/to/agents-relay
+node crates/neo-cli/tests/acceptance/verify-rust-relay-isolated.mjs /absolute/path/to/agents-relay
 ```
 
 The Node script is **a test driver only**. It builds `neo-rs`, copies Rust

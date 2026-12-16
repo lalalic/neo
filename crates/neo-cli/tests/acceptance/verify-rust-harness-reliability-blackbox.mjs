@@ -9,7 +9,7 @@ import {existsSync,mkdirSync,mkdtempSync,writeFileSync,rmSync,statSync} from 'no
 import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..'),binary=join(root,'target/release/neo-rs');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..'),binary=process.env.NEO_RELEASE_CLI_BIN||join(root,'target/release/neo-rs');
 const model=process.env.NEO_BLACKBOX_LOCAL_GGUF;
 assert(existsSync(binary),'Build native Release first');
 if(model)assert(model.startsWith('/')&&model.endsWith('.gguf')&&statSync(model).isFile(),'Use an existing local GGUF file only');

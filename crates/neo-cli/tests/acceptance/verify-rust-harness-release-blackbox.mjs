@@ -8,8 +8,8 @@ import {existsSync,mkdirSync,mkdtempSync,readFileSync,realpathSync,renameSync,rm
 import {tmpdir} from 'node:os';
 import {join,dirname,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const release=join(root,'target/release/neo-rs');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
+const release=process.env.NEO_RELEASE_CLI_BIN||join(root,'target/release/neo-rs');
 const installed=process.env.NEO_BLACKBOX_INSTALLED_CLI||'/opt/homebrew/bin/neo';
 assert(existsSync(release),'Build native release first');
 assert(existsSync(installed),'Existing Rust launcher required for rollback rehearsal');

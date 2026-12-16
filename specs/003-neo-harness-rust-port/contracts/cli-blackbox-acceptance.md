@@ -10,8 +10,8 @@ to be the Node CLI and is never replaced by this test.
 ```sh
 cd ~/Workspace/.worktrees/orchestrator/neo-harness-rust
 cargo build --offline -p neo-harness-cli --bin neo-rs
-node scripts/verify-rust-harness-cli-blackbox.mjs --isolated-only
-node scripts/verify-rust-harness-cli-blackbox.mjs
+node crates/neo-cli/tests/acceptance/verify-rust-harness-cli-blackbox.mjs --isolated-only
+node crates/neo-cli/tests/acceptance/verify-rust-harness-cli-blackbox.mjs
 ```
 
 The test emits JSON with `passed`, `total`, `cases`, `failed` and `deferred`;

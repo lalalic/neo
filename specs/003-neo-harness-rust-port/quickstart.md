@@ -103,7 +103,7 @@ unapproved exceptions; full release gates remain deliberately open.
 - Real Rust Relay and actual SQLite verification is repeatable with:
 
   ```sh
-  node scripts/verify-rust-relay-isolated.mjs /absolute/path/to/agents-relay
+  node crates/neo-cli/tests/acceptance/verify-rust-relay-isolated.mjs /absolute/path/to/agents-relay
   ```
 
   Evidence: `passed:true`, Job ACTIVE, second Run ACTIVE with unchanged numeric
@@ -399,7 +399,7 @@ unapproved exceptions; full release gates remain deliberately open.
 
 ## T019 integration acceptance complete (2026-11-23)
 
-- Read-only live Neo Master Node↔Rust matrix: **14/14**. Native NeoY Computer Use actual list-apps call succeeded with zero writes. See `contracts/t019-integration-acceptance.md` and `scripts/verify-rust-harness-readonly.mjs`.
+- Read-only live Neo Master Node↔Rust matrix: **14/14**. Native NeoY Computer Use actual list-apps call succeeded with zero writes. See `contracts/t019-integration-acceptance.md` and `crates/neo-cli/tests/acceptance/verify-rust-harness-readonly.mjs`.
 - Real disposable Rust Relay SQLite/daemon/Coordinator foreground/Run resume E2E **passed** after synchronizing explicit `--preflight=true` new-Job attestation with current main. Missing, false or duplicate attestation fails closed before Job creation; a bound Run resumes without a second declaration.
 - Fully offline cached Qwen3.5 4B inference model **passed** real read-only nonce tool-use proof with server reaped. No download/account/GUI mutation occurred.
 - Native **184/184** tests, strict Clippy, fmt, four clean bundle tests passed. Existing Node packaging's tracked symlink failure on `skills/iphone-helm` is inherited from unchanged main and outside the Rust installer; not resolved here.

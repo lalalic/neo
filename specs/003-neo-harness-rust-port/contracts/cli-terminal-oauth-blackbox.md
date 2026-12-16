@@ -4,8 +4,8 @@ Reproduce on branch `rust` with a compiled native executable:
 
 ```sh
 cargo build --offline -p neo-harness-cli --bin neo-rs
-node scripts/verify-rust-relay-isolated.mjs /absolute/agents-relay --terminal
-node scripts/verify-rust-harness-oauth-blackbox.mjs
+node crates/neo-cli/tests/acceptance/verify-rust-relay-isolated.mjs /absolute/agents-relay --terminal
+node crates/neo-cli/tests/acceptance/verify-rust-harness-oauth-blackbox.mjs
 ```
 
 ## Actual local Script DAG terminal lifecycle

@@ -8,7 +8,7 @@
  * No production Jobs, tokens, device actions, rentals, service restarts or
  * Eval reports are created. Exit nonzero if any acceptance gate fails.
  *
- * Usage: node scripts/verify-rust-harness-cli-blackbox.mjs [--isolated-only]
+ * Usage: node crates/neo-cli/tests/acceptance/verify-rust-harness-cli-blackbox.mjs [--isolated-only]
  * Prerequisite: cargo build --offline -p neo-harness-cli --bin neo-rs
  */
 import assert from 'node:assert/strict';
@@ -19,8 +19,8 @@ import {tmpdir} from 'node:os';
 import {join,resolve,dirname} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
-const root=resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const rust=join(root,'target/debug/neo-rs');
+const root=resolve(dirname(fileURLToPath(import.meta.url)),'../../../..');
+const rust=process.env.NEO_CLI_BIN||join(root,'target/debug/neo-rs');
 const isolatedOnly=process.argv.slice(2).includes('--isolated-only');
 if(process.argv.slice(2).some(a=>a!=='--isolated-only'))throw Error('Usage: --isolated-only');
 if(!existsSync(rust))throw Error('Build the Rust Neo CLI first');
@@ -144,7 +144,7 @@ try{
     // but must not execute any of them.
     chmodSync(file,0o755);
   }
-  const env={...process.env,PYTHONDONTWRITEBYTECODE:'1',PATH:fakeBin+':'+process.env.PATH,HOME:home,NEO_ROOT:workspace,NEO_HARNESS_ROOT:root,NEO_WORKSPACE_CONFIG:conf,
+  const env={...process.env,PYTHONDONTWRITEBYTECODE:'1',PATH:fakeBin+':'+process.env.PATH,HOME:home,NEO_HOME:join(home,".neo"),NEO_ROOT:workspace,NEO_HARNESS_ROOT:root,NEO_WORKSPACE_CONFIG:conf,
     NEO_COMPUTE_REGISTRY_FILE:join(home,'.config/neo/compute/services.json'),NEO_COMPUTE_STATE_DIR:join(home,'.local/state/neo/compute'),
     NEO_ESCALATION_CASES_DIR:join(home,'.local/share/neo/escalation/cases'),
     NEO_ESCALATION_CHALLENGES_DIR:join(home,'.local/share/neo/escalation/challenges')};
@@ -256,7 +256,7 @@ try{
   if(!isolatedOnly){
     // Run native read-only contracts against the production endpoint.
     verify('14 live native read-only command contracts',()=>{
-      const r=cli(process.execPath,['scripts/verify-rust-harness-readonly.mjs'],{env:process.env});
+      const r=cli(process.execPath,['crates/neo-cli/tests/acceptance/verify-rust-harness-readonly.mjs'],{env:process.env});
       success(r);const report=json(r);assert.equal(report.total,14);assert.equal(report.passes,14);
     },'live');
     const live={...process.env};

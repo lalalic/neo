@@ -4,8 +4,8 @@ Run against the built Rust executable:
 
 ```sh
 cargo build --offline -p neo-harness-cli --bin neo-rs
-node scripts/verify-rust-harness-interaction-blackbox.mjs
-node scripts/verify-rust-harness-interaction-blackbox.mjs --live-ui
+node crates/neo-cli/tests/acceptance/verify-rust-harness-interaction-blackbox.mjs
+node crates/neo-cli/tests/acceptance/verify-rust-harness-interaction-blackbox.mjs --live-ui
 ```
 
 The default suite creates disposable HOME, workspace, marker, loopback model

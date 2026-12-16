@@ -10,7 +10,7 @@ calls the actual native `neo-rs` binary, not Rust library functions.
 ```sh
 cd ~/Workspace/.worktrees/orchestrator/neo-harness-rust
 cargo build --offline -p neo-harness-cli --bin neo-rs
-node scripts/verify-rust-harness-cli-write-blackbox.mjs
+node crates/neo-cli/tests/acceptance/verify-rust-harness-cli-write-blackbox.mjs
 ```
 
 The controlled-write driver creates its own temporary `HOME`, Git Project,
