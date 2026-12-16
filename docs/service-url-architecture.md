@@ -1,6 +1,6 @@
 # Neo URL Architecture — Canonical Service Contract
 
-This is the one authoritative URL naming and migration contract for Neo and WebHelm. Read before changing DNS, tunnel ingress, Cloudflare Workers, personal Gateway, OAuth, Stripe, WebHelm service endpoints, model APIs or bootstrap documents. The migration tasks are in [specs/006-unified-service-urls](service-url-migration/).
+This is the one authoritative URL naming and migration contract for Neo and WebHelm. Read before changing DNS, tunnel ingress, Cloudflare Workers, personal Gateway, OAuth, Stripe, WebHelm service endpoints, model APIs or bootstrap documents. The migration tasks are in [Service URL migration](service-url-migration/).
 
 ## Public surface
 | Category | Canonical public HTTPS URL | Owner | Notes |
