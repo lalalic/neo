@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import worker, {createWebsiteWorker, isWebsiteAsset, latestMacDownloadURL} from '../website-worker.mjs';
 test('Neo homepage assets retain their existing routes',()=>{
-  for (const route of ['/', '/setup/', '/setup/index.html', '/style.css', '/neo-local.svg', '/neo-work.svg', '/neo-work-mobile.svg', '/neo-mission.svg', '/neo-mission-mobile.svg', '/files/z-chat/bootstrap.md', '/files/deepseek/bootstrap.md'])
+  for (const route of ['/', '/setup/', '/setup/index.html', '/style.css', '/neo-local.svg', '/neo-work.svg', '/neo-work-mobile.svg', '/neo-mission.svg', '/neo-mission-mobile.svg', '/files/deepseek/bootstrap.md'])
     assert.equal(isWebsiteAsset(route), true);
   for (const route of ['/mcp', '/mcp/rest/a', '/authorize', '/token', '/register',
       '/.well-known/oauth-protected-resource/mcp', '/dashboard/', '/relay/api/events', '/vnc'])
@@ -10,7 +10,7 @@ test('Neo homepage assets retain their existing routes',()=>{
 });
 test('homepage is not a private MCP/OAuth/Relay gateway',async()=>{
  const sites={ASSETS:{fetch:async()=>new Response('website')}};
- for(const path of ['/mcp','/mcp/rest/token','/authorize','/token','/xchat/bootstrap','/dashboard/','/relay/api/jobs','/orchestrator-chat/health','/agent','/files/private.txt']){
+ for(const path of ['/mcp','/mcp/rest/token','/authorize','/token','/xchat/bootstrap','/dashboard/','/relay/api/jobs','/orchestrator-chat/health','/agent','/files/private.txt','/files/z-chat/bootstrap.md']){
   const response=await worker.fetch(new Request('https://neo.qili2.com'+path),sites);
   assert.equal(response.status,404,path+' must not reach personal gateway');
  }
@@ -61,12 +61,14 @@ test('dynamic setup JS is served as a public website asset, never through MCP tu
 
 test('public bootstrap files are generated from canonical docs and never expose other /files paths',async()=>{
  const {readFile}=await import('node:fs/promises');
- for(const provider of ['z-chat','deepseek']){
+ for(const provider of ['deepseek']){
   const canonical=await readFile(new URL('../docs/'+provider+'/bootstrap.md',import.meta.url),'utf8');
   const published=await readFile(new URL('../website/files/'+provider+'/bootstrap.md',import.meta.url),'utf8');
   assert.equal(published,canonical);
   assert.match(published,/my\.neo\.qili2\.com\/mcp/);
  }
+ await assert.rejects(readFile(new URL('../website/files/z-chat/bootstrap.md',import.meta.url),'utf8'),{code:'ENOENT'});
+ assert.equal(isWebsiteAsset('/files/z-chat/bootstrap.md'),false);
  assert.equal(isWebsiteAsset('/files/secret.txt'),false);
 });
 

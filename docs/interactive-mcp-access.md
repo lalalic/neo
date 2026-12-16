@@ -1,6 +1,6 @@
 # Interactive Neo MCP access
 
-Neo supports an MCP POST interface and a separate REST GET adapter. For Python-capable clients, prefer the single [portable Neo MCP client](../scripts/neo-mcp.py) described below. The legacy external web-chat bootstrap is **provider-specific**: Z.ai uses `bootstrap with neo.qili2.com/files/z-chat/bootstrap.md` (MCP tools only), while DeepSeek uses `bootstrap with neo.qili2.com/files/deepseek/bootstrap.md` (REST GET only). Both require real network tools and load `xchat-orchestrator` after verified Neo access. No Relay Job is created by bootstrap.
+Neo supports an MCP POST interface and a separate REST GET adapter. Z.ai, Muse, and other Python-capable clients use the single [portable Neo MCP client](../scripts/neo-mcp.py) described below. DeepSeek’s separate GET-only bootstrap remains available via `bootstrap with neo.qili2.com/files/deepseek/bootstrap.md`. Both routes require real network tools and load xchat-orchestrator after verified Neo access. No Relay Job is created by bootstrap.
 
 ## Portable Python client (preferred when supported)
 
@@ -10,7 +10,7 @@ Start a chat with the single instruction:
 bootstrap chat from https://my.neo.qili2.com/files/neo-mcp.py
 ```
 
-The file header is the complete agent-facing bootstrap. The client is a single
+The file header is the complete agent-facing bootstrap, including tool discovery, Neo Master status, complete neo bootstrap, and loading the discovered xchat-orchestrator Skill. The client is a single
 Python 3.9+ standard-library script with no dependencies or service. It calls
 the existing personal MCP gateway, not a provider-specific transport.
 
@@ -68,7 +68,7 @@ Provide **only** the short-lived access token from the private file to an intera
 
 ## Verify with a real remote tool call
 
-An interactive cloud agent must use its *actual* HTTP tool, not merely output curl examples. In every independent shell call, set the token again inside that same call because some cloud tool environments do not persist shell variables. Z.ai follows MCP POST. DeepSeek follows the separate REST GET instructions in its own bootstrap; do not assume a web search or preview tool can invoke dynamic REST GET URLs.
+An interactive cloud agent must use its *actual* HTTP tool, not merely output curl examples. In every independent shell call, set the token again inside that same call because some cloud tool environments do not persist shell variables. The portable Python client uses MCP POST with its own authorized OAuth lifecycle. DeepSeek follows the separate REST GET instructions in its own bootstrap; do not assume a web search or preview tool can invoke dynamic REST GET URLs.
 
 For example, with `NEO_ACCESS_TOKEN` supplied privately within the same command:
 
@@ -105,9 +105,9 @@ Successful revocation removes the private file. Expiration after one hour is the
 
 The canonical general rules are `neo bootstrap` (including Global AGENTS.md, XChat Harness and the live Skill catalog). This guide describes generic OAuth and HTTPS MCP mechanics.
 
-Two public web-chat adapters have separate URLs and transports: **Z.ai MCP** at `docs/z-chat/bootstrap.md` → `https://neo.qili2.com/files/z-chat/bootstrap.md`, and **DeepSeek REST GET** at `docs/deepseek/bootstrap.md` → `https://neo.qili2.com/files/deepseek/bootstrap.md`. Keep them separate: no REST fallback in the Z.ai file and no MCP POST in the DeepSeek file. Both public documents contain no credentials, require a private owner-provided short-lived token, and after verified Neo bootstrap load the discovered `xchat-orchestrator` Skill on Neo Master. The public read-only mounts are `setup files mount z-chat /Users/chengli/Workspace/neo/docs/z-chat` and `setup files mount deepseek /Users/chengli/Workspace/neo/docs/deepseek`. A public unauthenticated GET must be verified after publishing.
+The portable client at https://my.neo.qili2.com/files/neo-mcp.py is the canonical bootstrap for Python-capable external chats, including Z.ai and Muse. Its self-contained header owns MCP, pairing and Skill-loading instructions; do not copy secrets or manually hand off OAuth credentials. The separate DeepSeek REST GET-only adapter remains at docs/deepseek/bootstrap.md → https://neo.qili2.com/files/deepseek/bootstrap.md with its authorized short-lived token. Its public read-only mount is setup files mount deepseek /Users/chengli/Workspace/neo/docs/deepseek. Verify unauthenticated access to public source after publication.
 
-No remote worker should fabricate Relay source IDs or task lifecycle events in an interactive chat. No automatic refresh or permanent user session is implied.
+No remote worker should fabricate Relay source IDs or task lifecycle events in an interactive chat. Temporary REST sessions do not imply unattended renewal or permanent user sessions; the portable client renews its separately approved grant on demand.
 
 
 ## Registered device credentials and Dashboard

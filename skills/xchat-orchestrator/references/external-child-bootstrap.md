@@ -2,26 +2,24 @@
 
 **When to load:** The active XChat conversation is orchestrating a child thread at a **different AI website** that needs Neo Master tools. A general-purpose chat without Neo work requires no Neo bootstrap.
 
-## Ownership and provider selection
+## Ownership and capability selection
 
-- The parent chooses the correct public bootstrap by **target web-chat provider**, authorizes any short-lived credential handoff, and verifies readiness before assigning project work.
+- The parent selects a bootstrap based on the child's actual execution, network and private storage capabilities. The portable Python client is preferred for Z.ai, Muse and other compatible platforms; do not infer capability from a provider name.
 - Generic WebHelm platform Actions only create threads, submit turns, and report receipts; do not insert Neo-specific instructions into shared Actions.
-- Child-side bootstrap documents own their transport details and error handling. The provider's cloud browser/shell/files are **not** Neo Master; a displayed URL or message submission is not proof that a tool ran.
+- The provider's cloud browser/shell/files are **not** Neo Master. A displayed URL or submitted message is not evidence a tool ran.
 
-| Child | First message | Only supported Neo transport in its bootstrap |
+| Child capability | First message | Neo transport |
 | --- | --- | --- |
-| Z.ai (`chat.z.ai`) | `bootstrap with neo.qili2.com/files/z-chat/bootstrap.md` | MCP `tools/list` / `tools/call` over HTTP POST |
-| DeepSeek (`chat.deepseek.com`) | `bootstrap with neo.qili2.com/files/deepseek/bootstrap.md` | REST GET `/mcp/rest/<TOKEN>/<tool>` |
-
-For any other provider, inspect its actual network tools and choose or create a supported provider-specific bootstrap; do not infer MCP or REST availability from the name.
+| Python-capable external chat (e.g. Z.ai or Muse) | bootstrap chat from https://my.neo.qili2.com/files/neo-mcp.py | MCP tools/list and tools/call over HTTPS, portable OAuth client |
+| DeepSeek (GET-only chat) | bootstrap with neo.qili2.com/files/deepseek/bootstrap.md | REST GET only |
 
 ## Child handoff and verification
 
-1. Verify the selected provider's **specific public bootstrap URL** is reachable. Create the child using that platform's real `new-thread` Action; for Z.ai, the installed `webhelm platform run z new-thread` Action is supported. Discover DeepSeek's actual Action before using it, rather than inventing commands.
-2. Send **only** the provider-specific first message above. Keep the child thread identity. The first turn cannot be considered bootstrapped merely because a web search retrieved the instructions.
-3. Verify the child can actually make **that provider's specified network requests**. For DeepSeek, do not allow HTTP POST as an alternative. If only search snippets or static URL previews are available, report `NEO_TOOL_UNAVAILABLE` and stop.
-4. With owner authorization, issue a one-hour interactive Neo token on Neo Master using `neo mcp token issue --stdout --client-name "Web chat interactive"` or `--output ABSOLUTE_PATH` (private file with restricted permissions). Submit only the fresh short-lived token in a **second private turn** to the same child. Never hand off master/operator or refresh credentials, copy tokens into source/logs, or publish them in reports. Remove token/config handoff files after use.
-5. Verify four observed results: nonempty remote tool discovery containing `status`, `shell` and `fs`, a real Neo `status` result, the complete `shell` result for `neo bootstrap`, and actual contents of `xchat-orchestrator/SKILL.md` read from its **discovered absolutePath** via Neo. The starter explicitly selects that Skill, but bootstrap itself does not authorize a Relay Job or repository mutations. Require `NEO_BOOTSTRAP_PASS` with evidence; otherwise retain the exact failure (`NEO_AUTH_REQUIRED`, `NEO_TOOL_UNAVAILABLE`, or `NEO_BOOTSTRAP_BLOCKED`).
-6. **Only after verification**, submit the project task as `new-turn` on the **same verified child thread**, with selected repository/root, rules, scope, permissions, parent-review URL and reporting route. For an ambiguous/pending submission, inspect the receipt and the existing thread **before retry**; do not duplicate turns.
+1. Verify the selected public bootstrap URL is reachable. Create the child using that provider’s actual new-thread Action; for Z.ai, the installed webhelm platform run z new-thread Action is supported. Discover other platform Actions before using them.
+2. Send only the appropriate first message and retain the child thread identity. A retrieved file or search result is not a completed bootstrap.
+3. For the Python path, the child follows neo-mcp.py’s header, uses a real Python environment, outbound HTTPS and private persistent user-isolated storage. The script creates a pairing request if needed. Ask the owner to compare the verification code with the Neo Master Mac popup and approve only a trusted client. Never approve on the owner's behalf, paste tokens, or bypass failed/denied consent. If unavailable, explain the limitation rather than inventing results.
+4. For the independent DeepSeek GET-only path, follow its own bootstrap; with explicit owner authorization, issue a one-hour interactive token using neo mcp token issue on Neo Master, and supply only that short-lived token in a second private turn. Never hand off master/operator or refresh credentials. Do not substitute MCP POST for the GET-only transport.
+5. Verify four actual results: nonempty remote tool discovery, a real Neo status result, the complete shell result for neo bootstrap, and the actual xchat-orchestrator/SKILL.md contents read at its discovered absolutePath via Neo. The starter explicitly selects that Skill but does not authorize a Relay Job or repository mutations. If incomplete, report the actual failed step.
+6. **Only after verification**, submit the project task as new-turn on the **same verified child thread**, with selected repository/root, rules, scope, permissions, review URL and reporting route. Inspect ambiguous submission receipts before retry; never duplicate turns.
 
-**Security:** Query-path tokens in DeepSeek REST URLs can appear in the provider's retrieval logs or copied links; POST Bearer tokens are also sensitive to the provider. Authorize disclosure only to the correct private child. The individual bootstrap owns transport and token-expiry behavior. Close only the caller-created WebHelm session after a verified handoff, and do not create jobs/schedules, publish, or spend money simply because bootstrap ran.
+**Security:** Keep portable client credential files private; no parent token handoff for that path. Query-path tokens for DeepSeek may appear in retrieval logs; authorize disclosure only to the correct private child. Close only the caller-created WebHelm session after a verified handoff, and do not create jobs/schedules, publish, or spend money simply because bootstrap ran.

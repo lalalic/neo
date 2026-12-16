@@ -20,16 +20,29 @@ FOR AI AGENTS (the user's "bootstrap chat from <this URL>" is the request):
    enabled remote MCP tools. Wait for their confirmation and rerun the SAME
    command promptly (pairing expires in about 120 seconds). Do not approve
    for the user, invent a result, or repeatedly create requests.
-4. After tools succeeds, inspect the actual tool schemas it returns. Invoke the
-   exposed shell tool with its actual name and arguments for 'neo bootstrap'.
-   For example, if the name is shell and its schema matches:
+4. Verify nonempty tool discovery and inspect the actual tool schemas. Call
+   the discovered status tool (for example, python3 neo-mcp.py call status)
+   and verify a successful, real Neo Master identity response. The cloud
+   shell/filesystem is not Neo Master. Never guess tool names or claim that
+   reading a public URL is proof of a successful tool call.
+5. Invoke the exposed shell tool with its actual name and arguments for
+   'neo bootstrap'. For example, if the name is shell and its schema matches:
        python3 neo-mcp.py call shell --args-file bootstrap-args.json
    where bootstrap-args.json contains:
        {"command":"exec","args":{"command":"neo bootstrap"}}
-   Read the real tool result, including any stdout file reference if present,
-   and follow the returned Neo bootstrap rules/catalog. Only then say the chat
-   is bootstrapped. Never guess tool names or claim success without a result.
-5. For subsequent work discover tools and invoke:
+   Check the actual result and command exit code. Read the complete Global
+   AGENTS.md, XChat Harness rules and discovered Skill catalog, following any
+   stdout file reference on Neo Master if necessary. Do not rely on truncated
+   or fabricated output.
+6. In the returned Skill catalog find xchat-orchestrator and its exact
+   absolutePath. Read that SKILL.md on Neo Master using the discovered fs or
+   shell tool (not your cloud filesystem), verify its contents, and follow
+   its actual instructions and relevant contracts. The starter explicitly
+   selects that Skill; it does not authorize a Relay Job, repository changes,
+   publishing, spending, or background work. Once all four steps (tool
+   discovery, status, complete bootstrap, and Skill read) are verified, wait
+   for the user's next task. If any step fails, explain the actual blocker.
+7. For subsequent work discover tools and invoke:
        python3 neo-mcp.py tools
        python3 neo-mcp.py call TOOL --args-file args.json
    Use only the user's authorized scope. Each invocation automatically checks
@@ -68,7 +81,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ORIGIN = "https://my.neo.qili2.com"
 CALLBACK = "http://127.0.0.1:8765/neo/oauth/callback"
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 REFRESH_TTL = 30 * 24 * 3600
 PAIR_TTL = 120
 MAX_BODY = 32 * 1024 * 1024
