@@ -28,11 +28,9 @@ test('portable Neo media guidance keeps track design, mix and real playback dist
  assert.match(editor,/category-qualified `trackId`/);
  assert.match(editor,/markcut inspect video\.md --tracks/);
  assert.match(editor,/--picture --at/);
- assert.match(editor,/--audio-review vlog/);
+ assert.match(editor,/markcut inspect video\.md --audio/);
+ assert.match(editor,/Inspect has no\s+quality verdict/);
  assert.match(editor,/Playback.*inspect the opening/);
  assert.match(editor,/UNVERIFIED/);
  assert.match(editor,/Do not add a DAG stage/);
- const producer=readFileSync(join(neo,'neo-build-log/agents/build-log-producer.agent.md'),'utf8');
- assert.match(producer,/markcut inspect video\.md --tracks/);
- assert.match(producer,/separate from estimated timeline diagnostics/);
 });

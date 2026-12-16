@@ -1,7 +1,7 @@
 {
   "name": "neo",
   "version": "1.0.1",
-  "description": "Neo public monorepo for AI-native projects, shared skills, and reusable workflows.",
+  "description": "Neo Harness source for the native CLI, shared agents, and reusable skills.",
   "license": "ISC",
   "author": "",
   "type": "commonjs",

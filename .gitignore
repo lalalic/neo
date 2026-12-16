@@ -48,11 +48,8 @@ web-chatgpt/
 # Project-owned eval reports are local evidence; case definitions are tracked.
 **/.evals/reports/
 
-# Neo Projects: independent Git roots; do not track inside the Harness source.
-/vlog/
-/content-distribution/
-
-/toyalive-3d/
+# Neo Projects: independent Git roots and private Runs.
+/Workspace/
 
 # Rust Harness build artifacts
 /target/

@@ -102,14 +102,10 @@ independent Agents Relay are unchanged.
 - `neo escalation challenges [--search TEXT] [--limit N]` — inspect original unredacted handoffs, compact attempt outcomes and last-stage crash checkpoints on Neo Master. Stored locally in 0700/0600 directories; do not forward to public logs.
 - `neo escalation cases [--search TEXT] [--limit N]` — inspect private deduplicated success/failure/human-handoff experience candidates. See `docs/escalation-experience.md`.
 - `skills/xchat-orchestrator/` — self-contained XChat bootstrap, orchestrator protocol, dynamic project discovery, and skill discovery for ChatGPT, Grok, Claude, and other web orchestrators.
-- `neo-build-log/` — public build-log production system; each actual episode lives under ignored `runs/`.
-- `neo-highlights/` — selective event-to-video project; each highlight execution lives under ignored `runs/`.
-- `drama/` — reusable AI drama production engine; series/episode/media executions live under ignored `runs/`.
-- `family-tutor/` — public tutoring project surface; real family instances and learner data live under ignored `runs/`.
-- `vlog/` and `content-distribution/` — independent local Git repositories on Neo Master (not owned or published by Neo Harness Git). Their media, Run histories, and local state remain under project-owned ignored `runs/`.
+- `Workspace/` — optional local Projects root on Neo Master, ignored by Harness Git. Each Project lives in its own independent local Git repository; its private Runs remain within that Project. New installs may configure a different root.
 - `package.json` — legacy workspace metadata retained during repository-history consolidation.
 
-Nested repositories such as `markcut/`, `neox/`, `wechat-bro/`, and `mac-developer-bridge/` are managed independently and are not committed through this repository.
+Projects under `Workspace/` and separate repositories such as Markcut, Neo.app, and WeChat Bro are managed independently and are not committed through this repository.
 For Projects enabled for `neo project run`, each project owns a `run-template/.gitignore` and explicit text-artifact allowlist. Run Git is local, nested inside ignored `runs/`, and never pushed. Git safety hooks are checked into `.githooks/`; enable them in the canonical Neo checkout with `git config core.hooksPath .githooks` (or use `npm run push`, which independently checks outgoing Run paths). See [Run Contract](skills/neo-project/references/run-contract.md#local-run-git-versioning).
 
 The [Neo Harness and independent Projects integration](skills/neo-project/references/harness-integration.md)
@@ -119,6 +115,6 @@ release gates and historical Job migration work.
 
 ## Repository model
 
-Neo Harness owns shared tooling. `neo project list|resolve|run` recognizes only direct children of `NEO_ROOT` whose Git root is **that project**. Legacy source-folders tracked by the Harness Git repository are not runnable Neo Projects. The default `NEO_ROOT` is `~/Workspace`. Before explicit migration the legacy workspace JSON remains the saved source; afterwards `workspace.neoRoot` in the shared TOML is authoritative. `NEO_ROOT` overrides the effective root for an invocation. Migration preserves the selected directory and does not move Projects or Runs.
+Neo Harness owns shared tooling. `neo project list|resolve|run` recognizes only direct children of `NEO_ROOT` whose Git root is **that project**. The default `NEO_ROOT` is `~/Workspace`. Before explicit migration the legacy workspace JSON remains the saved source; afterwards `workspace.neoRoot` in the shared TOML is authoritative. `NEO_ROOT` overrides the effective root for an invocation. Migration preserves the selected directory and does not move Projects or Runs.
 
-Every runnable project owns its own `.git`, `AGENTS.md`, `README.md`, `graph.mmd` DAG, and private `runs/`. Each project excludes `runs/` from source Git, while nested Run Git histories remain local and private. No GitHub remote is required. Unmigrated historic project directories may still be present in this source checkout but are not discovered by `neo project`. See [Neo Project Run Contract](skills/neo-project/references/run-contract.md) for execution details.
+Every runnable project owns its own `.git`, `AGENTS.md`, `README.md`, `graph.mmd` DAG, and private `runs/`. Each project excludes `runs/` from source Git, while nested Run Git histories remain local and private. No GitHub remote is required. Legacy projects without a declared graph remain independent repositories but are not discovered by `neo project` until they adopt the Project contract. See [Neo Project Run Contract](skills/neo-project/references/run-contract.md) for execution details.
