@@ -52,7 +52,7 @@ This repository is the public **Neo Harness source**: CLI, bootstrap/discovery t
 
 ## Homepage deployment
 
-The public homepage at https://neo.qili2.com/ is served by Cloudflare Workers Static Assets. From the repository root, deploy the `website/` directory with `wrangler deploy --config wrangler.neo-homepage.json`. The **Download Neo for Mac** button uses `/download/mac`, which resolves only the latest published, uploaded GitHub Release DMG (never draft/pre-release) and redirects to the versioned asset. Releases are built and Developer ID signed locally in `neox`, staged as a draft, then notarized and published by the notarize-only action. The existing Pages address is a legacy preview, not the production deployment target. The public hostname serves only website assets and explicitly public bootstrap documents. The independent personal endpoint is https://my.neo.qili2.com/mcp: the `my.neo.qili2.com` DNS CNAME goes directly to the existing `neoy` Cloudflare Tunnel and Neo.app, bypassing the homepage Worker. Do not route the homepage custom domain directly to a tunnel, and do not expose any unauthenticated MCP fallback.
+The public homepage at https://neo.qili2.com/ is intended for GitHub Pages, deployed from `website/` by the Pages workflow. The Download Neo for Mac button opens the latest published GitHub Release. The personal MCP endpoint https://my.neo.qili2.com/mcp remains on the independent Neo.app tunnel; never proxy personal APIs through the public website. Production DNS cutover requires successful Pages deployment and HTTPS verification.
 
 ## Native Rust CLI
 
