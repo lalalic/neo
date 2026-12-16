@@ -9,7 +9,7 @@ import time
 import unittest
 from urllib.parse import parse_qs, urlsplit, urlencode
 
-spec = importlib.util.spec_from_file_location("neo_mcp", Path(__file__).with_name("neo-mcp.py"))
+spec = importlib.util.spec_from_file_location("neo_mcp", Path(__file__).resolve().parent.parent / "neo-mcp.py")
 neo = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(neo)
 

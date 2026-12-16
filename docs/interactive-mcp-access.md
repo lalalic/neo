@@ -36,7 +36,7 @@ The public download contains only the client source, never credentials.
 Publish the reviewed `scripts/neo-mcp.py` into the personal Gateway's public
 exports root as `neo-mcp.py`; verify an unauthenticated GET and exact SHA-256
 match. Do not publish the state directory. Run
-`python3 scripts/test-neo-mcp.py` for synthetic client regression tests.
+`python3 scripts/tests/test-neo-mcp.py` for synthetic client regression tests.
 
 Use native MCP OAuth wherever the platform provides it. Python clients need
 outbound HTTPS and a private user-isolated persistent filesystem. If these
