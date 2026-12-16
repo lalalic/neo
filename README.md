@@ -56,6 +56,21 @@ The public homepage at https://neo.qili2.com/ is served by Cloudflare Workers St
 
 ## Native Rust CLI
 
+### Public file shares
+
+Use the installed CLI on the machine running Neo.app; no source checkout or Node.js is needed:
+
+```bash
+neo files mount videos /absolute/path/to/shared-videos
+neo files list
+neo files url /absolute/path/to/shared-videos/demo.mp4
+neo files unmount videos
+```
+
+Mounts are public and read-only over HTTPS. Mount only deliberately shared directories.
+Neo.app reads the same mount configuration on each request; no restart is needed.
+An existing mount name must be unmounted before pointing it to a different directory.
+
 The native Rust Harness uses the independently installed Agents Relay CLI (`agents-relay` on PATH) for Prompt Parts and Eval. Neo validates the JSON interface, not a matching binary revision; `NEO_RELAY_EXECUTABLE` is an optional absolute executable override for integration tests or explicit installations. Bootstrap and Eval fail clearly if Relay is absent or incompatible. Build and stage Neo independently with `cargo build --release --locked -p neo-harness-cli --bin neo-rs` followed by `NEO_HARNESS_ROOT="$PWD" target/release/neo-rs package stage /absolute/new/version-directory`. The Neo package does not contain Relay binaries or resources. Rust is the only Harness implementation in this repository. Rollback uses a previous versioned Rust bundle. JavaScript remains only for independent workloads, container internals, Skills and test drivers; it is not a second CLI. Neo.app installer migration from its historical npm distribution is owned by the separate neox repository. See the [live-trial contract](specs/003-neo-harness-rust-port/contracts/cli-live-trial.md).
 
 ## Shared Neo configuration
