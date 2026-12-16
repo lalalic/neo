@@ -38,6 +38,10 @@ fn public_mount_lifecycle_is_repository_independent() {
     fs::create_dir(&shared).unwrap();
     let file = shared.join("a #%.mp4");
     fs::write(&file, "hello").unwrap();
+    let subfolder = shared.join("clips & demos");
+    fs::create_dir(&subfolder).unwrap();
+    let hidden_folder = shared.join(".private");
+    fs::create_dir(&hidden_folder).unwrap();
     let hidden = shared.join(".hidden");
     fs::write(&hidden, "hidden").unwrap();
     let other = home.join("other");
@@ -56,6 +60,19 @@ fn public_mount_lifecycle_is_repository_independent() {
     assert_eq!(
         ok(home, &["files", "url", file.to_str().unwrap()]).trim(),
         "https://share.example.com/files/videos/a%20%23%25.mp4"
+    );
+    assert_eq!(
+        ok(home, &["files", "url", shared.to_str().unwrap()]).trim(),
+        "https://share.example.com/files/videos/"
+    );
+    assert_eq!(
+        ok(home, &["files", "url", subfolder.to_str().unwrap()]).trim(),
+        "https://share.example.com/files/videos/clips%20&%20demos/"
+    );
+    assert!(
+        !run(home, &["files", "url", hidden_folder.to_str().unwrap()])
+            .status
+            .success()
     );
     for args in [
         vec!["files", "mount", "_neoy", shared.to_str().unwrap()],
@@ -104,54 +121,4 @@ fn legacy_layout_and_pending_migration() {
     fs::create_dir_all(home.join(".neo/state")).unwrap();
     fs::write(home.join(".neo/state/layout-migration.json"), "{}").unwrap();
     assert!(!run(home, &["files", "list"]).status.success());
-}
-
-#[test]
-fn browse_is_explicit_and_does_not_survive_unmount() {
-    let tmp = tempfile::tempdir().unwrap();
-    let home = tmp.path();
-    let app = home.join(".neo/data/app");
-    fs::create_dir_all(&app).unwrap();
-    fs::write(home.join(".neo/layout-v1"), "1\n").unwrap();
-    fs::write(
-        app.join("deployment.json"),
-        r#"{"publicHostname":"share.example.com","tunnelMode":"named"}"#,
-    )
-    .unwrap();
-    let public = home.join("public");
-    fs::create_dir(&public).unwrap();
-    let mount = || ok(home, &["files", "mount", "demo", public.to_str().unwrap()]);
-    mount();
-    assert_eq!(ok(home, &["files", "browse", "list"]).trim(), "[]");
-    assert!(!run(home, &["files", "browse", "enable", "demo"])
-        .status
-        .success());
-    assert!(!app.join("file-browse.json").exists());
-    assert!(
-        !run(home, &["files", "browse", "enable", "other", "--public"])
-            .status
-            .success()
-    );
-    let result: serde_json::Value = serde_json::from_str(&ok(
-        home,
-        &["files", "browse", "enable", "demo", "--public"],
-    ))
-    .unwrap();
-    assert_eq!(result["url"], "https://share.example.com/files/demo/");
-    assert_eq!(result["visibility"], "public");
-    let mounts: serde_json::Value = serde_json::from_str(&ok(home, &["files", "list"])).unwrap();
-    assert_eq!(
-        mounts["demo"],
-        public.canonicalize().unwrap().to_str().unwrap()
-    );
-    assert!(ok(home, &["files", "browse", "list"]).contains("demo"));
-    ok(home, &["files", "unmount", "demo"]);
-    mount();
-    assert_eq!(ok(home, &["files", "browse", "list"]).trim(), "[]");
-    ok(home, &["files", "browse", "enable", "demo", "--public"]);
-    ok(home, &["files", "browse", "disable", "demo"]);
-    assert_eq!(ok(home, &["files", "browse", "list"]).trim(), "[]");
-    fs::write(app.join("file-browse.json"), "malformed").unwrap();
-    assert!(ok(home, &["files", "unmount", "demo"]).contains("unmounted"));
-    assert_eq!(ok(home, &["files", "list"]).trim(), "{}");
 }
