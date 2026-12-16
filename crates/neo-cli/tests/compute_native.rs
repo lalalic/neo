@@ -39,6 +39,7 @@ impl Fixture {
         command
             .args(args)
             .env("HOME", &self.home)
+            .env_remove("NEO_HOME")
             .env("NEO_COMPUTE_STATE_DIR", self.temp.path().join("leases"))
             .env(
                 "NEO_COMPUTE_REGISTRY_FILE",
@@ -107,8 +108,12 @@ fn native_compute_read_only_services_matches_empty_registry_and_requires_no_node
     let output = Command::new(env!("CARGO_BIN_EXE_neo-rs"))
         .args(["compute", "services"])
         .env("HOME", &f.home)
+        .env_remove("NEO_HOME")
         .env("PATH", "/usr/bin:/bin")
-        .env("NEO_COMPUTE_REGISTRY_FILE", f.temp.path().join("services.json"))
+        .env(
+            "NEO_COMPUTE_REGISTRY_FILE",
+            f.temp.path().join("services.json"),
+        )
         .output()
         .unwrap();
     assert!(output.status.success());

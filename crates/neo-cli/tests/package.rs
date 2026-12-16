@@ -57,6 +57,7 @@ impl Fixture {
             .args(args)
             .current_dir(&self.workspace)
             .env("HOME", &self.home)
+            .env_remove("NEO_HOME")
             .env_remove("NEO_HARNESS_ROOT")
             .env_remove("NEO_WORKSPACE_CONFIG")
             .env_remove("NEO_RELAY_EXECUTABLE")
@@ -64,6 +65,27 @@ impl Fixture {
             .output()
             .unwrap()
     }
+}
+
+#[test]
+fn staged_compute_assets_use_service_layout() {
+    let f = Fixture::new();
+    let stage = f.stage();
+    assert!(
+        stage.status.success(),
+        "{}",
+        String::from_utf8_lossy(&stage.stderr)
+    );
+    let manifest: Value = serde_json::from_slice(&stage.stdout).unwrap();
+    assert_eq!(manifest["computeContainerRuntimeAssets"], 4);
+    for file in ["Cargo.toml", "Cargo.lock", "src/main.rs", "Dockerfile.wrap"] {
+        let rel = Path::new("services/compute/runtime").join(file);
+        assert_eq!(
+            fs::read(f.package.join(&rel)).unwrap(),
+            fs::read(f.root.join(&rel)).unwrap()
+        );
+    }
+    assert!(!f.package.join("compute").exists());
 }
 
 #[test]
@@ -177,6 +199,7 @@ fn clean_mac_candidate_bootstraps_and_discovers_skills_without_node_or_source_ch
         .args(["bootstrap", "--json"])
         .current_dir(&f.workspace)
         .env("HOME", &f.home)
+        .env_remove("NEO_HOME")
         .env_remove("NEO_HARNESS_ROOT")
         .env_remove("NEO_WORKSPACE_CONFIG")
         .env("PATH", "/usr/bin:/bin")
@@ -286,6 +309,7 @@ fn versioned_user_prefix_symlink_launcher_uses_its_own_bundle_assets() {
     let output = Command::new(&link)
         .args(["workspace", "show"])
         .env("HOME", &f.home)
+        .env_remove("NEO_HOME")
         .env("PATH", "/usr/bin:/bin")
         .env_remove("NEO_HARNESS_ROOT")
         .env_remove("NEO_WORKSPACE_CONFIG")
@@ -309,6 +333,7 @@ fn versioned_user_prefix_symlink_launcher_uses_its_own_bundle_assets() {
     let bootstrap = Command::new(&link)
         .args(["bootstrap", "--json"])
         .env("HOME", &f.home)
+        .env_remove("NEO_HOME")
         .env(
             "PATH",
             format!("{}:/usr/bin:/bin", link.parent().unwrap().display()),
@@ -329,6 +354,7 @@ fn versioned_user_prefix_symlink_launcher_uses_its_own_bundle_assets() {
     let skills = Command::new(&link)
         .args(["skill", "list"])
         .env("HOME", &f.home)
+        .env_remove("NEO_HOME")
         .env("PATH", "/usr/bin:/bin")
         .env_remove("NEO_HARNESS_ROOT")
         .current_dir(&f.workspace)

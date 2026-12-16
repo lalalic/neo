@@ -45,6 +45,7 @@ impl Gateway {
                 &format!("http://127.0.0.1:{port}"),
             ])
             .env("HOME", &home)
+            .env_remove("NEO_HOME")
             .env("PATH", "/usr/bin:/bin")
             .env_remove("HF_TOKEN")
             .stdout(Stdio::null())
