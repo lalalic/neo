@@ -16,16 +16,16 @@ From the Neo source Git root, after pushing the fixture to GitHub:
 
 ```sh
 # Local no-spend proof of image build plans.
-node compute/examples/hello-neo/e2e.mjs
+node services/compute/examples/hello-neo/e2e.mjs
 
 # Publish and test real HF GPU Job + HTTPS Web mode (two versioned images).
-node compute/examples/hello-neo/e2e.mjs --live --allow-spend --build
+node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend --build
 
 # On subsequent runs, reuse the exact same published images without rebuilding.
-node compute/examples/hello-neo/e2e.mjs --live --allow-spend
+node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend
 
 # Test a verified Vast.ai GPU instead (requires a suitable available offer).
-node compute/examples/hello-neo/e2e.mjs --live --allow-spend --vast
+node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend --vast
 ```
 
 The smoke image registers as `hello-neo-job` (batch) and `hello-neo-web` (HF Web),

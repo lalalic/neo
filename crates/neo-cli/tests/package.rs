@@ -88,10 +88,10 @@ fn clean_mac_candidate_bootstraps_and_discovers_skills_without_node_or_source_ch
     assert!(f.package.join("skills/neo-compute/SKILL.md").is_file());
     assert_eq!(manifest["computeContainerRuntimeAssets"], 4);
     for file in [
-        "compute/runtime/Cargo.toml",
-        "compute/runtime/Cargo.lock",
-        "compute/runtime/src/main.rs",
-        "compute/runtime/Dockerfile.wrap",
+        "services/compute/runtime/Cargo.toml",
+        "services/compute/runtime/Cargo.lock",
+        "services/compute/runtime/src/main.rs",
+        "services/compute/runtime/Dockerfile.wrap",
     ] {
         assert!(
             f.package.join(file).is_file(),
@@ -102,10 +102,10 @@ fn clean_mac_candidate_bootstraps_and_discovers_skills_without_node_or_source_ch
         "scripts/eval-project-worker-prompts.mjs",
         "scripts/audit-project-worker-evals.mjs",
         "gpu/cli.mjs",
-        "compute/cli.mjs",
-        "compute/runtime/service.mjs",
-        "compute/runtime/web.mjs",
-        "compute/runtime/launcher.mjs",
+        "services/compute/cli.mjs",
+        "services/compute/runtime/service.mjs",
+        "services/compute/runtime/web.mjs",
+        "services/compute/runtime/launcher.mjs",
     ] {
         assert!(
             !f.package.join(obsolete).exists(),

@@ -3,7 +3,7 @@ import {execFileSync} from 'node:child_process';
 import {writeFileSync,renameSync,rmSync} from 'node:fs';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
-export const root=fileURLToPath(new URL('../../',import.meta.url));
+export const root=fileURLToPath(new URL('../../../',import.meta.url));
 export const nativeCli=process.env.NEO_CLI_BIN || 'neo';
 function call(args,project=root){
   return JSON.parse(execFileSync(nativeCli,['compute',...args],{cwd:project,env:{...process.env,NEO_HARNESS_ROOT:root},encoding:'utf8',timeout:30000}));

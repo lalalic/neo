@@ -34,9 +34,9 @@ This is the one authoritative URL naming and migration contract for Neo and WebH
 9. **Delivery** requires repeated implement → review → test → fix until actual deployed behavior matches design. Do not assert live completion from unit tests alone.
 
 ## Ownership / consumers
-- `neo`: central contract, static homepage, bounded Setup Model, shared bootstrap references, CLI origin.
+- `neo`: central contract, static homepage, shared bootstrap references, CLI origin.
 - `neox`: native Neo.app deployment, MCP/OAuth, remote AI connector, setup heal agent, iOS.
-- `qili-cloud`: independent production/staging Commerce, Decision/Jev, Stripe Entitlement source ownership and shared-cloud configuration; public Models proxy remains gated behind its ToyAlive-hosted route contract.
+- `qili-cloud`: independent production/staging Commerce, Decision/Jev, Stripe Entitlement and bounded Neo Setup Worker source ownership and shared-cloud configuration; public Models proxy remains gated behind its ToyAlive-hosted route contract.
 - `webhelm` and `webhelm-actions`: commerce clients, ads, wallets, stats, feedback; each signed official bundle requires validation.
 - Cloudflare DNS/TLS/Workers routing, Stripe Dashboard endpoint config: operational changes, not a new local service.
 

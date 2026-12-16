@@ -96,7 +96,7 @@ fn write_committed_assets(root: &Path, out: &Path) -> Result<(usize, Vec<String>
 /// Ship the exact native container build inputs, not a host Node runtime.
 fn write_container_assets(root: &Path, out: &Path) -> Result<usize, String> {
     for name in crate::compute::COMPUTE_RUNTIME_FILES {
-        let rel = &format!("compute/runtime/{name}");
+        let rel = &format!("services/compute/runtime/{name}");
         let record = git(root, &["ls-files", "--stage", "--", rel])?;
         let line = String::from_utf8(record).map_err(|e| e.to_string())?;
         if !line.starts_with("100644 ") && !line.starts_with("100755 ") {

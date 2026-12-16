@@ -23,7 +23,7 @@ In the Dockerfile, define a `CMD` or `ENTRYPOINT` that terminates once:
   or use provider-specific read-only model mounts when available.
 
 Neo builds the project Dockerfile, reads its `CMD`/`ENTRYPOINT`, then wraps the
-image with `compute/runtime/Dockerfile.wrap` and the statically linked Linux/amd64 Rust executable built from `compute/runtime/src/main.rs`. New images contain no injected Node runtime. Existing immutable images remain supported by the provider launch shim. The wrapper uses a POSIX shell for provider startup compatibility; application dependencies are unchanged. The
+image with `services/compute/runtime/Dockerfile.wrap` and the statically linked Linux/amd64 Rust executable built from `services/compute/runtime/src/main.rs`. New images contain no injected Node runtime. Existing immutable images remain supported by the provider launch shim. The wrapper uses a POSIX shell for provider startup compatibility; application dependencies are unchanged. The
 container exposes `GET /health`, `POST /inputs/NAME`, `POST /start`,
 `GET /status`, and `GET /outputs/NAME`. HF Jobs provides a **token-authenticated**
 proxy. Vast.ai uses SSH port forwarding; the HTTP port is not made public.
@@ -80,7 +80,7 @@ Neo Compute orchestration is native Rust. The isolated container entrypoint rema
 
 ```sh
 cargo test --locked -p neo-harness-cli --test compute_native --test compute_gateway --test compute_transport
-neo compute build --dockerfile compute/examples/hello/Dockerfile --dry-run
+neo compute build --dockerfile services/compute/examples/hello/Dockerfile --dry-run
 ```
 
 Build execution on GitHub Actions and real HF/Vast GPU inference must be
@@ -94,16 +94,16 @@ batch and web versions that run a native PTX kernel (`40 + 2 = 42`) via the
 provider's `libcuda.so.1`, then verify the result. On Neo Master:
 
 ```sh
-node compute/examples/hello-neo/e2e.mjs                          # no rental
-node compute/examples/hello-neo/e2e.mjs --live --allow-spend --build  # HF T4; publish once
-node compute/examples/hello-neo/e2e.mjs --live --allow-spend      # HF, reuse images
-node compute/examples/hello-neo/e2e.mjs --live --allow-spend --vast # Vast.ai, verified provider-specific image
+node services/compute/examples/hello-neo/e2e.mjs                          # no rental
+node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend --build  # HF T4; publish once
+node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend      # HF, reuse images
+node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend --vast # Vast.ai, verified provider-specific image
 ```
 
 The test registers `hello-neo-job` and `hello-neo-web`, verifies real GPU
 computation in batch and the token-guarded public Web URL, then stops paid
 resources. `hello-neo-web` remains registered but stopped for later use.
-This differs from the CPU-only tiny E2E in `compute/e2e/`, which validates
+This differs from the CPU-only tiny E2E in `services/compute/e2e/`, which validates
 orchestration and transport without a CUDA device.
 
 ## Interactive web applications (`--mode web`)
@@ -190,20 +190,20 @@ provider-enforced session expiration. No automated idle-time extension exists.
 
 ## Automated tiny Dockerfile E2E (batch + web)
 
-One `compute/e2e/Dockerfile` builds two service modes from the same dependency-free
+One `services/compute/e2e/Dockerfile` builds two service modes from the same dependency-free
 Node.js fixture. Run the local, non-billing unit and dry-run verification first:
 
 ```sh
 node --test test/neo-compute-e2e.test.mjs
-node compute/e2e/run.mjs
-node compute/e2e/container-smoke.mjs   # local Docker Buildx; no HF/Vast rental
+node services/compute/e2e/run.mjs
+node services/compute/e2e/container-smoke.mjs   # local Docker Buildx; no HF/Vast rental
 ```
 
 For a **real** HF Jobs provider E2E, including image publication, input/output,
 HTTPS browser token guard, web proxy, and verified cleanup:
 
 ```sh
-node compute/e2e/run.mjs --live --allow-spend --build
+node services/compute/e2e/run.mjs --live --allow-spend --build
 ```
 
 Later reruns may omit `--build` when the immutable image matches the current
@@ -215,5 +215,5 @@ separately tested. No credentials are stored in the repository or the E2E
 receipt. See [E2E fixture details](e2e/README.md).
 
 CI additionally runs the single-Dockerfile container smoke suite via
-[Neo Compute tiny Dockerfile E2E](../.github/workflows/neo-compute-e2e.yml) on GPU-related
+[Neo Compute tiny Dockerfile E2E](../../.github/workflows/neo-compute-e2e.yml) on GPU-related
 commits, covering both `batch` and `web` without provider credentials or cost.
