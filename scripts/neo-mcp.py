@@ -68,7 +68,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ORIGIN = "https://my.neo.qili2.com"
 CALLBACK = "http://127.0.0.1:8765/neo/oauth/callback"
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 REFRESH_TTL = 30 * 24 * 3600
 PAIR_TTL = 120
 MAX_BODY = 32 * 1024 * 1024
@@ -130,7 +130,8 @@ class Transport:
     def open(self, method, path, *, json_body=None, form=None, headers=None, timeout=15):
         if not path.startswith("/") or path.startswith("//"):
             raise ClientError("INVALID_REQUEST", "Invalid Neo path.")
-        h = {"Accept": "application/json", "Cache-Control": "no-store"}
+        h = {"Accept": "application/json", "Cache-Control": "no-store",
+             "User-Agent": "NeoMCP/" + VERSION + " (Python portable OAuth MCP client)"}
         h.update(headers or {})
         data = None
         if json_body is not None:
@@ -155,7 +156,7 @@ class Transport:
     def json(self, method, path, expected=(200,), **kwargs):
         status, _, data = self.request(method, path, **kwargs)
         if status not in expected:
-            raise ClientError("HTTP_ERROR", "Neo returned HTTP " + str(status) + ".", http_status=status)
+            raise ClientError("HTTP_ERROR", "Neo returned HTTP " + str(status) + ".", http_status=status, operation=path.split("?")[0])
         return object_json(data)
 
 

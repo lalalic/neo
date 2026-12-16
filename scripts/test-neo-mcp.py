@@ -192,6 +192,17 @@ class Tests(unittest.TestCase):
         path.mkdir(mode=0o755)
         self.expect("UNSAFE_STORAGE", lambda: neo.StateStore(path))
 
+    def test_identifies_client_with_truthful_user_agent(self):
+        class Opener:
+            def open(self, request, timeout):
+                self.request = request
+                return Response({})
+        transport = neo.Transport()
+        transport.opener = Opener()
+        transport.request("GET", "/.well-known/oauth-authorization-server")
+        self.assertIn("NeoMCP/", transport.opener.request.get_header("User-agent"))
+        self.assertIn("Python", transport.opener.request.get_header("User-agent"))
+
     def test_no_redirect(self):
         self.assertIsNone(neo.NoRedirect().redirect_request(None, None, None, None, None, None))
 
