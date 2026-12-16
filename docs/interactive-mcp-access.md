@@ -1,6 +1,47 @@
 # Interactive Neo MCP access
 
-Neo supports an MCP POST interface and a separate REST GET adapter. The external web-chat bootstrap is now **provider-specific**: Z.ai uses `bootstrap with neo.qili2.com/files/z-chat/bootstrap.md` (MCP tools only), while DeepSeek uses `bootstrap with neo.qili2.com/files/deepseek/bootstrap.md` (REST GET only). Both require real network tools and load `xchat-orchestrator` after verified Neo access. No Relay Job is created by bootstrap.
+Neo supports an MCP POST interface and a separate REST GET adapter. For Python-capable clients, prefer the single [portable Neo MCP client](../scripts/neo-mcp.py) described below. The legacy external web-chat bootstrap is **provider-specific**: Z.ai uses `bootstrap with neo.qili2.com/files/z-chat/bootstrap.md` (MCP tools only), while DeepSeek uses `bootstrap with neo.qili2.com/files/deepseek/bootstrap.md` (REST GET only). Both require real network tools and load `xchat-orchestrator` after verified Neo access. No Relay Job is created by bootstrap.
+
+## Portable Python client (preferred when supported)
+
+Start a chat with the single instruction:
+
+```text
+bootstrap chat from https://my.neo.qili2.com/files/neo-mcp.py
+```
+
+The file header is the complete agent-facing bootstrap. The client is a single
+Python 3.9+ standard-library script with no dependencies or service. It calls
+the existing personal MCP gateway, not a provider-specific transport.
+
+```sh
+curl -fsSLo neo-mcp.py https://my.neo.qili2.com/files/neo-mcp.py
+python3 neo-mcp.py tools
+python3 neo-mcp.py call shell --args-file args.json
+```
+
+Discover the actual enabled tools and schemas before calling. The first command
+creates a PKCE-bound external-client pairing request and returns
+`PAIRING_PENDING` with a six-digit verification code. Verify this against the
+Mac approval dialog and explicitly approve a trustworthy environment; retry
+the same command within the pairing window. It does not impersonate Mobile
+and receives no Mobile-specific privilege. Credentials are private to that
+client environment (default `~/.neo-mcp/`, or a private persistent absolute
+`NEO_MCP_STATE_DIR`), and are never returned to the calling chat. The existing
+one-hour Access Token and rolling 30-day Refresh Token are renewed on demand.
+No cron or daemon. Revocation/denial is not an invitation to automatically
+retry pairing; only an explicit owner request permits `--retry-pairing`.
+
+The public download contains only the client source, never credentials.
+Publish the reviewed `scripts/neo-mcp.py` into the personal Gateway's public
+exports root as `neo-mcp.py`; verify an unauthenticated GET and exact SHA-256
+match. Do not publish the state directory. Run
+`python3 scripts/test-neo-mcp.py` for synthetic client regression tests.
+
+Use native MCP OAuth wherever the platform provides it. Python clients need
+outbound HTTPS and a private user-isolated persistent filesystem. If these
+conditions do not hold, do not pair; use the separately authorized temporary
+flow where supported.
 
 ## Issue a short-lived credential
 
@@ -73,8 +114,7 @@ No remote worker should fabricate Relay source IDs or task lifecycle events in a
 
 The canonical command family is now `neo token`. The historical
 `neo mcp token issue|revoke` alias remains valid, and still issues one-hour
-access tokens without retaining a refresh credential. Never provision
-external model sessions with a renewable device grant.
+access tokens without retaining a refresh credential. Do not copy a renewable CLI or Mobile grant into an external model session. The separately approved portable external-client flow below is intended only for trusted, private, persistent client environments.
 
 On Neo Master, `neo token login` explicitly enrolls a local renewable
 OAuth grant in a user-owned private file (0600, private directory). Use
