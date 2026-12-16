@@ -105,3 +105,53 @@ fn legacy_layout_and_pending_migration() {
     fs::write(home.join(".neo/state/layout-migration.json"), "{}").unwrap();
     assert!(!run(home, &["files", "list"]).status.success());
 }
+
+#[test]
+fn browse_is_explicit_and_does_not_survive_unmount() {
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let app = home.join(".neo/data/app");
+    fs::create_dir_all(&app).unwrap();
+    fs::write(home.join(".neo/layout-v1"), "1\n").unwrap();
+    fs::write(
+        app.join("deployment.json"),
+        r#"{"publicHostname":"share.example.com","tunnelMode":"named"}"#,
+    )
+    .unwrap();
+    let public = home.join("public");
+    fs::create_dir(&public).unwrap();
+    let mount = || ok(home, &["files", "mount", "demo", public.to_str().unwrap()]);
+    mount();
+    assert_eq!(ok(home, &["files", "browse", "list"]).trim(), "[]");
+    assert!(!run(home, &["files", "browse", "enable", "demo"])
+        .status
+        .success());
+    assert!(!app.join("file-browse.json").exists());
+    assert!(
+        !run(home, &["files", "browse", "enable", "other", "--public"])
+            .status
+            .success()
+    );
+    let result: serde_json::Value = serde_json::from_str(&ok(
+        home,
+        &["files", "browse", "enable", "demo", "--public"],
+    ))
+    .unwrap();
+    assert_eq!(result["url"], "https://share.example.com/files/demo/");
+    assert_eq!(result["visibility"], "public");
+    let mounts: serde_json::Value = serde_json::from_str(&ok(home, &["files", "list"])).unwrap();
+    assert_eq!(
+        mounts["demo"],
+        public.canonicalize().unwrap().to_str().unwrap()
+    );
+    assert!(ok(home, &["files", "browse", "list"]).contains("demo"));
+    ok(home, &["files", "unmount", "demo"]);
+    mount();
+    assert_eq!(ok(home, &["files", "browse", "list"]).trim(), "[]");
+    ok(home, &["files", "browse", "enable", "demo", "--public"]);
+    ok(home, &["files", "browse", "disable", "demo"]);
+    assert_eq!(ok(home, &["files", "browse", "list"]).trim(), "[]");
+    fs::write(app.join("file-browse.json"), "malformed").unwrap();
+    assert!(ok(home, &["files", "unmount", "demo"]).contains("unmounted"));
+    assert_eq!(ok(home, &["files", "list"]).trim(), "{}");
+}
