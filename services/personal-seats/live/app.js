@@ -63,7 +63,6 @@ function render(){
   item.dataset.role=m.role;item.dataset.kind=m.kind;if(m.kind==='steer')who.textContent='You · Direction';item.append(who,document.createTextNode(m.text));
   if(m.files?.length)item.append(make('small','Attachments: '+m.files.map(f=>f.name).join(', ')));return item;
  }));
- renderedSeat=s.id;transcript.scrollTop=jump||nearEnd?transcript.scrollHeight:oldScroll;
  drawComposer(s);
  by('pending-steers').hidden=!s.steerQueue?.length||['archived','closing','replacing'].includes(s.state);
  by('steer-list').replaceChildren(...(s.steerQueue??[]).map(row=>{
@@ -73,7 +72,7 @@ function render(){
   remove.onclick=()=>perform(()=>request('delete-steer',{seatId:s.id,slot:s.slot,generation:s.generation,steerId:row.id}));
   li.append(make('span',[row.text,...(row.files??[]).map(f=>f.name)].filter(Boolean).join(' · ')),remove);return li;
  }));
-
+ renderedSeat=s.id;transcript.scrollTop=jump||nearEnd?transcript.scrollHeight:oldScroll;
 }
 async function refresh(){
  const n=++latest,view=await request('state');

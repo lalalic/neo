@@ -79,6 +79,7 @@ try{
  ws.addEventListener('message',e=>{const x=JSON.parse(e.data);queue.get(x.id)?.(x);queue.delete(x.id);});
  const cdp=(method,params={})=>new Promise(r=>{const id=++seq;queue.set(id,r);ws.send(JSON.stringify({id,method,params}));});
  const js=async expression=>(await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result?.result?.value;
+ await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
  await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
  assert.equal(await js('window.origin'),'null');
  assert.equal(await js("(async()=>{try{return (await fetch('/dots/api/state',{credentials:'omit'})).status}catch{return 'failed'}})()"),401);
@@ -86,12 +87,21 @@ try{
  await until(()=>js("document.querySelector('#count').textContent==='5 / 5'"));
  const atEnd="(()=>{const t=document.querySelector('#transcript');return t.scrollHeight-t.clientHeight-t.scrollTop<3&&t.scrollTop>0;})()";
  assert.equal(await js(atEnd),true);
+ assert.equal(await js("(()=>{const a=document.querySelector('#transcript .message-role');return a.textContent==='Fixture 1'&&a.getBoundingClientRect().height===1&&getComputedStyle(a).clipPath!=='none';})()"),true);
  const noTopBanner=await js("!document.querySelector('body > header')&&document.querySelector('#workspace').getBoundingClientRect().top===0&&document.querySelector('#transcript').getBoundingClientRect().top<68&&!!document.querySelector('.sidebar #lock')");
  assert.equal(noTopBanner,true);
  const geometry=()=>js("(()=>{const p=document.querySelector('.compose-pill'),a=document.querySelector('#attach'),t=document.querySelector('#prompt'),b=document.querySelector('#send-button'),r=p.getBoundingClientRect(),l=a.getBoundingClientRect(),m=t.getBoundingClientRect(),n=b.getBoundingClientRect();return {height:r.height,width:r.width,left:l.right<=m.left,right:m.right<=n.left,inside:r.right<=innerWidth,white:getComputedStyle(p).backgroundColor==='rgb(255, 255, 255)',blue:getComputedStyle(b).backgroundColor==='rgb(37, 99, 235)',arrow:!!b.querySelector('svg')};})()");
+ const viewport=()=>js("(()=>{const w=document.querySelector('#workspace').getBoundingClientRect(),c=document.querySelector('#chat').getBoundingClientRect(),t=document.querySelector('#transcript'),r=t.getBoundingClientRect(),p=document.querySelector('.compose-pill').getBoundingClientRect(),left=document.querySelector('.sidebar');return {height:innerHeight,workspace:w.height,chat:c.height,list:r.height,top:c.top,bottom:c.bottom,gap:p.top-r.bottom,pill:p.bottom,doc:document.documentElement.scrollHeight,scrolls:t.scrollHeight>t.clientHeight,leftIndependent:getComputedStyle(left).overflowY==='auto',leftOverflow:left.scrollHeight>left.clientHeight};})()");
+ const checkViewport=async(minFraction)=>{
+  const v=await viewport();assert.equal(v.workspace,v.height);assert.ok(v.doc<=v.height+1);
+  assert.ok(v.bottom>=v.height-10&&v.pill<=v.height&&v.gap>=0&&v.list>=v.chat*minFraction&&v.scrolls&&v.leftIndependent,JSON.stringify(v));
+  return v;
+ };
+ const desktopHeight=await checkViewport(.70);assert.ok(desktopHeight.chat>=desktopHeight.height-10);
  const desktop=await geometry();
  assert.ok(desktop.height>=54&&desktop.left&&desktop.right&&desktop.inside&&desktop.white&&desktop.arrow);
  await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
+ const mobileHeight=await checkViewport(.65);assert.ok(mobileHeight.leftOverflow);
  const mobile=await geometry();
  assert.ok(mobile.width<desktop.width&&mobile.height>=54&&mobile.left&&mobile.right&&mobile.inside&&mobile.white&&mobile.arrow);
  assert.equal((await cdp('Page.captureScreenshot',{format:'png'})).result.data.slice(0,8),'iVBORw0K');
@@ -126,6 +136,10 @@ try{
  const picker=await cdp('DOM.querySelector',{nodeId:doc.result.root.nodeId,selector:'#file-picker'});
  await cdp('DOM.setFileInputFiles',{nodeId:picker.result.nodeId,files:[sample,discard]});
  await until(()=>js("document.querySelector('#attachment-list').children.length===2"));
+ await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:320,deviceScaleFactor:2,mobile:true});
+ const shortHeight=await checkViewport(.38);assert.ok(shortHeight.list>95&&shortHeight.leftOverflow);
+ assert.equal(await js("document.querySelector('#attach').getBoundingClientRect().bottom<=innerHeight&&document.querySelector('#send-button').getBoundingClientRect().bottom<=innerHeight"),true);
+ await cdp('Emulation.setDeviceMetricsOverride',{width:390,height:844,deviceScaleFactor:2,mobile:true});
  await js("document.querySelectorAll('#attachment-list button')[1].click()");
  assert.equal(await js("document.querySelector('#attachment-list').children.length"),1);
  await focus();await cdp('Input.imeSetComposition',{text:'測',selectionStart:1,selectionEnd:1});
@@ -200,7 +214,7 @@ try{
  await cdp('Page.navigate',{url:base+'/files/hostile.html'});
  const proof=await until(()=>js('window.proof?.done?window.proof:null'));
  assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});
- console.log(JSON.stringify({opaqueOrigin:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,noTopBanner:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
+ console.log(JSON.stringify({opaqueOrigin:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
 }finally{
  ws?.close();for(const p of children.reverse())try{process.kill(-p.pid,'SIGTERM');}catch{}
  await wait(400);front?.closeAllConnections();front?.close();await fs.rm(d,{recursive:true,force:true});
