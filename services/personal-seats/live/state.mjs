@@ -1,0 +1,309 @@
+import {randomBytes,createHash} from 'node:crypto';
+import {acknowledge,activate,addSlots,closeFields,closeIntent,closingReply,confirmTerminal} from './lifecycle.mjs';
+import {abandonResume,ackResume,claimResume} from './resume.mjs';
+export const id=()=>randomBytes(24).toString('hex');
+export const fresh=()=>({version:2,seats:[]});
+const expired=(x,at)=>!x.run?.durable&&x.run?.expiresAt<=at;
+const cap=5, maxEntries=500, runMs=30*60*1000;
+const digest=x=>createHash('sha256').update(JSON.stringify(x)).digest('hex');
+export class AppError extends Error{constructor(status,message){super(message);this.status=status;}}
+const bad=(s,m)=>{throw new AppError(s,m);};
+const str=(x,name,n)=>{
+ if(typeof x!=='string'||!x.trim()||Buffer.byteLength(x)>n)bad(422,'Invalid '+name);
+ return x.trim();
+};
+function validId(x,name){
+ if(!/^[a-f0-9]{48}$/.test(x??''))bad(422,'Invalid '+name);
+ return x;
+}
+function requestId(x){
+ if(!/^[A-Za-z0-9_-]{1,96}$/.test(x??''))bad(422,'Invalid requestId');
+ return x;
+}
+const active=x=>x.source==='dot-worker'&&!['closed','candidate','failed-candidate'].includes(x.state);
+const helpers={bad,id,settle,str,expired,digest,runMs};
+const visible=x=>({id:x.id,label:x.label,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages,
+ steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt})),
+
+ pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
+export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(visible),
+ archive:s.seats.filter(x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state)).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[]}))});
+export function upgrade(old){
+ if(old.version===2)return addSlots(old);
+ if(old.version!==1||!Array.isArray(old.seats))bad(422,'Invalid transcript schema');
+ if(old.seats.some(x=>x.pending?.status==='waiting'))bad(409,'Wait for legacy questions before migrating');
+ // Preserve original owner transcript, state, run evidence and timestamps; source marker makes it read-only.
+ return {...old,version:2,seats:old.seats.map(x=>({...x,source:'legacy-archive'}))};
+}
+function seat(s,seatId){
+ const x=s.seats.find(x=>x.id===validId(seatId,'seatId'));
+ if(!x)bad(404,'Seat not found');
+ return x;
+}
+function note(x,role,kind,text,extra={}){
+ if(x.messages.length>=maxEntries)bad(507,'Transcript limit reached');
+ x.messages.push({id:id(),role,kind,text,at:new Date().toISOString(),...extra});
+}
+function settle(x,status,answer=null,at=Date.now()){
+ if(!x.pending||x.pending.status!=='waiting')return null;
+ const q=x.pending;
+ q.status=status;
+ q.result={ok:true,action:'dot.ask-questions',seatId:x.id,questionId:q.id,
+  requestId:q.requestId,status,answer,openedAt:q.openedAt,settledAt:at,waitedMs:at-q.openedAt};
+ return q;
+}
+export function expire(s,at=Date.now()){
+ for(const x of s.seats.filter(active)){
+  if(['starting','resuming'].includes(x.state)&&x.startBy<=at){abandonResume(x);x.state='stopped';}
+  if(expired(x,at)&&!['timed-out','closing','replacing','resuming'].includes(x.state)&&x.pending?.status!=='waiting')x.state='stopped';
+ }
+}
+export function reconnect(s){
+ for(const x of s.seats.filter(active)){
+  if(x.pending){
+   const i=x.questions.findIndex(q=>q.id===x.pending.id);
+   if(i<0)throw Error('Stored question is missing from its transcript');
+   // JSON loads separate objects for this pointer and its history entry.
+   if(x.pending.result&&!x.questions[i].result)x.questions[i]=x.pending;
+   x.pending=x.questions[i];
+  }
+  if(x.pending?.status==='waiting')x.run.durable=true;
+  if(x.state==='waiting'||x.state==='working')x.state='disconnected';
+ }
+ return s;
+}
+export function disconnect(s,questionId){
+ const x=s.seats.find(x=>x.state==='waiting'&&x.pending?.id===questionId&&x.pending.status==='waiting');
+ if(x)x.state='disconnected';
+}
+export function owner(s,command,a,hasWaiter=()=>false){
+ const at=Date.now();
+ if(command==='create')bad(405,'Only Dot can start worker seats');
+ const x=seat(s,a.seatId);
+ if(x.source!=='dot-worker')bad(409,'Archived transcript is read-only');
+ if(command==='close')return closeIntent(x,a,at,helpers);
+ if(command==='delete-steer'){
+  if(Object.keys(a).sort().join(',')!=='generation,seatId,slot,steerId'||a.slot!==x.slot||a.generation!==x.generation||x.close||!active(x))
+   bad(409,'Deleting a direction requires the current non-closing worker');
+  const row=x.steers?.find(v=>v.id===validId(a.steerId,'steerId'));
+  if(!row)bad(404,'Pending direction not found');
+  if(row.removedAt)return {ok:true,removed:true,duplicate:true};
+  if(row.deliveredAt||row.ack)bad(409,'Direction already delivered; send a correction instead');
+  row.fingerprint=digest(row.text);row.removedAt=at;delete row.text;
+  x.messages=x.messages.filter(m=>m.steerId!==row.id);
+  return {ok:true,removed:true,duplicate:false};
+ }
+ if(command==='steer'){
+  if(Object.keys(a).sort().join(',')!=='generation,requestId,seatId,slot,text'||a.slot!==x.slot||a.generation!==x.generation||
+     x.close||!active(x))bad(409,'Steering requires the current non-closing worker');
+  const rid=requestId(a.requestId),text=str(a.text,'steering message',16000);
+  const old=x.steers?.find(v=>v.requestId===rid);
+  if(old){
+   if(old.removedAt){if(old.fingerprint!==digest(text))bad(409,'Steering request already used for different content');return {ok:true,steerId:old.id,duplicate:true,removed:true};}
+   if(old.text!==text)bad(409,'Steering request already used for different content');
+   return {ok:true,steerId:old.id,duplicate:true};
+  }
+  // Leave room for a pending owner answer.
+  if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
+  if(Buffer.byteLength(JSON.stringify([...(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>v.text),text]))>24000)bad(409,'Pending directions are full; wait for the worker to pick them up');
+  const row={id:id(),requestId:rid,text,recordedAt:at};
+  note(x,'user','steer',text,{steerId:row.id});
+  (x.steers??=[]).push(row);
+  return {ok:true,steerId:row.id,duplicate:false};
+ }
+ if(command==='answer'){
+  const q=x.questions.find(q=>q.id===validId(a.questionId,'questionId'));
+  if(!q)bad(409,'This question is no longer current');
+  const answer=str(a.answer,'answer',16000);
+  if(q.status==='answered'&&q.result.answer===answer)return {answered:true,duplicate:true};
+  if(q.id!==x.pending?.id||q.status!=='waiting'||x.state==='closed')bad(409,'This question is closed or no longer current');
+  note(x,'user','answer',answer,{questionId:q.id});
+  const result=settle(x,'answered',answer,at);
+  if(hasWaiter(q.id)&&x.state==='waiting'){x.state='working';q.deliveredAt=at;}
+  return {answered:!!result};
+ }
+ bad(404,'Unknown owner action');
+}
+function retiredRegistrationFingerprint(input,list,replacement){
+ if(!replacement)return {list,replacement:null}; // legacy initial registration idempotency
+ return {list,replacement,closeId:input.closeId,slot:input.slot,generation:input.generation};
+}
+export function register(s,input,at=Date.now()){
+ const list=input.workers, replacement=input.replaceSeatId;
+ if(!Array.isArray(list))bad(422,'Expected a Dot worker list');
+ const request=requestId(input.requestId);
+ const digestValue=digest(retiredRegistrationFingerprint(input,list,replacement));
+ const prior=s.registrations?.find(x=>x.requestId===request);
+ if(prior){
+  if(prior.fingerprint!==digestValue)bad(409,'Registration ID already used for a different roster');
+  return {workers:prior.workers,duplicate:true};
+ }
+ const retired=replacement?seat(s,replacement):null;
+ if(retired){
+  if(retired.source!=='dot-worker'||retired.state!=='replacing'||!retired.close?.terminal||retired.candidateSeat||
+     retired.close.id!==input.closeId||retired.slot!==input.slot||retired.generation!==input.generation)
+   bad(409,'Replacement requires terminal confirmation for the exact retained slot and close ID');
+  if(list.length!==1||list[0]?.label!==retired.label)bad(422,'Replace one worker and retain the slot label');
+ }else if(list.length!==cap||s.seats.some(x=>x.source==='dot-worker')){
+  bad(409,'The initial roster requires exactly five new native workers');
+ }
+ if(s.seats.length+list.length>100)bad(507,'Archived seat limit reached');
+ const names=new Set(),identities=new Set();
+ const workers=list.map((row,i)=>{
+  if(!row||Object.keys(row).sort().join(',')!=='label,worker')bad(422,'Invalid Dot worker entry');
+  const label=str(row.label,'label',80),worker=str(row.worker,'worker',240);
+  if(!/^\/root\/[a-zA-Z0-9_]+$/.test(worker))bad(422,'Native worker identity required');
+  if(names.has(label)||identities.has(worker)||s.seats.some(x=>x.run?.worker===worker))bad(409,'Worker identities and roster names must be unique');
+  names.add(label);identities.add(worker);
+  const x={id:id(),label,source:'dot-worker',state:retired?'candidate':'starting',slot:retired?.slot??i+1,generation:retired?retired.generation+1:1,startBy:at+120000,messages:[],reports:[],questions:[],pending:null,
+   run:{id:id(),worker,expiresAt:at+runMs},replacementOf:replacement??null};
+  s.seats.push(x);
+  return {seatId:x.id,runId:x.run.id,worker,expiresAt:x.run.expiresAt,label,slot:x.slot,generation:x.generation,...(retired?{replaceSeatId:retired.id,replacesGeneration:retired.generation,closeId:retired.close.id}:{})};
+ });
+ if(retired)retired.candidateSeat=workers[0].seatId;
+ (s.registrations??=[]).push({requestId:request,fingerprint:digestValue,workers});
+ return {workers,duplicate:false};
+}
+export function stop(s,a,at=Date.now()){
+ const x=seat(s,a.seatId);
+ if(x.source!=='dot-worker'||!x.run||x.run.id!==validId(a.runId,'runId')||x.run.worker!==a.worker)bad(403,'Worker identity and lease must match');
+ if(x.state==='candidate'){
+  const parent=seat(s,x.replacementOf);
+  if(parent.candidateSeat===x.id)delete parent.candidateSeat;
+  x.state='failed-candidate';return {state:x.state};
+ }
+ if(x.state==='closing'){x.close.workerStoppedAt??=at;return {state:x.state};}
+ if(['closed','replacing','failed-candidate'].includes(x.state))return {state:x.state};
+ abandonResume(x);
+ x.state='stopped';
+ return {state:x.state};
+}
+export function intents(s){
+ return s.seats.filter(x=>['closing','replacing'].includes(x.state)&&x.close)
+  .map(x=>({state:x.state,close:closeFields(x),worker:x.run.worker,acknowledged:!!x.close.ack,
+   receiptId:x.close.ack?.receiptId??null,candidate:!!x.candidateSeat}));
+}
+export function recover(s,a,at=Date.now()){
+ const x=seat(s,a.seatId);
+ requestId(a.requestId);
+ if(x.source!=='dot-worker')bad(409,'Not a native worker');
+ return claimResume(x,a,at,helpers);
+}
+export function terminal(s,a,at=Date.now()){
+ const x=seat(s,a.seatId);
+ requestId(a.requestId);
+ if(x.source!=='dot-worker'||!x.close||x.run?.id!==validId(a.runId,'runId'))bad(403,'Current retiring worker scope required');
+ return confirmTerminal(x,a,at,helpers);
+}
+export function tool(s,name,a,at=Date.now()){
+ const x=seat(s,a.seatId),rid=requestId(a.requestId);
+ if(x.source!=='dot-worker'||!x.run||x.run.id!==validId(a.runId,'runId'))bad(403,'Active seat lease required');
+ if(name==='dot.report'&&a.closeAck)return acknowledge(x,a,at,helpers);
+ if(name==='dot.report'&&a.ready)return activate(x,s.seats.find(y=>y.id===x.replacementOf),a,at,helpers);
+ if(x.state==='closing'&&!x.close.ack&&['dot.report','dot.ask-questions'].includes(name))return closingReply(x,name);
+ if(name==='dot.report'&&a.resumeAck)return ackResume(x,a,at,helpers);
+ if(['closed','replacing','candidate','failed-candidate','resuming'].includes(x.state)||x.close?.ack)bad(409,'This worker generation cannot publish or receive answers');
+ if(name==='dot.report'){
+  if(Object.keys(a).sort().join(',')!=='requestId,runId,seatId,text')bad(422,'Invalid report fields');
+  const text=str(a.text,'text',24000),fp=digest(text);
+  const old=x.reports.find(r=>r.requestId===rid);
+  if(old){if(old.digest!==fp)bad(409,'Report ID already used for different content');return {...old.receipt,duplicate:true};}
+  if(['closed','stopped','disconnected','timed-out'].includes(x.state)||expired(x,at))bad(409,'Seat is not connected or its startup lease expired');
+  if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
+  note(x,'assistant','report',text);
+  if(x.state==='starting')x.state='working';
+  const receipt={ok:true,action:name,seatId:x.id,requestId:rid,receiptId:id(),recordedAt:at};
+  x.reports.push({requestId:rid,digest:fp,receipt});
+  return {...receipt,duplicate:false};
+ }
+ if(name==='dot.ask-questions'){
+  if(['steer-poll','steer-ack'].includes(a.action)){
+   const keys=Object.keys(a).sort().join(',');
+   if(keys!==(a.action==='steer-poll'?'action,requestId,runId,seatId':'action,requestId,runId,seatId,steerId'))
+    bad(422,'Invalid steering control fields');
+   if(!['working','waiting','disconnected'].includes(x.state)||expired(x,at))bad(409,'Worker is not active');
+   const busyQuestion=x.pending?.status==='waiting'||(x.pending?.polling&&x.pending.status==='answered'&&!x.pending.pollAck);
+   if(busyQuestion){if(a.action==='steer-ack')bad(409,'Acknowledge these directions with the answer');return {ok:true,status:'deferred'};}
+   const next=x.steers?.find(v=>!v.ack&&!v.removedAt);
+   if(a.action==='steer-poll'){if(next)next.deliveredAt??=at;return {ok:true,status:next?'steer':'empty',
+    ...(next?{steer:{id:next.id,text:next.text}}:{})};}
+   const row=x.steers?.find(v=>v.id===validId(a.steerId,'steerId'));
+   if(!row||row.removedAt||!row.deliveredAt||(next!==row&&!row.ack))bad(409,'Only the next steering message can be acknowledged');
+   if(row.ack&&(row.ack.requestId!==rid||row.ack.runId!==x.run.id))bad(409,'Steering already acknowledged');
+   const duplicate=!!row.ack;
+   row.ack??={requestId:rid,runId:x.run.id,receiptId:id(),at};
+   return {ok:true,status:'steer-acknowledged',steerId:row.id,receiptId:row.ack.receiptId,duplicate};
+  }
+  if(['poll','ack'].includes(a.action)){
+   const keys=Object.keys(a).sort().join(',');
+   if(keys!=='action,questionId,requestId,runId,seatId'&&(a.action!=='ack'||keys!=='action,questionId,requestId,runId,seatId,steerIds'))bad(422,'Invalid question poll fields');
+   const q=x.pending;
+   if(!q?.polling||q.id!==validId(a.questionId,'questionId'))bad(409,'Question is not current for this worker');
+   if(!['waiting','working','disconnected'].includes(x.state)||expired(x,at))bad(409,'Worker is not active');
+   const reply={ok:true,action:name,seatId:x.id,slot:x.slot,generation:x.generation,questionId:q.id};
+   if(q.status==='waiting'){
+    if(a.action==='ack')bad(409,'No answer to acknowledge');
+    x.state='waiting';
+    return {...reply,status:'pending',pollAfterMs:3000};
+   }
+   if(q.status!=='answered')bad(409,'Question is not answerable');
+   if(a.action==='poll'){
+    q.steerBatch??=(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>{v.deliveredAt??=at;return {id:v.id,text:v.text};});
+    return {...reply,status:'answered',steers:q.steerBatch,answer:q.result.answer,acknowledged:!!q.pollAck};
+   }
+   if(!q.steerBatch)bad(409,'Read the answer batch before acknowledging');
+   const steerIds=a.steerIds??[];
+   if(!Array.isArray(steerIds)||JSON.stringify(steerIds)!==JSON.stringify(q.steerBatch.map(v=>v.id)))
+    bad(409,'Ack must identify the exact ordered directions received');
+
+   if(q.pollAck&&q.pollAck.requestId!==rid)bad(409,'Use the original answer acknowledgement ID');
+   const duplicate=!!q.pollAck;
+   q.pollAck??={requestId:rid,receiptId:id()};
+   for(const selected of q.steerBatch){
+    const row=x.steers.find(v=>v.id===selected.id);
+    if(!row)bad(409,'Steering record missing');
+    row.ack??={requestId:rid,runId:x.run.id,receiptId:q.pollAck.receiptId,at};
+   }
+   q.deliveredAt??=at;x.state='working';
+   return {...reply,status:'acknowledged',receiptId:q.pollAck.receiptId,duplicate};
+  }
+  const opening=a.action==='open';
+  const openReply=q=>({ok:true,action:name,seatId:x.id,slot:x.slot,generation:x.generation,questionId:q.id,
+   status:q.status==='waiting'?'pending':q.status,...(q.status==='waiting'?{pollAfterMs:3000}:{})});
+  const fields=Object.keys(a).sort().join(',');
+  if(!['question,requestId,runId,seatId','question,requestId,runId,seatId,waitMs','action,question,requestId,runId,seatId'].includes(fields))bad(422,'Invalid question fields');
+  // A legacy client may still specify a transport window. It never expires the question.
+  if(a.action!==undefined&&!opening)bad(422,'Unknown question action');
+  if(a.waitMs!==undefined&&(!Number.isInteger(a.waitMs)||a.waitMs<1000||a.waitMs>120000))bad(422,'Invalid legacy waitMs');
+  const question=str(a.question,'question',2400);
+  const old=x.questions.find(q=>q.requestId===rid);
+  if(old){
+   if(old.question!==question)bad(409,'Question ID already used for different content');
+   if(opening){
+    if(x.pending?.id!==old.id)bad(409,'Question is no longer current');
+    if(!['waiting','working'].includes(x.state))bad(409,'Worker is not active');
+    old.polling=true;
+    return openReply(old);
+   }
+   if(old.polling)bad(409,'Use nonblocking poll for this question');
+
+   if(old.result){
+    if(old.status==='answered'&&x.state==='working')old.deliveredAt??=at;
+    return {...old.result,replayed:true};
+   }
+   if(x.state==='stopped')bad(409,'The worker stopped; the question remains answerable by the owner');
+   x.state='waiting';
+   return {pending:true,seatId:x.id,questionId:old.id};
+  }
+  if(['timed-out','stopped','disconnected'].includes(x.state)||expired(x,at))bad(409,'Seat live turn is unavailable; wait for Dot or close the seat');
+  if(x.pending?.status==='waiting')bad(409,'Seat already has an unanswered question');
+  if(x.pending?.polling&&x.pending.status==='answered'&&!x.pending.pollAck)bad(409,'Acknowledge the previous answer first');
+  if(x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
+  const q={id:id(),requestId:rid,question,openedAt:at,status:'waiting',result:null,...(opening?{polling:true}:{})};
+  note(x,'assistant','question',question,{questionId:q.id});
+  x.run.durable=true;
+  x.questions.push(q);x.pending=q;x.state='waiting';
+  return opening?openReply(q):{pending:true,seatId:x.id,questionId:q.id};
+ }
+ bad(404,'Unknown tool');
+}

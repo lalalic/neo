@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dots · Live agents</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
+<body>
+<header class="brand"><span class="logo">D</span><strong>Dots</strong><span class="tag">PRIVATE · NEO MASTER</span><button id="refresh" class="secondary" hidden>Refresh</button><button id="lock" class="secondary" hidden>Lock</button></header>
+<main id="login"><form id="login-form"><p class="eyebrow">THIS MAC ONLY</p><h1>Open live agents</h1><label for="key">Owner access key</label><input id="key" type="password" autocomplete="off" required><button>Unlock workspace</button></form></main>
+<main id="workspace" hidden>
+<aside class="sidebar"><p class="eyebrow">LIVE WORKSPACE</p><div class="heading"><h1>Agents</h1><span id="count" class="tag"></span></div><ul id="seats"></ul>
+<p>Dot starts and replaces agents from chat. Seats appear here after Dot registers their workers.</p>
+<details id="archive" hidden><summary>Archived chats</summary><ul id="archived-seats"></ul></details></aside>
+<section id="empty"><h2>Choose a seat</h2><p>Reports, questions and your answers remain in this private transcript. The agent can ask another question until you close its seat or its live connection times out.</p></section>
+<section id="chat" hidden><div class="chat-head"><div><p class="eyebrow">OWNER TRANSCRIPT</p><h2 id="chat-title"></h2><span id="chat-status"></span></div><button id="close" class="secondary">Close agent</button></div>
+<ol id="transcript" aria-label="Transcript"></ol>
+<form id="send" hidden><label for="prompt">Answer this question</label><div class="row"><textarea id="prompt" enterkeyhint="send" rows="2" required maxlength="16000"></textarea><button>Answer</button></div></form>
+<section id="pending-steers" hidden aria-label="Pending directions"><p>Pending directions</p><ul id="steer-list"></ul></section><form id="steer-form" hidden><label for="steer-prompt">Steer this agent (not an answer or approval)</label><div class="row"><textarea id="steer-prompt" enterkeyhint="send" rows="2" required maxlength="16000" placeholder="Give a new direction"></textarea><button>Send direction</button></div></form>
+<div id="confirm-close" hidden><p>End this worker when it can stop safely? Dot can then put a new worker in this slot. The old chat will remain archived.</p><button id="confirm">Close this seat</button> <button id="cancel-close" class="secondary">Keep open</button></div>
+</section></main><p id="notice" role="status" aria-live="polite"></p>
+</body></html>
