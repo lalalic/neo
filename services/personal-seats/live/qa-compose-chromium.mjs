@@ -8,6 +8,7 @@ import net from 'node:net';
 import {createHash,createPublicKey,randomBytes,scryptSync} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
+import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
 import {codeStore} from './path-code.mjs';
 const d=await fs.mkdtemp(path.join(os.tmpdir(),'dots-path-test-')),priv=path.join(d,'priv'),state=path.join(d,'state');
@@ -46,6 +47,24 @@ try{
   method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},
   body:JSON.stringify({name,arguments:arguments_})
  });assert.equal(r.status,status);return r.json();};
+ const provider=spawn(process.execPath,[source('./provider.mjs'),state,String(p)],{stdio:['pipe','pipe','ignore'],detached:true});children.push(provider);
+ const lines=createInterface({input:provider.stdout}),providerReplies=new Map();let rpcId=0;
+ lines.on('line',line=>{const response=JSON.parse(line);providerReplies.get(response.id)?.(response.result);providerReplies.delete(response.id);});
+ function rpc(method,params={}){
+  const id=++rpcId;
+  return new Promise((resolve,reject)=>{
+   const timer=setTimeout(()=>{providerReplies.delete(id);reject(Error('Provider reply timed out'));},5000);
+   providerReplies.set(id,value=>{clearTimeout(timer);resolve(value);});
+   provider.stdin.write(JSON.stringify({jsonrpc:'2.0',id,method,params})+'\n');
+  });
+ }
+ const declarations=(await rpc('tools/list')).tools,reportSchema=declarations.find(t=>t.name==='dot.report').inputSchema;
+ assert.equal(reportSchema.properties.title.maxLength,80);assert.ok(!reportSchema.required.includes('title'));
+ assert.deepEqual(reportSchema.oneOf[0].anyOf,[{required:['text']},{required:['title']}]);
+ const providerReport=async arguments_=>{
+  const value=await rpc('tools/call',{name:'dot.report',arguments:arguments_});
+  return {error:value.isError,body:JSON.parse(value.content[0].text)};
+ };
  const ask=(action,args={})=>bridgeCall('dot.ask-questions',{seatId,runId,action,...args});
  for(let i=0;i<20;i++)await bridgeCall('dot.report',{seatId,runId,requestId:'working-'+i,text:'Fixture report '+i+' '+('Long enough for transcript scrolling. '.repeat(10))});
  const sample=path.join(d,'qa-file.txt'),discard=path.join(d,'discard-file.txt');
@@ -91,12 +110,25 @@ try{
  assert.equal(await js(atEnd),true);
  assert.equal(await js("(()=>{const a=document.querySelector('#transcript .message-role');return a.textContent==='Fixture 1'&&a.getBoundingClientRect().height===1&&getComputedStyle(a).clipPath!=='none';})()"),true);
  const diagram=(data)=>['```mermaid',data,'```'].join('\n');
+ assert.equal(await js("document.querySelector('#seats button.seat').innerText.trim()"),'Fixture 1');
+ await js("document.querySelector('#transcript').scrollTop=50;window.qaFirstBubble=document.querySelector('#transcript li')");
+ const titlePayload={seatId,runId,requestId:'first-title',title:'  Review  Dots  '};
+ const firstTitle=await providerReport(titlePayload);
+ assert.equal(firstTitle.error,false);assert.equal(firstTitle.body.title,'Review Dots');
+ const duplicateTitle=await providerReport({...titlePayload,title:'Review Dots'});
+ assert.equal(duplicateTitle.body.duplicate,true);assert.equal(duplicateTitle.body.receiptId,firstTitle.body.receiptId);
+ assert.equal((await providerReport({...titlePayload,title:'Different'})).error,true);
+ assert.equal((await providerReport({...titlePayload,requestId:'wrong-grant',runId:'8'.repeat(48)})).error,true);
+ await until(()=>js("document.querySelector('#seats button.seat').innerText.trim()==='Review Dots'"));
+ assert.equal(await js("document.querySelector('#transcript').scrollTop===50&&document.querySelector('#transcript li')===qaFirstBubble&&document.querySelector('#transcript').children.length===20"),true);
+ await js("document.querySelector('#transcript').scrollTop=document.querySelector('#transcript').scrollHeight");
  const md=['## Fixture Markdown','**bold** and _italic_ and ~~gone~~.','- [x] checked','- [ ] open','',
   '|name|value|','|---|---|','|plan|ready|','','> Quote here','',
   '```js','console.log("<not-html>");','```','','[Safe](https://example.test/page)',
   '<img src="/dots/should-not-load" onerror="window.testInjected=true">','',
   '[bad](javascript:alert(1)) ![Remote](/dots/should-not-load)'].join('\n');
- await bridgeCall('dot.report',{seatId,runId,requestId:'markdown',text:md});
+ const both=await providerReport({seatId,runId,requestId:'markdown',title:'Verify Dots',text:md});
+ assert.equal(both.error,false);assert.equal(both.body.title,'Verify Dots');
  await until(()=>js("!!document.querySelector('#transcript .dots-message h2')"));
  assert.equal(await js("(()=>{const t=document.querySelector('#transcript');return ['h2','strong','em','s','table','blockquote','pre code','input:checked'].every(x=>!!t.querySelector('.dots-message '+x))&&t.querySelector('a').rel==='noopener noreferrer'&&t.querySelectorAll('a').length===1&&!t.querySelector('img')&&!window.testInjected;})()"),true);
  const chartCases=[
@@ -111,13 +143,13 @@ try{
  ];
  for(const [i,value] of chartCases.entries()){
   await bridgeCall('dot.report',{seatId,runId,requestId:'chart-'+i,text:diagram(value)});
-  try{await until(()=>js("(()=>{const f=document.querySelector('#transcript li:last-child figure');const img=f?.querySelector('img');return img?.complete&&img.naturalWidth>0;})()"));}
-  catch{throw Error('Chart failed: '+i+': '+await js("document.querySelector('#transcript li:last-child').innerText.slice(-256)"));}
-  assert.equal(await js("document.querySelector('#transcript li:last-child figure img').getAttribute('src').startsWith('blob:')"),true);
+  try{await until(()=>js("(()=>{const f=document.querySelector('#transcript > li:last-child figure');const img=f?.querySelector('img');return img?.complete&&img.naturalWidth>0;})()"));}
+  catch{throw Error('Chart failed: '+i+': '+await js("document.querySelector('#transcript > li:last-child').innerText.slice(-256)"));}
+  assert.equal(await js("document.querySelector('#transcript > li:last-child figure img').getAttribute('src').startsWith('blob:')"),true);
  }
  for(const [i,value] of ['flowchart LR\nA -->','flowchart TD\nA --> B\nclick A "https://example.test/no-request"','flowchart TD\n'+('A'.repeat(3090))].entries()){
   await bridgeCall('dot.report',{seatId,runId,requestId:'rejected-'+i,text:diagram(value)});
-  await until(()=>js("document.querySelector('#transcript li:last-child figure')?.innerText.includes('Mermaid source:')&&!document.querySelector('#transcript li:last-child figure img')"));
+  await until(()=>js("document.querySelector('#transcript > li:last-child figure')?.innerText.includes('Mermaid source:')&&!document.querySelector('#transcript > li:last-child figure img')"));
  }
  assert.ok(paths.every(p=>!p.includes('should-not-load')&&!p.includes('no-request')));
  const noTopBanner=await js("!document.querySelector('body > header')&&document.querySelector('#workspace').getBoundingClientRect().top===0&&document.querySelector('#transcript').getBoundingClientRect().top<68&&!!document.querySelector('.sidebar #lock')");
@@ -152,6 +184,8 @@ try{
  assert.equal(await js("document.querySelector('#prompt').value"),'Line one\nLine two');
  assert.equal((await geometry()).blue,true);
  const q=await ask('open',{requestId:'q',question:'Fixture question?'});
+ await until(()=>js("document.querySelector('#seats button.seat').dataset.state==='waiting'"));
+ assert.equal(await js("(()=>{const b=document.querySelector('#seats button.seat');return b.innerText.trim()==='Verify Dots'&&b.getAttribute('aria-label').includes('Waiting for your answer')&&!!b.querySelector('.seat-status-icon')&&document.querySelector('#transcript > li:last-child').dataset.role==='assistant';})()"),true);
  await until(()=>js("!document.querySelector('#compose-changed').hidden"));
  assert.equal((await ownerPost('steer',{...scope,requestId:'wrong-mode',text:'Do not send',attachments:bundle},login.session))[0],409);
  assert.equal((await ownerPost('answer',{...scope,generation:2,questionId:q.questionId,answer:'Stale worker',attachments:bundle},login.session))[0],409);
@@ -221,7 +255,7 @@ try{
  const selected=await js("document.querySelector('#seats [aria-current=true]').dataset.seat");
  assert.equal(selected,workers[1].seatId);
  assert.equal(await js("!!document.querySelector('#chat .chat-head')"),false);
- assert.equal(await js("(()=>{const x=document.querySelector(`#seats [aria-label='Clear Fixture 1']`);return x.title==='Clear Fixture 1'&&x.textContent===''&&!!x.querySelector(`svg[aria-hidden='true']`)})()"),true);
+ assert.equal(await js("(()=>{const x=document.querySelector(`#seats [aria-label='Clear Fixture 1']`);return x.title==='Clear Verify Dots'&&x.textContent===''&&!!x.querySelector(`svg[aria-hidden='true']`)})()"),true);
  await js("document.querySelector(`#seats [aria-label='Clear Fixture 1']`).click()");
  assert.equal((await ledger()).state,'working');
  assert.equal(await js("document.querySelector('#confirm-copy').textContent.includes('archived, not deleted')&&document.querySelector('#confirm').textContent==='Clear agent'"),true);
@@ -252,7 +286,7 @@ try{
  await cdp('Page.navigate',{url:base+'/files/hostile.html'});
  const proof=await until(()=>js('window.proof?.done?window.proof:null'));
  assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});
- console.log(JSON.stringify({opaqueOrigin:true,safeMarkdown:true,mermaidTypes:chartCases.length,localAndRemoteRich:true,invalidDiagramSourceFallback:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
+ console.log(JSON.stringify({opaqueOrigin:true,safeMarkdown:true,providerTaskTitle:true,titleOnlyNoBubbleOrScroll:true,waitingAccessibleOnly:true,mermaidTypes:chartCases.length,localAndRemoteRich:true,invalidDiagramSourceFallback:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
 }finally{
  ws?.close();for(const p of children.reverse())try{process.kill(-p.pid,'SIGTERM');}catch{}
  await wait(400);front?.closeAllConnections();front?.close();await fs.rm(d,{recursive:true,force:true});

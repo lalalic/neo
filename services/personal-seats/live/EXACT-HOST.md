@@ -103,3 +103,17 @@ binding is inserted into the page. Unsupported, invalid, over-limit or
 slow diagrams remain readable as source. Successful diagrams also show a
 source disclosure. The owner can load messages and render diagrams offline
 once the page and conversation are available; font layout may differ by browser.
+
+## Agent task titles
+
+A worker may set a task title with `dot.report` using its existing seat ID,
+run ID, and request ID. Add a single plain-text `title` (up to 80 characters)
+to a text report, or send `title` alone to update the sidebar without creating
+a transcript bubble. Existing text-only requests are unchanged, and lifecycle
+reports (Clear acknowledgement, replacement ready, resume acknowledgement)
+do not accept titles. The task label persists with this seat across a reconnect
+and into its archive; a fresh seat starts with its original Agent label.
+Status is shown by a colored marker with a textual accessibility label.
+Retry identical title content with the same request ID; a conflicting change
+requires a fresh ID. Deploy the updated supervised Dots provider along with
+the app and protected adapter so clients see the new tool declaration.

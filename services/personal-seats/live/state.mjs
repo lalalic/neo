@@ -22,10 +22,16 @@ function requestId(x){
  return x;
 }
 const active=x=>x.source==='dot-worker'&&!['closed','candidate','failed-candidate'].includes(x.state);
+function reportTitle(value){
+ if(typeof value!=='string'||value.length>240||/[\x00-\x1f\x7f-\x9f\u2028\u2029\u202a-\u202e\u2066-\u2069<>]/u.test(value))bad(422,'Title must be a single plain-text line');
+ const title=value.normalize('NFC').trim().replace(/ +/g,' ');
+ if(!title||[...title].length>80)bad(422,'Title must contain 1–80 characters');
+ return title;
+}
 const helpers={bad,id,settle,str,expired,digest,runMs};
 const canSteer=x=>!x.close&&x.pending?.status!=='waiting'&&
  (x.state==='working'||(x.state==='waiting'&&x.pending?.status==='answered'));
-const visible=x=>({id:x.id,label:x.label,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
+const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
  steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt,files:publicFiles(v.files)})),
 
  canSteer:canSteer(x),
@@ -224,15 +230,21 @@ export function tool(s,name,a,at=Date.now()){
  if(name==='dot.report'&&a.resumeAck)return ackResume(x,a,at,helpers);
  if(['closed','replacing','candidate','failed-candidate','resuming'].includes(x.state)||x.close?.ack)bad(409,'This worker generation cannot publish or receive answers');
  if(name==='dot.report'){
-  if(Object.keys(a).sort().join(',')!=='requestId,runId,seatId,text')bad(422,'Invalid report fields');
-  const text=str(a.text,'text',24000),fp=digest(text);
+  const fields=Object.keys(a).sort().join(',');
+  if(!['requestId,runId,seatId,text','requestId,runId,seatId,title','requestId,runId,seatId,text,title'].includes(fields))bad(422,'Invalid report fields');
+  const text=Object.hasOwn(a,'text')?str(a.text,'text',24000):null,title=Object.hasOwn(a,'title')?reportTitle(a.title):null;
+  const fp=title===null?digest(text):digest({text,title});
   const old=x.reports.find(r=>r.requestId===rid);
   if(old){if(old.digest!==fp)bad(409,'Report ID already used for different content');return {...old.receipt,duplicate:true};}
   if(['closed','stopped','disconnected','timed-out'].includes(x.state)||expired(x,at))bad(409,'Seat is not connected or its startup lease expired');
-  if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
-  note(x,'assistant','report',text);
+  if(x.reports.length>=2000)bad(507,'Report log limit reached');
+  if(text!==null){
+   if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
+   note(x,'assistant','report',text);
+  }
+  if(title!==null)x.title=title;
   if(x.state==='starting')x.state='working';
-  const receipt={ok:true,action:name,seatId:x.id,requestId:rid,receiptId:id(),recordedAt:at};
+  const receipt={ok:true,action:name,seatId:x.id,requestId:rid,receiptId:id(),recordedAt:at,...(title===null?{}:{title})};
   x.reports.push({requestId:rid,digest:fp,receipt});
   return {...receipt,duplicate:false};
  }

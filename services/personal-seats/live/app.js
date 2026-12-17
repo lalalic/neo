@@ -38,19 +38,22 @@ function render(){
  by('count').textContent=snapshot.seats.length+' / '+snapshot.capacity;
  by('archive').hidden=!snapshot.archive.length;
  const seatButtons=rows=>rows.map(row=>{
-  const li=make('li'),b=make('button',row.label);b.className='seat';b.dataset.seat=row.id;
-  b.setAttribute('aria-current',String(row.id===active));b.append(make('small',label[row.state]));
+  const title=row.title||row.label,li=make('li'),b=make('button');b.className='seat';b.dataset.seat=row.id;b.dataset.state=row.state;
+  const dot=make('span');dot.className='seat-status-icon';dot.setAttribute('aria-hidden','true');
+  b.setAttribute('aria-current',String(row.id===active));
+  b.setAttribute('aria-label',title+' · '+label[row.state]);b.title=title+' · '+label[row.state];
+  b.append(dot,make('span',title));
   b.onclick=()=>{active=row.id;followSlot=row.state==='archived'?null:row.slot;render();};
   li.className='seat-row';li.append(b);
   if(!['archived','closing','replacing'].includes(row.state)){
    const close=make('button');close.type='button';close.className='seat-close secondary';
-   close.setAttribute('aria-label','Clear '+row.label);close.title='Clear '+row.label;
+   close.setAttribute('aria-label','Clear '+row.label);close.title='Clear '+title;
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
    for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'17',height:'17',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))icon.setAttribute(key,value);
    shape.setAttribute('d','M6 20h14M9 20l-5-5a2 2 0 0 1 0-3l8-8a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-8 8M8 8l8 8');
    icon.append(shape);close.append(icon);
    close.onclick=()=>{closeTarget={seatId:row.id,slot:row.slot,generation:row.generation};
-    by('confirm-copy').textContent='Clear '+row.label+'? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.';
+    by('confirm-copy').textContent='Clear '+title+'? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.';
     by('confirm-close').hidden=false;by('confirm').focus();};
    li.append(close);
   }

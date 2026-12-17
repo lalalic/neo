@@ -27,13 +27,20 @@ const tuple={
  closeId:{type:'string',pattern:'^[a-f0-9]{48}$'},
 };
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
+const reportControls=['closeAck','ready','resumeAck'];
+const required=x=>({required:[x]});
+const reportVariants=[
+ {anyOf:['text','title'].map(required),not:{anyOf:reportControls.map(required)}},
+ ...reportControls.map(x=>({...required(x),not:{anyOf:['text','title',...reportControls].filter(y=>y!==x).map(required)}})),
+];
 export const tools=[
- declaration('dot.report','Report to the owner, acknowledge an explicit generation-fenced Close after safely stopping, or announce a Dot-assigned replacement. Raw finals do not publish.',{
+ declaration('dot.report','Report to the owner, optionally set the current task title, acknowledge an explicit generation-fenced Close after safely stopping, or announce a Dot-assigned replacement. Raw finals do not publish.',{
   text:{type:'string',minLength:1,maxLength:24000},
+  title:{type:'string',minLength:1,maxLength:80,description:'Short single-line plain-text task title in the Dots sidebar. May be sent alone without a chat bubble.'},
   closeAck:object({...tuple,quiescent:{const:true}}),
   ready:object({...tuple,replaceSeatId:properties.seatId,replacesGeneration:tuple.generation,worker:{type:'string',pattern:'^/root/[A-Za-z0-9_]+$'}}),
   resumeAck:object({resumeId:properties.seatId,slot:tuple.slot,generation:tuple.generation,worker:{type:'string',pattern:'^/root/[A-Za-z0-9_]+$'}})
- },[],['text','closeAck','ready','resumeAck'].map(x=>({required:[x]}))),
+ },[],reportVariants),
  declaration('dot.ask-questions','Ask one question in this seat and wait for the authenticated owner answer or Close. The same MCP call returns the result. Use a stable request ID to reconcile after disconnection.',{
   action:{type:'string',enum:['open','poll','ack','steer-poll','steer-ack']},steerId:properties.seatId,steerIds:{type:"array",items:properties.seatId,maxItems:500},questionId:properties.seatId,question:{type:'string',minLength:1,maxLength:2400},waitMs:{type:'integer',minimum:1000,maximum:120000,deprecated:true}},[]),
 ];

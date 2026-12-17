@@ -139,3 +139,8 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 .dots-message a{color:#174ea6;text-decoration:underline}
 .dots-diagram img{display:block;max-width:100%;height:auto;max-height:65dvh;object-fit:contain;margin-block:.35rem}
 .dots-diagram details{font-size:.85rem}
+.dots-live-workspace .seat{display:flex;align-items:center;gap:.55rem}
+.seat-status-icon{display:block;flex:none;width:.52rem;height:.52rem;border-radius:50%;background:#75838d}
+.seat[data-state="working"] .seat-status-icon{background:#218657}
+.seat[data-state="waiting"] .seat-status-icon{background:#ad6906}
+.seat:is([data-state="closing"],[data-state="replacing"],[data-state="resuming"],[data-state="starting"]) .seat-status-icon{background:#456fba}
