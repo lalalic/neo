@@ -174,6 +174,14 @@ For structured JSON artifacts:
 
 The Relay Action checks JSON Schema and reports PASS/FAIL without mutating lifecycle state. **No automatic Plan or Task completion gate is added.** Quality, factual provenance and media/non-JSON checks remain project-specific. A schema-valid artifact is not automatically accepted by a Reviewer.
 
+### Market example: Capture material vs platform delivery
+
+- **Shared Capture material:** The product's established `.market/` is its persistent library. Each Capture delivers an editable Markcut `capture/<id>.md` and the verified source media it needs. A rendered MP4 is not a substitute for the Capture document or its sources.
+- **Full Market Run (product DAG):** The Run is a production and publication workflow for the assigned platforms, not a Capture library or just an execution log. Editor assembles the approved story using shared material. Producer delivers and verifies the finished platform-specific videos for the targets named in the Task. Publisher publishes only the approved video revision to the approved destinations/accounts and records verified platform receipts in the Run. Without publication approval, keep the finished videos private and mark publication as pending or on hold; a verified render is not a verified publication.
+- **Capture-only Run:** A scoped Capture Run records execution, evidence and temporary QA exports and hands verified editable material back to `.market/`. It does not publish or make platform delivery mandatory.
+
+These are Market's project-level artifact contracts. Do not require every Neo Project to use `.market/` or the same release workflow.
+
 ## Revision contract
 
 `graph.mmd` is the normal execution path; the actual Task Tree is expandable historical evidence.
