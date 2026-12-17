@@ -59,6 +59,10 @@ import json, os, sys
 from pathlib import Path
 THREAD="22222222-2222-4222-8222-222222222222"
 TURN="33333333-3333-4333-8333-333333333333"
+DEFAULT_MODEL=os.environ.get("FIXTURE_DEFAULT_MODEL","fixture-default-model")
+MODEL=DEFAULT_MODEL or "fixture-catalog-default"
+assert not any(arg.startswith('model=') for arg in sys.argv)
+assert 'model_reasoning_effort="none"' in sys.argv
 def send(value):
  print(json.dumps(value),flush=True)
 for line in sys.stdin:
@@ -67,10 +71,17 @@ for line in sys.stdin:
  if method=="initialized": continue
  params=msg.get("params",{})
  if method=="initialize": result={}
- elif method in ("thread/start","thread/resume"): result={"thread":{"id":THREAD}}
+ elif method=="config/read": result={"config":{"model":DEFAULT_MODEL or None}}
+ elif method=="model/list":
+  assert not DEFAULT_MODEL
+  result={"data":[{"model":"fixture-not-default","isDefault":False},{"model":MODEL,"isDefault":True}]}
+ elif method in ("thread/start","thread/resume"):
+  assert params["model"]==MODEL and params["config"]["model_reasoning_effort"]=="none"
+  if method=="thread/resume": assert params["threadId"]==THREAD
+  result={"thread":{"id":THREAD},"model":MODEL,"reasoningEffort":"none"}
  elif method=="turn/start":
-  assert params["threadId"]==THREAD and params["effort"]=="medium"
-  assert params["model"]=="gpt-6.1-sol"
+  assert params["threadId"]==THREAD and params["effort"]=="none"
+  assert params["model"]==MODEL
   assert params["outputSchema"]["properties"]["control"]=={"type":"null"}
   assert params["sandboxPolicy"]["type"]=="workspaceWrite" and params["sandboxPolicy"]["networkAccess"]
   with open(os.environ["FIXTURE_CODEX_ACTIONS"],"a") as f:f.write(json.dumps(params)+"\n")
@@ -377,6 +388,23 @@ else: sys.exit(2)
             assert request(port,"/v1/responses",turn("resume_fixture_no_repeat","must not resend"),headers=blocked_headers).status==400
             assert len(wait_action(14))==14
             print("PASS explicit Resume fence, Stop before Send, once per invocation, unverified Stop blocks delivery",flush=True)
+            # The default model can change without replacing the durable thread.
+            # No configured model means fall back to the Codex catalog default.
+            stop(server)
+            env["FIXTURE_DEFAULT_MODEL"]=""
+            server=subprocess.Popen([binary],env=env,stdout=slog,stderr=slog);stack.callback(stop,server);wait_port(port)
+            rid="fixture_model_resume_request"
+            assert request(port,"/orchestrator-chat/messages",{"requestId":rid,"text":"resume with default model","source":"sprite"},headers={"Idempotency-Key":rid}).status==202
+            for _ in range(100):
+                item=json.load(request(port,"/orchestrator-chat/pending?requestId="+rid))["pending"][0]
+                if item["status"]=="completed":break
+                time.sleep(.05)
+            assert item["status"]=="completed",item
+            params=json.loads(codex_actions.read_text().splitlines()[-1])
+            assert params["threadId"]=="22222222-2222-4222-8222-222222222222"
+            assert params["model"]=="fixture-catalog-default" and params["effort"]=="none"
+            print("PASS configured/catalog default models and instant effort on resumed Orchestrator thread",flush=True)
+
 
 
 if __name__=="__main__":

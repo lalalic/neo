@@ -264,8 +264,10 @@ include `source=sprite`; existing Neo Mobile clients omit it and default to
 `neo_mobile`. The queue processes requests in acceptance order with strict
 idempotency. `agents/orchestrator.agent.md` is injected as Codex
 *developer instructions*; its role is conversational and task delegation,
-not task implementation. Codex is configured with direct OpenAI provider, pinned
-`gpt-6.1-sol` and `model_reasoning_effort=medium`. Generic `/v1` calls still use the existing
+not task implementation. Codex uses the direct OpenAI provider, resolves its
+effective default model at resident startup, and applies that model even on
+thread resume. Reasoning effort is `none` (instant/no reasoning); the model
+must support it. Generic `/v1` calls still use the existing
 WebHelm model transport and retain their independent tests and release gate.
 Old Project/Thread mappings and durable request state are not deleted by the
 migration. Interrupted local turns become uncertain and are never replayed.

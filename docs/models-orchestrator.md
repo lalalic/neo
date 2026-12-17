@@ -35,8 +35,11 @@ The generic `/v1/responses` model API has a separate [Model Service design](../s
   The `agents/orchestrator.agent.md` role is loaded as developer
   instructions on first start and resume. It talks to users and delegates
   authorized work to Neo/Agents Relay, **not** an implementation worker.
-  Model provider is direct OpenAI using pinned `gpt-6.1-sol` and `medium` reasoning;
-  generic `/v1` model transport remains unchanged.
+  Model provider remains direct OpenAI. The resident app-server resolves the
+  effective Codex default model on startup (explicit default profile model,
+  otherwise the catalog default) and applies it on start, resume and turns.
+  Reasoning effort is `none` (instant/no reasoning); the selected model must
+  support it. Generic `/v1` model transport remains unchanged.
 - **Mac Sprite** uses the same local Orchestrator HTTP interface and subscribes
   to the authenticated long-lived SSE feed for quick state-based color and
   gesture reactions. It never duplicates the phone's transcript or consumes

@@ -2,9 +2,8 @@
 //! Generic `/v1` model traffic remains owned by the existing Models transport.
 use crate::{store::codex_id, Result};
 const ORCHESTRATOR_ROLE: &str = include_str!("../../../agents/orchestrator.agent.md");
-/// Pinned to the newest Sol model verified for the installed Codex ChatGPT account.
-const ORCHESTRATOR_CODEX_MODEL: &str = "gpt-6.1-sol";
-const ORCHESTRATOR_REASONING_EFFORT: &str = "medium";
+/// The Codex API calls the instant (no reasoning) effort "none".
+const ORCHESTRATOR_REASONING_EFFORT: &str = "none";
 use serde_json::{json, Value};
 use std::{
     collections::VecDeque,
@@ -49,6 +48,7 @@ struct Resident {
     backlog: VecDeque<Value>,
     next_id: u64,
     active_thread: Option<String>,
+    default_model: String,
 }
 impl Drop for Resident {
     fn drop(&mut self) {
@@ -89,6 +89,20 @@ impl Resident {
                 self.backlog.push_back(event);
             }
         }
+    }
+    fn resolve_default_model(&mut self, cwd: &Path) -> Result<String> {
+        let config = self.request("config/read", json!({"cwd":cwd,"includeLayers":false}))?;
+        if let Some(model) = config["config"]["model"].as_str().filter(|m| !m.is_empty()) {
+            return Ok(model.to_owned());
+        }
+        let models = self.request("model/list", json!({"limit":100,"includeHidden":false}))?;
+        models["data"]
+            .as_array()
+            .and_then(|models| models.iter().find(|m| m["isDefault"] == true))
+            .and_then(|model| model["model"].as_str())
+            .filter(|m| !m.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| "Codex default model unavailable".to_owned())
     }
     fn next_event(&mut self, limit: Duration) -> Result<Value> {
         if let Some(event) = self.backlog.pop_front() {
@@ -173,8 +187,6 @@ impl CodexThreadRunner {
             .arg("-c")
             .arg("model_provider=\"openai\"")
             .arg("-c")
-            .arg(format!("model=\"{ORCHESTRATOR_CODEX_MODEL}\""))
-            .arg("-c")
             .arg(format!(
                 "model_reasoning_effort=\"{ORCHESTRATOR_REASONING_EFFORT}\""
             ))
@@ -208,12 +220,16 @@ impl CodexThreadRunner {
             backlog: VecDeque::new(),
             next_id: 0,
             active_thread: None,
+            default_model: String::new(),
         };
         resident.request(
             "initialize",
             json!({"clientInfo":{"name":"neo-orchestrator","version":"1"}}),
         )?;
         resident.write(json!({"jsonrpc":"2.0","method":"initialized","params":{}}))?;
+        // Resume otherwise restores the old thread's model, ignoring the
+        // configured default. Resolve it once per resident app-server.
+        resident.default_model = resident.resolve_default_model(&self.cwd)?;
         Ok(resident)
     }
     fn ensure_thread(
@@ -228,19 +244,24 @@ impl CodexThreadRunner {
                     "thread/resume",
                     json!({"threadId":id,
                     "developerInstructions":ORCHESTRATOR_ROLE,
-                    "model":ORCHESTRATOR_CODEX_MODEL,
+                    "model":resident.default_model,
                     "cwd":self.cwd, "sandbox":"workspace-write", "approvalPolicy":"never",
-                    "config":{"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
+                    "config":{"model_reasoning_effort":ORCHESTRATOR_REASONING_EFFORT,"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
                 )?
             } else {
                 resident.request(
                     "thread/start",
                     json!({"developerInstructions":ORCHESTRATOR_ROLE,
-                    "model":ORCHESTRATOR_CODEX_MODEL,
+                    "model":resident.default_model,
                     "cwd":self.cwd, "sandbox":"workspace-write", "approvalPolicy":"never",
-                    "config":{"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
+                    "config":{"model_reasoning_effort":ORCHESTRATOR_REASONING_EFFORT,"sandbox_workspace_write.network_access":true,"shell_environment_policy.set.CODEX_HOME":self.reviewer_home}}),
                 )?
             };
+            if result["model"] != resident.default_model
+                || result["reasoningEffort"] != ORCHESTRATOR_REASONING_EFFORT
+            {
+                return Err("Codex resident model/effort mismatch".into());
+            }
             let id = result["thread"]["id"]
                 .as_str()
                 .or_else(|| result["threadId"].as_str())
@@ -253,6 +274,10 @@ impl CodexThreadRunner {
             // the exact same session, not an unrelated new conversation.
             started(id)?;
             resident.active_thread = Some(id.to_owned());
+            eprintln!(
+                "[orchestrator-codex] bound model={} effort={}",
+                resident.default_model, ORCHESTRATOR_REASONING_EFFORT
+            );
         } else if let Some(id) = thread {
             started(id)?;
         }
@@ -300,7 +325,7 @@ impl CodexThreadRunner {
             "turn/start",
             json!({"threadId":id,"input":input,
             "outputSchema":reply_schema,
-            "model":ORCHESTRATOR_CODEX_MODEL,
+            "model":resident.default_model,
             "effort":ORCHESTRATOR_REASONING_EFFORT,
             "cwd":self.cwd,"sandboxPolicy":{"type":"workspaceWrite","writableRoots":[self.cwd],"networkAccess":true},"approvalPolicy":"never"}),
         )?;
