@@ -71,6 +71,10 @@ try{
  const sampleBytes=Buffer.alloc(2*1024*1024,65);await fs.writeFile(sample,sampleBytes,{mode:0o600});await fs.writeFile(discard,'remove me',{mode:0o600});
  front=https.createServer({key:await fs.readFile(key),cert:await fs.readFile(cert)},(req,res)=>{
   paths.push(req.url);
+  if(req.url==='/link-target'){
+   res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store'});
+   return res.end('<title>Fixture destination</title><p>Destination loaded</p>');
+  }
   if(req.url==='/files/hostile.html'){
    res.writeHead(200,{'Content-Type':'text/html','Set-Cookie':'ambient=fake; Path=/; Secure; HttpOnly; SameSite=Strict'});
    return res.end(`<iframe id="f" src="/dots"></iframe><script>
@@ -124,13 +128,33 @@ try{
  await js("document.querySelector('#transcript').scrollTop=document.querySelector('#transcript').scrollHeight");
  const md=['## Fixture Markdown','**bold** and _italic_ and ~~gone~~.','- [x] checked','- [ ] open','',
   '|name|value|','|---|---|','|plan|ready|','','> Quote here','',
-  '```js','console.log("<not-html>");','```','','[Safe](https://example.test/page)',
+  '```js','console.log("<not-html>");','```','','[Safe]('+base+'/link-target)',
   '<img src="/dots/should-not-load" onerror="window.testInjected=true">','',
   '[bad](javascript:alert(1)) ![Remote](/dots/should-not-load)'].join('\n');
  const both=await providerReport({seatId,runId,requestId:'markdown',title:'Verify Dots',text:md});
  assert.equal(both.error,false);assert.equal(both.body.title,'Verify Dots');
  await until(()=>js("!!document.querySelector('#transcript .dots-message h2')"));
  assert.equal(await js("(()=>{const t=document.querySelector('#transcript');return ['h2','strong','em','s','table','blockquote','pre code','input:checked'].every(x=>!!t.querySelector('.dots-message '+x))&&t.querySelector('a').rel==='noopener noreferrer'&&t.querySelectorAll('a').length===1&&!t.querySelector('img')&&!window.testInjected;})()"),true);
+ assert.equal(paths.includes('/link-target'),false);
+ const clickAt=await js("(()=>{const a=document.querySelector('#transcript .dots-message a');a.scrollIntoView({block:'center'});const r=a.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()");
+ for(const type of ['mousePressed','mouseReleased'])await cdp('Input.dispatchMouseEvent',{type,...clickAt,button:'left',clickCount:1});
+ const opened=await until(async()=> (await (await fetch('http://127.0.0.1:'+debug+'/json/list')).json()).find(t=>t.url===base+'/link-target'&&t.title==='Fixture destination'));
+ const popup=new WebSocket(opened.webSocketDebuggerUrl);await once(popup,'open');
+ try{
+  const result=once(popup,'message');
+  popup.send(JSON.stringify({id:1,method:'Runtime.evaluate',params:{expression:"({opener:!!window.opener,referrer:document.referrer,ordinaryOrigin:location.origin===window.origin,loaded:document.body.innerText.includes('Destination loaded')})",returnByValue:true}}));
+  const [message]=await result;
+  assert.deepEqual(JSON.parse(message.data).result.result.value,{opener:false,referrer:'',ordinaryOrigin:true,loaded:true});
+ }finally{popup.close();}
+ await cdp('Page.bringToFront');
+ await js("document.querySelector('#transcript .dots-message a').focus()");
+ const keyboard={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:36};
+ await cdp('Input.dispatchKeyEvent',{type:'rawKeyDown',...keyboard});
+ await cdp('Input.dispatchKeyEvent',{type:'keyUp',...keyboard});
+ await until(async()=> (await (await fetch('http://127.0.0.1:'+debug+'/json/list')).json()).some(t=>t.id!==opened.id&&t.url===base+'/link-target'));
+ await cdp('Page.bringToFront');
+ assert.equal(await js('window.origin'),'null');
+ await js("document.querySelector('#transcript').scrollTop=document.querySelector('#transcript').scrollHeight");
  const chartCases=[
    'flowchart LR\nA[Build] --> B{Ready?}',
    'sequenceDiagram\nAlice->>Bob: Hello\nBob-->>Alice: OK',
@@ -286,7 +310,7 @@ try{
  await cdp('Page.navigate',{url:base+'/files/hostile.html'});
  const proof=await until(()=>js('window.proof?.done?window.proof:null'));
  assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});
- console.log(JSON.stringify({opaqueOrigin:true,safeMarkdown:true,providerTaskTitle:true,titleOnlyNoBubbleOrScroll:true,waitingAccessibleOnly:true,mermaidTypes:chartCases.length,localAndRemoteRich:true,invalidDiagramSourceFallback:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
+ console.log(JSON.stringify({opaqueOrigin:true,safeMarkdown:true,realLinkClickNoOpenerOrReferrer:true,realLinkKeyboard:true,providerTaskTitle:true,titleOnlyNoBubbleOrScroll:true,waitingAccessibleOnly:true,mermaidTypes:chartCases.length,localAndRemoteRich:true,invalidDiagramSourceFallback:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
 }finally{
  ws?.close();for(const p of children.reverse())try{process.kill(-p.pid,'SIGTERM');}catch{}
  await wait(400);front?.closeAllConnections();front?.close();await fs.rm(d,{recursive:true,force:true});

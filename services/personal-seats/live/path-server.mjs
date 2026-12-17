@@ -65,7 +65,7 @@ if(/sessionStorage|<script[^>]*src=|\/app\.css/.test(html+app)||!app.includes("c
 const hash=s=>createHash('sha256').update(s).digest('base64');
 const page=html.replace('</head>',()=>'<style>'+css+'</style></head>').replace('</body>',()=>'<script>'+script+'</script></body>');
 const safe={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Opener-Policy':'same-origin'};
-const csp="sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-"+hash(script)+"'; style-src 'sha256-"+hash(css)+"'; worker-src blob:; img-src blob:; connect-src https://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const csp="sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'sha256-"+hash(script)+"'; style-src 'sha256-"+hash(css)+"'; worker-src blob:; img-src blob:; connect-src https://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const jsonCors={'Access-Control-Allow-Origin':'null','Vary':'Origin'};
 const api=new Set(['login','logout','state','answer','steer','delete-steer','close']);
 const postOnly=new Set(['login','logout','answer','steer','delete-steer','close']);

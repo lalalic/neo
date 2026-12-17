@@ -86,9 +86,12 @@ bundle and third-party license notices are checked in. The deployed servers
 require no npm installation, CDN or network fetch for messages. The script
 and stylesheet are still hash-pinned on HTTPS. The only CSP additions are
 `worker-src blob:` and `img-src blob:` for the app's own worker and inert
-SVG image. The origin remains opaque, with no popup, script or frame exception.
-Use the link menu to open/copy a safe Markdown link in the HTTPS sandbox;
-normal primary-click new tabs remain blocked by the sandbox.
+SVG image. The Dots origin remains opaque, with no additional script or frame exception.
+Owner-activated safe Markdown links can open a normal, unsandboxed new tab.
+The sandbox allows popups to escape only for the new tab; the Dots page stays
+sandboxed. The renderer emits only allowlisted anchor URLs with
+`target="_blank" rel="noopener noreferrer"` and no automatic navigation.
+The opened page receives neither the Dots window handle nor a referrer.
 
 Markdown uses allowlisted DOM nodes and no message HTML. Images are always
 shown as text without loading them. Links are limited to HTTP, HTTPS and

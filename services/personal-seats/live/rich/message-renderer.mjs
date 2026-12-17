@@ -127,7 +127,7 @@ function append(tokens,root,limited){
     const href=token.attrGet('href');let u;
     try{u=new URL(href);}catch{}
     const e=tag(u&&['https:','http:','mailto:'].includes(u.protocol)&&!u.username&&!u.password?'a':'span');
-    if(e.tagName==='A'){e.href=u.href;e.target='_blank';e.rel='noopener noreferrer';e.referrerPolicy='no-referrer';if(window.origin==='null')e.title='Use the link menu to open or copy this address';}
+    if(e.tagName==='A'){e.href=u.href;e.target='_blank';e.rel='noopener noreferrer';e.referrerPolicy='no-referrer';}
     parent.append(e);stack.push(e);
    }else if(safeTags.has(token.tag)){
     const e=tag(token.tag);
