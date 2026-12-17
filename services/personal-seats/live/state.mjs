@@ -23,12 +23,15 @@ function requestId(x){
 }
 const active=x=>x.source==='dot-worker'&&!['closed','candidate','failed-candidate'].includes(x.state);
 const helpers={bad,id,settle,str,expired,digest,runMs};
+const canSteer=x=>!x.close&&x.pending?.status!=='waiting'&&
+ (x.state==='working'||(x.state==='waiting'&&x.pending?.status==='answered'));
 const visible=x=>({id:x.id,label:x.label,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
  steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt,files:publicFiles(v.files)})),
 
+ canSteer:canSteer(x),
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
 export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(visible),
- archive:s.seats.filter(x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state)).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[]}))});
+ archive:s.seats.filter(x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state)).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false}))});
 export function upgrade(old){
  if(old.version===2)return addSlots(old);
  if(old.version!==1||!Array.isArray(old.seats))bad(422,'Invalid transcript schema');
@@ -117,7 +120,7 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
    if(old.text!==text)bad(409,'Steering request already used for different content');
    return {ok:true,steerId:old.id,duplicate:true};
   }
-  if(composed&&(x.state!=='working'||x.pending?.status==='waiting'))bad(409,'Composer changed; review the current question before sending');
+  if(composed&&!canSteer(x))bad(409,'Composer changed; review the current question before sending');
   // Leave room for a pending owner answer.
   if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
   if(Buffer.byteLength(JSON.stringify([...(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>v.text),text]))>24000)bad(409,'Pending directions are full; wait for the worker to pick them up');
@@ -131,13 +134,13 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
   if(!q)bad(409,'This question is no longer current');
   if(composed&&!scope)bad(409,'Answer requires the current worker generation');
   const answer=textOrFiles(a.answer,'answer');
-  if(q.status==='answered'&&q.result.answer===answer&&(composed?q.answerFingerprint===bundleFingerprint(answer):!q.result.files?.length))return {answered:true,duplicate:true};
+  if(q.status==='answered'&&q.result.answer===answer&&(composed?q.answerFingerprint===bundleFingerprint(answer):!q.result.files?.length))return {answered:true,duplicate:true,canSteer:canSteer(x)};
   if(q.id!==x.pending?.id||q.status!=='waiting'||x.state==='closed')bad(409,'This question is closed or no longer current');
   note(x,'user','answer',answer,{questionId:q.id,...filesMeta});
   const result=settle(x,'answered',answer,at);
   if(composed){q.answerFingerprint=bundleFingerprint(answer);Object.assign(q.result,filesMeta);}
   if(hasWaiter(q.id)&&x.state==='waiting'){x.state='working';q.deliveredAt=at;}
-  return {answered:!!result};
+  return {answered:!!result,canSteer:canSteer(x)};
  }
  bad(404,'Unknown owner action');
 }

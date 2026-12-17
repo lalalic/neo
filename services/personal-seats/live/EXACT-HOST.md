@@ -47,7 +47,10 @@ owner account, authorizations, or production state.
 
 A recoverable unanswered question takes priority over directions. Its answer
 can be saved while the worker is disconnected. Directions are available when
-a worker is working and has no unanswered question. If the mode or exact
+a worker is working and has no unanswered question, including immediately
+after the owner saves an answer for a connected worker. If the worker has
+already read its immutable answer batch, later directions wait for its next
+steer poll or answer batch. If the mode or exact
 question changes with a nonempty draft, the browser keeps the draft but asks
 for confirmation before enabling Send. Drafts are private to the tab and
 selected seat. Files can be removed before Send; text is optional with a file.

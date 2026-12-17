@@ -2,12 +2,12 @@
 const by=id=>document.getElementById(id);
 const label={starting:'Starting',working:'Working',resuming:'Reconnecting worker',waiting:'Waiting for your answer',disconnected:'Worker disconnected',closing:'Closing · waiting for Dot',replacing:'Replacing worker','timed-out':'Timed out',stopped:'Stopped',archived:'Archived · read-only'};
 const drafts=new Map();
-let renderedSeat=null,jumpSeat=null;
+let renderedSeat=null,jumpSeat=null,closeTarget=null;
 let session=sessionStorage.getItem('neo-live-session')||'',snapshot=null,active=null,followSlot=null,busy=false,last='',latest=0;
 const sel=()=>snapshot&&[...snapshot.seats,...snapshot.archive].find(s=>s.id===active);
 function clear(){
- ++latest;session='';sessionStorage.removeItem('neo-live-session');active=null;followSlot=null;snapshot=null;last='';renderedSeat=null;jumpSeat=null;
- by('workspace').hidden=true;by('login').hidden=false;by('lock').hidden=true;by('refresh').hidden=true;
+ ++latest;session='';sessionStorage.removeItem('neo-live-session');active=null;followSlot=null;snapshot=null;last='';renderedSeat=null;jumpSeat=null;closeTarget=null;by('confirm-close').hidden=true;
+ by('workspace').hidden=true;by('login').hidden=false;
  for(const id of ['seats','archived-seats','transcript','steer-list'])by(id).replaceChildren();
  by('prompt').value='';drafts.clear();by('attachment-list').replaceChildren();
 }
@@ -27,7 +27,7 @@ function render(){
  if(followSlot){const next=snapshot.seats.find(s=>s.slot===followSlot);if(next)active=next.id;}
  if(!sel()){active=snapshot.seats[0]?.id??null;followSlot=snapshot.seats[0]?.slot??null;}
  const s=sel(),hash=JSON.stringify([active,snapshot]);
- by('workspace').hidden=false;by('login').hidden=true;by('lock').hidden=false;by('refresh').hidden=false;
+ by('workspace').hidden=false;by('login').hidden=true;
  const transcript=by('transcript'),jump=!!s&&(renderedSeat!==s.id||jumpSeat===s.id);
  const oldScroll=transcript.scrollTop,nearEnd=transcript.scrollHeight-oldScroll-transcript.clientHeight<=48;
  if(jumpSeat===s?.id)jumpSeat=null;
@@ -37,13 +37,22 @@ function render(){
  const seatButtons=rows=>rows.map(row=>{
   const li=make('li'),b=make('button',row.label);b.className='seat';b.dataset.seat=row.id;
   b.setAttribute('aria-current',String(row.id===active));b.append(make('small',label[row.state]));
-  b.onclick=()=>{active=row.id;followSlot=row.state==='archived'?null:row.slot;by('confirm-close').hidden=true;render();};li.append(b);return li;
+  b.onclick=()=>{active=row.id;followSlot=row.state==='archived'?null:row.slot;render();};
+  li.className='seat-row';li.append(b);
+  if(!['archived','closing','replacing'].includes(row.state)){
+   const close=make('button','×');close.type='button';close.className='seat-close secondary';
+   close.setAttribute('aria-label','Close '+row.label);close.title='Close '+row.label;
+   close.onclick=()=>{closeTarget={seatId:row.id,slot:row.slot,generation:row.generation};
+    by('confirm-copy').textContent='Close '+row.label+' when it can stop safely? Its chat will be archived.';
+    by('confirm-close').hidden=false;by('confirm').focus();};
+   li.append(close);
+  }
+  return li;
  });
  by('seats').replaceChildren(...seatButtons(snapshot.seats));
  by('archived-seats').replaceChildren(...seatButtons(snapshot.archive));
- by('empty').hidden=!!s;by('chat').hidden=!s;
- if(!s){renderedSeat=null;transcript.replaceChildren();return;}
- by('chat-title').textContent=s.label;by('chat-status').textContent=label[s.state];
+ by('empty').hidden=!!s;by('chat').hidden=false;
+ if(!s){renderedSeat=null;transcript.replaceChildren();by('pending-steers').hidden=true;drawComposer(null);return;}
  transcript.replaceChildren(...s.messages.map(m=>{
   const item=make('li'),who=make('span',m.role==='user'?'You':s.label);
   who.className='message-role';item.className=m.role==='user'?'owner':'agent';
@@ -60,7 +69,7 @@ function render(){
   remove.onclick=()=>perform(()=>request('delete-steer',{seatId:s.id,slot:s.slot,generation:s.generation,steerId:row.id}));
   li.append(make('span',[row.text,...(row.files??[]).map(f=>f.name)].filter(Boolean).join(' · ')),remove);return li;
  }));
- by('close').hidden=['archived','closing','replacing'].includes(s.state);
+
 }
 async function refresh(){
  const n=++latest,view=await request('state');
@@ -74,23 +83,23 @@ function perform(fn){
 }
 by('login-form').onsubmit=e=>{e.preventDefault();perform(async()=>{const v=await request('login',{key:by('key').value});session=v.session;sessionStorage.setItem('neo-live-session',session);by('key').value='';});};
 const modeOf=s=>!s||['archived','closing','replacing','starting','resuming'].includes(s.state)?null:
- s.pending?'answer:'+s.pending.id:s.state==='working'?'steer':null;
+ s.pending?'answer:'+s.pending.id:s.canSteer?'steer':null;
 function draftOf(s){
  if(!drafts.has(s.id))drafts.set(s.id,{text:'',files:[],mode:modeOf(s),rid:crypto.randomUUID()});
  return drafts.get(s.id);
 }
 function drawComposer(s){
- if(!s)return;
- const d=draftOf(s),mode=modeOf(s),answer=mode?.startsWith('answer:'),content=d.text.trim()||d.files.length;
+ const d=s?draftOf(s):{text:'',files:[]},mode=modeOf(s),answer=mode?.startsWith('answer:'),content=d.text.trim()||d.files.length;
  if(!content)d.mode=mode;
  const mismatch=!!content&&d.mode!==mode;
- by('send').hidden=!mode&&!content;
- by('compose-mode').textContent=answer?'Answer this question':mode?'Send direction':'Worker unavailable';
- by('prompt').placeholder=answer&&s.state!=='waiting'?'Save your answer for reconnect':answer?'Answer this question':'Send a direction';
+ by('send').hidden=false;
+ by('compose-mode').textContent=answer?'Answer this question':mode?'Send direction':s?'Worker unavailable':'Choose a seat';
+ by('prompt').placeholder=answer&&s.state!=='waiting'?'Save your answer for reconnect':answer?'Answer this question':mode?'Message this agent':s?'Messaging unavailable':'Choose an agent to message';
  by('prompt').disabled=!mode;
  if(by('prompt').value!==d.text)by('prompt').value=d.text;
  by('compose-changed').hidden=!mode||!mismatch;
- by('send-button').textContent=answer?'Answer':'Send direction';
+ const sendLabel=answer?'Send answer':'Send direction';
+ by('send-button').setAttribute('aria-label',sendLabel);by('send-button').title=sendLabel;
  by('send-button').disabled=!mode||mismatch||!content;
  by('attach').disabled=!mode;
  by('attachment-list').replaceChildren(...d.files.map((f,i)=>{
@@ -127,7 +136,13 @@ by('send').onsubmit=e=>{
   const common={composer:1,seatId:s.id,slot:s.slot,generation:s.generation,attachments};
   try{
    if(mode==='steer')await request('steer',{...common,requestId:rid,text});
-   else await request('answer',{...common,questionId:mode.slice(7),answer:text});
+   else {
+    const questionId=mode.slice(7),result=await request('answer',{...common,questionId,answer:text});
+    const current=sel();
+    if(result.answered&&current?.id===s.id&&current.generation===s.generation&&current.pending?.id===questionId){
+     current.pending=null;current.canSteer=result.canSteer===true;
+    }
+   }
   }catch(err){await refresh().catch(()=>{});throw err;}
   if(sel()?.id===s.id)jumpSeat=s.id;
   if(d.rid===rid){drafts.delete(s.id);if(sel()?.id===s.id)drawComposer(sel());}
@@ -157,10 +172,14 @@ by('send').onsubmit=e=>{
   e.preventDefault();submit();
  });
 }
-by('close').onclick=()=>{by('confirm-close').hidden=false;};
-by('cancel-close').onclick=()=>{by('confirm-close').hidden=true;};
-by('confirm').onclick=()=>{const s=sel();if(s)perform(async()=>{await request('close',{seatId:s.id,slot:s.slot,generation:s.generation,confirmed:true});by('confirm-close').hidden=true;});};
-by('refresh').onclick=()=>perform(async()=>{});
+by('cancel-close').onclick=()=>{closeTarget=null;by('confirm-close').hidden=true;};
+by('confirm').onclick=()=>{
+ const target=closeTarget,row=snapshot?.seats.find(s=>s.id===target?.seatId&&s.slot===target.slot&&s.generation===target.generation);
+ if(!row||['closing','replacing'].includes(row.state)){
+  closeTarget=null;by('confirm-close').hidden=true;by('notice').textContent='This agent changed; choose its current row.';return;
+ }
+ perform(async()=>{await request('close',{...target,confirmed:true});if(closeTarget===target){closeTarget=null;by('confirm-close').hidden=true;}});
+};
 by('lock').onclick=()=>{if(!busy)clear();};
 if(session)refresh().catch(()=>{});
 setInterval(()=>{if(session&&!busy)refresh().catch(()=>{});},1000);

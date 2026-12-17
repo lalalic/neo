@@ -1,17 +1,16 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dots · Live agents</title><link rel="stylesheet" href="/app.css"><script src="/app.js" defer></script></head>
 <body>
-<header class="brand"><span class="logo">D</span><strong>Dots</strong><span class="tag">PRIVATE · NEO MASTER</span><button id="refresh" class="secondary" hidden>Refresh</button><button id="lock" class="secondary" hidden>Lock</button></header>
-<main id="login"><form id="login-form"><p class="eyebrow">THIS MAC ONLY</p><h1>Open live agents</h1><label for="key">Owner access key</label><input id="key" type="password" autocomplete="off" required><button>Unlock workspace</button></form></main>
+<main id="login"><form id="login-form"><p class="eyebrow">THIS MAC ONLY</p><h1>Sign in to Dots</h1><label for="key">Owner access key</label><input id="key" type="password" autocomplete="off" required><button>Unlock workspace</button></form></main>
 <main id="workspace" hidden>
 <aside class="sidebar"><p class="eyebrow">LIVE WORKSPACE</p><div class="heading"><h1>Agents</h1><span id="count" class="tag"></span></div><ul id="seats"></ul>
 <p>Dot starts and replaces agents from chat. Seats appear here after Dot registers their workers.</p>
-<details id="archive" hidden><summary>Archived chats</summary><ul id="archived-seats"></ul></details></aside>
+<details id="archive" hidden><summary>Archived chats</summary><ul id="archived-seats"></ul></details><div id="confirm-close" hidden><p id="confirm-copy">End this worker when it can stop safely? Dot can then put a new worker in this slot. The old chat will remain archived.</p><button id="confirm">Close this seat</button> <button id="cancel-close" class="secondary">Keep open</button></div><button id="lock" class="secondary sidebar-lock" type="button">Sign out</button></aside>
+<section id="chat" aria-label="Conversation" hidden>
 <section id="empty"><h2>Choose a seat</h2><p>Reports, questions and your answers remain in this private transcript. The agent can ask another question until you close its seat or its live connection times out.</p></section>
-<section id="chat" hidden><div class="chat-head"><div><p class="eyebrow">OWNER TRANSCRIPT</p><h2 id="chat-title"></h2><span id="chat-status"></span></div><button id="close" class="secondary">Close agent</button></div>
 <ol id="transcript" aria-label="Transcript"></ol>
 <section id="pending-steers" hidden aria-label="Pending directions"><p>Pending directions</p><ul id="steer-list"></ul></section>
-<form id="send" hidden><label id="compose-mode" for="prompt">Direction</label><p id="compose-changed" hidden>Conversation changed. Review your draft before sending it in this mode. <button id="confirm-mode" type="button" class="secondary">Use this mode</button></p><ul id="attachment-list" aria-label="Pending attachments"></ul><textarea id="prompt" enterkeyhint="send" rows="2" maxlength="16000"></textarea><div class="row compose-actions"><input id="file-picker" type="file" multiple hidden><button id="attach" class="secondary" type="button" aria-label="Add attachments">+</button><button id="send-button">Send</button></div></form>
-<div id="confirm-close" hidden><p>End this worker when it can stop safely? Dot can then put a new worker in this slot. The old chat will remain archived.</p><button id="confirm">Close this seat</button> <button id="cancel-close" class="secondary">Keep open</button></div>
+<form id="send" hidden><label id="compose-mode" for="prompt">Direction</label><p id="compose-changed" hidden>Conversation changed. Review your draft before sending it in this mode. <button id="confirm-mode" type="button" class="secondary">Use this mode</button></p><ul id="attachment-list" aria-label="Pending attachments"></ul><div class="compose-pill"><input id="file-picker" type="file" multiple hidden><button id="attach" type="button" aria-label="Add attachments">+</button><textarea id="prompt" enterkeyhint="send" rows="1" maxlength="16000"></textarea><button id="send-button" aria-label="Send direction" title="Send direction"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6"/></svg></button></div></form>
+
 </section></main><p id="notice" role="status" aria-live="polite"></p>
 </body></html>
