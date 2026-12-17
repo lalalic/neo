@@ -175,14 +175,16 @@ try{
  const selected=await js("document.querySelector('#seats [aria-current=true]').dataset.seat");
  assert.equal(selected,workers[1].seatId);
  assert.equal(await js("!!document.querySelector('#chat .chat-head')"),false);
- await js("document.querySelector(`#seats [aria-label='Close Fixture 1']`).click()");
+ assert.equal(await js("(()=>{const x=document.querySelector(`#seats [aria-label='Clear Fixture 1']`);return x.title==='Clear Fixture 1'&&x.textContent===''&&!!x.querySelector(`svg[aria-hidden='true']`)})()"),true);
+ await js("document.querySelector(`#seats [aria-label='Clear Fixture 1']`).click()");
  assert.equal((await ledger()).state,'working');
+ assert.equal(await js("document.querySelector('#confirm-copy').textContent.includes('archived, not deleted')&&document.querySelector('#confirm').textContent==='Clear agent'"),true);
  await js("document.querySelector('#cancel-close').click()");
  assert.equal((await ledger()).state,'working');
- await js("document.querySelector(`#seats [aria-label='Close Fixture 1']`).click();document.querySelector('#confirm').click()");
+ await js("document.querySelector(`#seats [aria-label='Clear Fixture 1']`).click();document.querySelector('#confirm').click()");
  await until(async()=> (await ledger()).state==='closing');
  assert.equal(await js("document.querySelector('#seats [aria-current=true]').dataset.seat"),selected);
- await until(()=>js("!document.querySelector(`#seats [aria-label='Close Fixture 1']`)"));
+ await until(()=>js("!document.querySelector(`#seats [aria-label='Clear Fixture 1']`)"));
  await js("document.querySelectorAll('#seats button.seat')[0].click()");
  assert.equal((await ownerPost('steer',{...steer,requestId:'closed-file'},login.session))[0],409);
  assert.equal(await uploadCount(),2);
@@ -198,7 +200,7 @@ try{
  await cdp('Page.navigate',{url:base+'/files/hostile.html'});
  const proof=await until(()=>js('window.proof?.done?window.proof:null'));
  assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});
- console.log(JSON.stringify({opaqueOrigin:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,noTopBanner:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClose:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
+ console.log(JSON.stringify({opaqueOrigin:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,noTopBanner:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
 }finally{
  ws?.close();for(const p of children.reverse())try{process.kill(-p.pid,'SIGTERM');}catch{}
  await wait(400);front?.closeAllConnections();front?.close();await fs.rm(d,{recursive:true,force:true});

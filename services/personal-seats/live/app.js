@@ -1,6 +1,6 @@
 'use strict';
 const by=id=>document.getElementById(id);
-const label={starting:'Starting',working:'Working',resuming:'Reconnecting worker',waiting:'Waiting for your answer',disconnected:'Worker disconnected',closing:'Closing · waiting for Dot',replacing:'Replacing worker','timed-out':'Timed out',stopped:'Stopped',archived:'Archived · read-only'};
+const label={starting:'Starting',working:'Working',resuming:'Reconnecting worker',waiting:'Waiting for your answer',disconnected:'Worker disconnected',closing:'Clearing · waiting for Dot',replacing:'Replacing worker','timed-out':'Timed out',stopped:'Stopped',archived:'Archived · read-only'};
 const drafts=new Map();
 let renderedSeat=null,jumpSeat=null,closeTarget=null;
 let session=sessionStorage.getItem('neo-live-session')||'',snapshot=null,active=null,followSlot=null,busy=false,last='',latest=0;
@@ -40,10 +40,14 @@ function render(){
   b.onclick=()=>{active=row.id;followSlot=row.state==='archived'?null:row.slot;render();};
   li.className='seat-row';li.append(b);
   if(!['archived','closing','replacing'].includes(row.state)){
-   const close=make('button','×');close.type='button';close.className='seat-close secondary';
-   close.setAttribute('aria-label','Close '+row.label);close.title='Close '+row.label;
+   const close=make('button');close.type='button';close.className='seat-close secondary';
+   close.setAttribute('aria-label','Clear '+row.label);close.title='Clear '+row.label;
+   const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
+   for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'17',height:'17',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))icon.setAttribute(key,value);
+   shape.setAttribute('d','M6 20h14M9 20l-5-5a2 2 0 0 1 0-3l8-8a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-8 8M8 8l8 8');
+   icon.append(shape);close.append(icon);
    close.onclick=()=>{closeTarget={seatId:row.id,slot:row.slot,generation:row.generation};
-    by('confirm-copy').textContent='Close '+row.label+' when it can stop safely? Its chat will be archived.';
+    by('confirm-copy').textContent='Clear '+row.label+'? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.';
     by('confirm-close').hidden=false;by('confirm').focus();};
    li.append(close);
   }
