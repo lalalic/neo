@@ -2,15 +2,14 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import {createHash,randomBytes,scrypt,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes} from 'node:crypto';
+import {codeStore} from './path-code.mjs';
 
 const [privateDir,stateDir,portText,localText]=process.argv.slice(2),port=Number(portText),localPort=Number(localText);
 const goodPort=p=>Number.isInteger(p)&&p>=1024&&p<=65535;
 if(!path.isAbsolute(privateDir??'')||!path.isAbsolute(stateDir??'')||!goodPort(port)||!goodPort(localPort)||port===localPort)throw Error('Expected two private directories and two ports');
-import {promisify} from 'node:util';
-const derive=promisify(scrypt);
 const host='my.neo.qili2.com',local='http://127.0.0.1:'+localPort;
-const secret=()=>randomBytes(24).toString('hex'),passwordFile=path.join(privateDir,'dots-password.json');
+const secret=()=>randomBytes(24).toString('hex');
 function checkDir(p){
  const m=fs.lstatSync(p);
  if(!m.isDirectory()||m.uid!==process.getuid()||(m.mode&0o077))throw Error('Unsafe private directory');
@@ -26,39 +25,29 @@ function read(file){
 checkDir(privateDir);checkDir(stateDir);
 const sessions=new Map(),ttl=15*60*1000;
 const isSecret=x=>typeof x==='string'&&/^[a-f0-9]{48}$/.test(x);
-function config(){
- const raw=read(passwordFile),v=JSON.parse(raw);
- if(v.v!==1||!/^[a-f0-9]{64}$/.test(v.salt??'')||!/^[a-f0-9]{128}$/.test(v.hash??''))throw Error('Invalid password configuration');
- return {...v,revision:createHash('sha256').update(raw).digest('hex')};
-}
-config(); // Refuse to listen until the owner provisions a valid password verifier.
+const codes=codeStore(privateDir);
 // Shared limiter, deliberately independent of all spoofable client headers.
-let tokens=6,last=Date.now(),checking=false;
+let tokens=6,last=Date.now();
 function take(){
- const now=Date.now();tokens=Math.min(6,tokens+(now-last)/15000);last=now;
- if(tokens<1||checking)return false;tokens--;return true;
+ const now=Date.now();tokens=Math.min(6,tokens+Math.max(0,now-last)/15000);last=now;
+ if(tokens<1)return false;tokens--;return true;
 }
-async function authenticate(password){
- checking=true;
- try{
-  const v=config();
-  if(typeof password!=='string'||Buffer.byteLength(password)>512||password.length<24)return null;
-  const result=await derive(password,Buffer.from(v.salt,'hex'),64,{N:32768,r:8,p:1,maxmem:67108864});
-  if(!timingSafeEqual(result,Buffer.from(v.hash,'hex'))||config().revision!==v.revision)return null;
-  for(const [k,s] of sessions)if(s.deadline<=Date.now()||s.revision!==v.revision)sessions.delete(k);
-  if(sessions.size>=8)sessions.delete(sessions.keys().next().value);
-  const token=secret();sessions.set(token,{deadline:Date.now()+ttl,revision:v.revision});return token;
- }catch{return null;}finally{checking=false;}
+function authenticate(code){
+ if(!codes.redeem(code))return null;
+ for(const [k,s] of sessions)if(s.deadline<=Date.now())sessions.delete(k);
+ if(sessions.size>=8)sessions.delete(sessions.keys().next().value);
+ const token=secret();sessions.set(token,{deadline:Date.now()+ttl});return token;
 }
 function approved(token){
  const s=sessions.get(token);
  if(!s||s.deadline<=Date.now()){sessions.delete(token);return false;}
- try{return s.revision===config().revision;}catch{return false;}
+ return true;
 }
 const html=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8')
  .replace('<link rel="stylesheet" href="/app.css">','')
  .replace('THIS MAC ONLY','PRIVATE · SHORT SESSION')
- .replace('Owner access key','Dots password')
+ .replace('Owner access key','Six-digit Dots code')
+ .replace('type="password" autocomplete="off"','type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"')
  .replace(/<script src="\/app\.js"(?: defer)?><\/script>/,'');
 const script=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
  .replace("sessionStorage.getItem('neo-live-session')||''","''")
@@ -111,7 +100,7 @@ http.createServer({headersTimeout:5000,requestTimeout:8000},async(req,res)=>{
   try{
    const b=JSON.parse(await bodyOf(req));
    if(!take())return deny(res,429,'Sign-in temporarily unavailable',jsonCors);
-   const token=Object.keys(b).join(',')==='key'&&await authenticate(b.key);
+   const token=Object.keys(b).join(',')==='key'&&authenticate(b.key);
    return token?send(res,200,JSON.stringify({session:token}),jsonCors):deny(res,401,'Sign-in failed',jsonCors);
   }catch{return deny(res,401,'Sign-in failed',jsonCors);}
  }
