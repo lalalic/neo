@@ -50,7 +50,7 @@ const html=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8')
  .replace('Owner access key','Six-digit Dots code')
  .replace('type="password" autocomplete="off"','type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"')
  .replace(/<script src="\/app\.js"(?: defer)?><\/script>/,'');
-const script=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
+const app=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
  .replace("sessionStorage.getItem('neo-live-session')||''","''")
  .replaceAll("sessionStorage.removeItem('neo-live-session');","")
  .replaceAll("sessionStorage.setItem('neo-live-session',session);","")
@@ -58,11 +58,14 @@ const script=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
  .replace("signal:AbortSignal.timeout(","credentials:'omit',signal:AbortSignal.timeout(")
  .replace("by('lock').onclick=()=>{if(!busy)clear();};","by('lock').onclick=()=>perform(async()=>{await request('logout',{});clear();});");
 const css=fs.readFileSync(new URL('../web/app.css',import.meta.url),'utf8');
-if(/sessionStorage|<script[^>]*src=|\/app\.css/.test(html+script)||!script.includes("credentials:'omit'"))throw Error('Unsafe Dots page bundle');
+const rich=fs.readFileSync(new URL('./rich.bundle.js',import.meta.url),'utf8');
+if(/<\/script/i.test(rich))throw Error('Unsafe classically bundled Dots renderer');
+const script=rich+'\n'+app;
+if(/sessionStorage|<script[^>]*src=|\/app\.css/.test(html+app)||!app.includes("credentials:'omit'"))throw Error('Unsafe Dots page bundle');
 const hash=s=>createHash('sha256').update(s).digest('base64');
-const page=html.replace('</head>','<style>'+css+'</style></head>').replace('</body>','<script>'+script+'</script></body>');
+const page=html.replace('</head>',()=>'<style>'+css+'</style></head>').replace('</body>',()=>'<script>'+script+'</script></body>');
 const safe={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Opener-Policy':'same-origin'};
-const csp="sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-"+hash(script)+"'; style-src 'sha256-"+hash(css)+"'; connect-src https://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const csp="sandbox allow-scripts allow-forms; default-src 'none'; script-src 'sha256-"+hash(script)+"'; style-src 'sha256-"+hash(css)+"'; worker-src blob:; img-src blob:; connect-src https://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const jsonCors={'Access-Control-Allow-Origin':'null','Vary':'Origin'};
 const api=new Set(['login','logout','state','answer','steer','delete-steer','close']);
 const postOnly=new Set(['login','logout','answer','steer','delete-steer','close']);

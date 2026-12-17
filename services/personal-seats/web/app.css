@@ -124,3 +124,18 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 }
 
 .dots-live-workspace #transcript li{position:relative}
+.dots-message{white-space:normal;min-width:0}
+.dots-message :is(p,ul,ol,blockquote,pre,table,h1,h2,h3,h4,h5,h6,figure){margin:.35rem 0}
+.dots-message :is(h1,h2,h3,h4,h5,h6){font-size:1rem;letter-spacing:normal}
+.dots-message :is(ol,ul){padding-inline-start:1.25rem}
+#transcript .dots-message li{max-width:none;background:none;border:0;padding:0;margin:.15rem 0;border-radius:0;white-space:normal}
+.dots-message input[type="checkbox"]{width:auto;margin-inline-end:.35rem}
+.dots-message blockquote{padding-inline-start:.7rem;border-inline-start:3px solid #9caeba;color:#445464}
+.dots-message code{font: .9em/1.4 ui-monospace,SFMono-Regular,Consolas,monospace;background:#eaf0f5;border-radius:.2rem;padding:.1em .2em}
+.dots-message pre{max-width:100%;overflow:auto;white-space:pre;background:#eaf0f5;border-radius:.35rem;padding:.4rem}
+.dots-message pre code{padding:0}
+.dots-message table{display:block;max-width:100%;overflow:auto;border-collapse:collapse}
+.dots-message :is(td,th){padding:.25rem .4rem;border:1px solid #a8b9c5}
+.dots-message a{color:#174ea6;text-decoration:underline}
+.dots-diagram img{display:block;max-width:100%;height:auto;max-height:65dvh;object-fit:contain;margin-block:.35rem}
+.dots-diagram details{font-size:.85rem}

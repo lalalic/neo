@@ -52,7 +52,7 @@ const waiters=new Map(),uploads=makeUploads(root);
 uploads.sweep();
 setInterval(()=>{try{uploads.sweep();}catch{console.error('Attachment cleanup failed');}},60000).unref();
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
- 'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
+ 'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
 const eq=(a,b)=>{
  if(typeof a!=='string')return false;
  const x=Buffer.from(a),y=Buffer.from(b);
@@ -102,7 +102,7 @@ async function data(req,max=128*1024){
 const asset=(p)=>fs.readFileSync(new URL(p,import.meta.url));
 const files=new Map([
  ['/',[asset('./index.html'),'text/html; charset=utf-8']],
- ['/app.js',[asset('./app.js'),'text/javascript; charset=utf-8']],
+ ['/app.js',[Buffer.concat([asset('./rich.bundle.js'),Buffer.from('\n'),asset('./app.js')]),'text/javascript; charset=utf-8']],
  ['/app.css',[asset('../web/app.css'),'text/css; charset=utf-8']],
 ]);
 let receivingBundles=0;

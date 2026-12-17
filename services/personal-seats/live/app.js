@@ -3,9 +3,12 @@ const by=id=>document.getElementById(id);
 const label={starting:'Starting',working:'Working',resuming:'Reconnecting worker',waiting:'Waiting for your answer',disconnected:'Worker disconnected',closing:'Clearing · waiting for Dot',replacing:'Replacing worker','timed-out':'Timed out',stopped:'Stopped',archived:'Archived · read-only'};
 const drafts=new Map();
 let renderedSeat=null,jumpSeat=null,closeTarget=null;
+const bubbleNodes=new Map();
+function clearBubbles(){for(const node of bubbleNodes.values())stopDotsMessage(node);bubbleNodes.clear();}
 let session=sessionStorage.getItem('neo-live-session')||'',snapshot=null,active=null,followSlot=null,busy=false,last='',latest=0;
 const sel=()=>snapshot&&[...snapshot.seats,...snapshot.archive].find(s=>s.id===active);
 function clear(){
+ clearBubbles();clearDotsRich();
  ++latest;session='';sessionStorage.removeItem('neo-live-session');active=null;followSlot=null;snapshot=null;last='';renderedSeat=null;jumpSeat=null;closeTarget=null;by('confirm-close').hidden=true;
  by('workspace').hidden=true;by('login').hidden=false;
  for(const id of ['seats','archived-seats','transcript','steer-list'])by(id).replaceChildren();
@@ -56,13 +59,20 @@ function render(){
  by('seats').replaceChildren(...seatButtons(snapshot.seats));
  by('archived-seats').replaceChildren(...seatButtons(snapshot.archive));
  by('empty').hidden=!!s;by('chat').hidden=false;
- if(!s){renderedSeat=null;transcript.replaceChildren();by('pending-steers').hidden=true;drawComposer(null);return;}
- transcript.replaceChildren(...s.messages.map(m=>{
+ if(!s){clearBubbles();renderedSeat=null;transcript.replaceChildren();by('pending-steers').hidden=true;drawComposer(null);return;}
+ if(renderedSeat!==s.id)clearBubbles();
+ const seen=new Set();
+ const rows=s.messages.map(m=>{
+  seen.add(m.id);
+  if(bubbleNodes.has(m.id))return bubbleNodes.get(m.id);
   const item=make('li'),who=make('span',m.role==='user'?'You':s.label);
   who.className='message-role';item.className=m.role==='user'?'owner':'agent';
-  item.dataset.role=m.role;item.dataset.kind=m.kind;if(m.kind==='steer')who.textContent='You · Direction';item.append(who,document.createTextNode(m.text));
-  if(m.files?.length)item.append(make('small','Attachments: '+m.files.map(f=>f.name).join(', ')));return item;
- }));
+  item.dataset.role=m.role;item.dataset.kind=m.kind;if(m.kind==='steer')who.textContent='You · Direction';item.append(who,renderDotsMessage(m.text));
+  if(m.files?.length)item.append(make('small','Attachments: '+m.files.map(f=>f.name).join(', ')));
+  bubbleNodes.set(m.id,item);return item;
+ });
+ for(const [id,node] of bubbleNodes)if(!seen.has(id)){stopDotsMessage(node);bubbleNodes.delete(id);}
+ if(rows.length!==transcript.children.length||rows.some((node,i)=>node!==transcript.children[i]))transcript.replaceChildren(...rows);
  drawComposer(s);
  by('pending-steers').hidden=!s.steerQueue?.length||['archived','closing','replacing'].includes(s.state);
  by('steer-list').replaceChildren(...(s.steerQueue??[]).map(row=>{

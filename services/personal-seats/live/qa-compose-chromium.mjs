@@ -30,6 +30,7 @@ try{
  const seed=await fetch(master+'/private/register',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},body:JSON.stringify({requestId:'safe-path-fixture',workers:Array.from({length:5},(_,i)=>({label:'Fixture '+(i+1),worker:'/root/path_fixture_'+i}))})});
  assert.equal(seed.status,200);
  const {workers}=await seed.json(), {seatId,runId}=workers[0];
+ const paths=[];
  const localKey=await fs.readFile(path.join(state,'owner.key'),'utf8');
  const ownerPost=async(route,body,session)=>{
   const res=await fetch(master+'/owner/'+route,{method:'POST',headers:{Origin:master,'Content-Type':'application/json',...(session?{Authorization:'Seat '+session}:{})},body:JSON.stringify(body)});
@@ -50,6 +51,7 @@ try{
  const sample=path.join(d,'qa-file.txt'),discard=path.join(d,'discard-file.txt');
  const sampleBytes=Buffer.alloc(2*1024*1024,65);await fs.writeFile(sample,sampleBytes,{mode:0o600});await fs.writeFile(discard,'remove me',{mode:0o600});
  front=https.createServer({key:await fs.readFile(key),cert:await fs.readFile(cert)},(req,res)=>{
+  paths.push(req.url);
   if(req.url==='/files/hostile.html'){
    res.writeHead(200,{'Content-Type':'text/html','Set-Cookie':'ambient=fake; Path=/; Secure; HttpOnly; SameSite=Strict'});
    return res.end(`<iframe id="f" src="/dots"></iframe><script>
@@ -88,6 +90,36 @@ try{
  const atEnd="(()=>{const t=document.querySelector('#transcript');return t.scrollHeight-t.clientHeight-t.scrollTop<3&&t.scrollTop>0;})()";
  assert.equal(await js(atEnd),true);
  assert.equal(await js("(()=>{const a=document.querySelector('#transcript .message-role');return a.textContent==='Fixture 1'&&a.getBoundingClientRect().height===1&&getComputedStyle(a).clipPath!=='none';})()"),true);
+ const diagram=(data)=>['```mermaid',data,'```'].join('\n');
+ const md=['## Fixture Markdown','**bold** and _italic_ and ~~gone~~.','- [x] checked','- [ ] open','',
+  '|name|value|','|---|---|','|plan|ready|','','> Quote here','',
+  '```js','console.log("<not-html>");','```','','[Safe](https://example.test/page)',
+  '<img src="/dots/should-not-load" onerror="window.testInjected=true">','',
+  '[bad](javascript:alert(1)) ![Remote](/dots/should-not-load)'].join('\n');
+ await bridgeCall('dot.report',{seatId,runId,requestId:'markdown',text:md});
+ await until(()=>js("!!document.querySelector('#transcript .dots-message h2')"));
+ assert.equal(await js("(()=>{const t=document.querySelector('#transcript');return ['h2','strong','em','s','table','blockquote','pre code','input:checked'].every(x=>!!t.querySelector('.dots-message '+x))&&t.querySelector('a').rel==='noopener noreferrer'&&t.querySelectorAll('a').length===1&&!t.querySelector('img')&&!window.testInjected;})()"),true);
+ const chartCases=[
+   'flowchart LR\nA[Build] --> B{Ready?}',
+   'sequenceDiagram\nAlice->>Bob: Hello\nBob-->>Alice: OK',
+   'classDiagram\nclass User\nclass Store\nUser --> Store',
+   'stateDiagram-v2\n[*] --> Waiting\nWaiting --> Done\nDone --> [*]',
+   'erDiagram\nCUSTOMER ||--o{ ORDER : places',
+   'gantt\ndateFormat YYYY-MM-DD\nsection Launch\nPlan :a1, 2026-12-15, 2d',
+   'pie title Share\n"One" : 2\n"Two" : 5',
+   'xychart-beta\nx-axis [A, B]\ny-axis 0 --> 10\nbar [3, 7]'
+ ];
+ for(const [i,value] of chartCases.entries()){
+  await bridgeCall('dot.report',{seatId,runId,requestId:'chart-'+i,text:diagram(value)});
+  try{await until(()=>js("(()=>{const f=document.querySelector('#transcript li:last-child figure');const img=f?.querySelector('img');return img?.complete&&img.naturalWidth>0;})()"));}
+  catch{throw Error('Chart failed: '+i+': '+await js("document.querySelector('#transcript li:last-child').innerText.slice(-256)"));}
+  assert.equal(await js("document.querySelector('#transcript li:last-child figure img').getAttribute('src').startsWith('blob:')"),true);
+ }
+ for(const [i,value] of ['flowchart LR\nA -->','flowchart TD\nA --> B\nclick A "https://example.test/no-request"','flowchart TD\n'+('A'.repeat(3090))].entries()){
+  await bridgeCall('dot.report',{seatId,runId,requestId:'rejected-'+i,text:diagram(value)});
+  await until(()=>js("document.querySelector('#transcript li:last-child figure')?.innerText.includes('Mermaid source:')&&!document.querySelector('#transcript li:last-child figure img')"));
+ }
+ assert.ok(paths.every(p=>!p.includes('should-not-load')&&!p.includes('no-request')));
  const noTopBanner=await js("!document.querySelector('body > header')&&document.querySelector('#workspace').getBoundingClientRect().top===0&&document.querySelector('#transcript').getBoundingClientRect().top<68&&!!document.querySelector('.sidebar #lock')");
  assert.equal(noTopBanner,true);
  const geometry=()=>js("(()=>{const p=document.querySelector('.compose-pill'),a=document.querySelector('#attach'),t=document.querySelector('#prompt'),b=document.querySelector('#send-button'),r=p.getBoundingClientRect(),l=a.getBoundingClientRect(),m=t.getBoundingClientRect(),n=b.getBoundingClientRect();return {height:r.height,width:r.width,left:l.right<=m.left,right:m.right<=n.left,inside:r.right<=innerWidth,white:getComputedStyle(p).backgroundColor==='rgb(255, 255, 255)',blue:getComputedStyle(b).backgroundColor==='rgb(37, 99, 235)',arrow:!!b.querySelector('svg')};})()");
@@ -211,10 +243,16 @@ try{
  assert.equal(loggedOutStatus,401);
  await cdp('Page.reload',{});await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
  assert.equal(await js("session"),'');
+ await cdp('Page.navigate',{url:master+'/'});
+ await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')&&location.protocol==='http:'&&typeof renderDotsMessage==='function'"));
+ await js("document.querySelector('#key').value="+JSON.stringify(localKey)+";document.querySelector('#login-form').requestSubmit();true");
+ try{await until(()=>js("!!document.querySelector('#transcript h2')"));}catch{throw Error('Local rich fixture: '+await js("document.querySelector('#notice').textContent+' seats='+document.querySelector('#count').textContent+' ready='+document.readyState"));}
+ await js("document.querySelector('#transcript figure').scrollIntoView()");
+ await until(()=>js("document.querySelector('#transcript figure img')?.naturalWidth>0"));
  await cdp('Page.navigate',{url:base+'/files/hostile.html'});
  const proof=await until(()=>js('window.proof?.done?window.proof:null'));
  assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});
- console.log(JSON.stringify({opaqueOrigin:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
+ console.log(JSON.stringify({opaqueOrigin:true,safeMarkdown:true,mermaidTypes:chartCases.length,localAndRemoteRich:true,invalidDiagramSourceFallback:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
 }finally{
  ws?.close();for(const p of children.reverse())try{process.kill(-p.pid,'SIGTERM');}catch{}
  await wait(400);front?.closeAllConnections();front?.close();await fs.rm(d,{recursive:true,force:true});

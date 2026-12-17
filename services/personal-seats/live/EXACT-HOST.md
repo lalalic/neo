@@ -76,3 +76,30 @@ local backend/browser assets and HTTPS adapter; they share the same POST
 routes. Do not change any ingress rules. Back up both versions and the private
 transcript before a guarded restart; never roll back by overwriting owner
 messages received since backup.
+
+## Offline Markdown and diagrams
+
+Both the local owner page and exact sandboxed HTTPS page use the same pinned
+renderer. Rebuild with `cd services/personal-seats/live/rich && npm ci
+--ignore-scripts && npm run build` (Node 22 or newer); the generated classic
+bundle and third-party license notices are checked in. The deployed servers
+require no npm installation, CDN or network fetch for messages. The script
+and stylesheet are still hash-pinned on HTTPS. The only CSP additions are
+`worker-src blob:` and `img-src blob:` for the app's own worker and inert
+SVG image. The origin remains opaque, with no popup, script or frame exception.
+Use the link menu to open/copy a safe Markdown link in the HTTPS sandbox;
+normal primary-click new tabs remain blocked by the sandbox.
+
+Markdown uses allowlisted DOM nodes and no message HTML. Images are always
+shown as text without loading them. Links are limited to HTTP, HTTPS and
+mailto; raw HTML and unsafe URLs do not become interactive markup. Mermaid
+13.0.0 components cover common flowchart, sequence, class, state, ER, Gantt,
+pie and XY charts. No theme/config directive, interactive, embedded asset,
+plugin or hand-authored style is loaded. An app-bundled worker receives only
+the diagram text, with network APIs disabled, one render at a time, a hard
+1.8-second timeout, and bounded inputs, queued work and cached results.
+Results are structural-checked SVG images; no diagram SVG DOM or event
+binding is inserted into the page. Unsupported, invalid, over-limit or
+slow diagrams remain readable as source. Successful diagrams also show a
+source disclosure. The owner can load messages and render diagrams offline
+once the page and conversation are available; font layout may differ by browser.
