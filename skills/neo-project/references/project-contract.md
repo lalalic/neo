@@ -10,10 +10,10 @@ Create thin Neo projects. The project owns domain intent, Graph, Agent and Artif
 ```text
 <project>/
 ├── README.md                # human overview, refers to graph.mmd
-├── AGENTS.md                # agent/project rules, refers to graph.mmd
+├── AGENTS.md                # developer/maintenance instructions; not DAG runtime
 ├── graph.mmd                # single canonical normal-stage topology
 ├── agents/                  # project-only *.agent.md, optional
-├── contracts/               # reusable JSON Schemas, optional
+├── contracts/               # domain contracts and reusable JSON Schemas, optional
 ├── config/                  # reusable non-secret configuration, optional
 ├── templates/               # reusable project templates, optional
 ├── lib/                     # reusable project code, optional
@@ -84,48 +84,53 @@ A video Editor **actually edits**: choose source-grounded shots, sequence/length
 
 ## Agent manifest
 
-The canonical Relay Agent frontmatter schema is in the installed
-`agents-relay` Skill's `contracts/agent-contract.md`. The Harness
-Skills List locates that Skill. Its fields include `extends`,
-`contexts`, `required_skills` (names only), and mandatory or on-demand
-Contracts. **Do not maintain a competing Schema in Neo Project.**
+Create `agents/<name>.agent.md` for a project-specific stage. Name it exactly as referenced by `node[agent:<name>]` in the canonical `graph.mmd`. The installed `agents-relay` Skill's `contracts/agent-contract.md` is authoritative for frontmatter, inheritance, Contract loading and PromptBuilder; do not maintain a second schema here.
 
-This section adds only project-domain guidance (`type`, `inputs`,
-`outputs`) and Stage Exit Gates. Relay owns `reviewers` and Task overrides. Ordinary Neo Project
-DAG Agents do not auto-load project `AGENTS.md`. Relay
-Implementation and Planner declare that Context explicitly and
-their inheriting project variants retain it.
+### What belongs where
 
-Create `agents/<name>.agent.md` only for project-specific behavior. Shared Agents are discovered from Neo/global layers. Frontmatter contract:
+| Location | Responsibility |
+| --- | --- |
+| `AGENTS.md` | Developer and maintenance instructions for changing the project. Not the DAG's business rules or artifact handoff. |
+| `graph.mmd` | Stage order and dependencies only. |
+| `agents/<name>.agent.md` | Role, exact domain files to read and when, semantic inputs/outputs, allowed changes, validation and observable Exit Gate. |
+| `contracts/` | Shared domain rules, artifact definitions and schemas. Reference once; do not paste copies into every role. |
+| Task assignment | Canonical project binding, resolved product/shared data and private Run paths, selected IDs, input revision, permissions and expected output for this execution. |
 
-```yaml
+DAG Stage Agents must not declare or inherit developer `AGENTS.md` as runtime Context. Omit `contexts` when the parent has none; use `contexts: []` to clear inherited directory Context for a DAG role. Verify the **effective** manifest, not just the local file. This does not change Relay Implementation and Planner's explicit development Context. `contexts` is not a general Markdown include list. Relay `contracts` entries are on-demand references, not startup injection; use only supported reference syntax. For project-domain Markdown, instruct the Agent in its role body to read the exact project-relative file before acting. Where a rule must be enforced, validate it in the project handoff/Shortcut or reviewer gate rather than relying on a prompt alone. Required Skills go in `required_skills` by installed name, not file path.
+
+### Minimal authoring example
+
+Example from a Market-style project; its paths and artifacts are project-specific, not universal Neo directories:
+
+```markdown
 ---
-name: producer
-description: Produce a video from an approved edit plan
+name: capture
+description: Produce verified reusable Capture material for the selected ID
 type: worker
-inputs:
-  - edit-decision-list
-outputs:
-  - video
-  - preview
-reviewers: [creative-reviewer, market]
+required_skills: [markcut]
+inputs: [capture-plan]
+outputs: [capture-evidence]
 ---
+
+# Capture
+
+Before acting, read `contracts/product-workspace.md` and
+`contracts/capture-library.md` from the bound project root. Use the
+Task's resolved shared .market directory, private Run, Capture ID and
+authorized scope; stop if a required binding or contract is missing.
+
+Preserve the Director-owned proof. Work only on the selected Capture.
+The editable Markcut document and its reusable sources belong in the
+project's established .market library. The Run holds attempt evidence
+and temporary exports; an MP4 alone is not the Capture artifact.
+
+Exit Gate: the Markcut document resolves its original sources and
+passes the project checks for track integrity and observable viewer
+proof; the library index matches the accepted document. If not, report
+the missing proof and do not mark it VERIFIED.
 ```
 
-- `name`, `description` identify the Agent; `type` describes `worker`, `planner` or `reviewer`.
-- `type` is descriptive project metadata; it does not implicitly change
-  the Agent's parent or load AGENTS.md.
-- A Relay Job Task receives the Worker execution **Contracts** regardless
-  of `extends`. Project DAG Agents still omit `contexts` by default.
-- For mandatory Skills use `required_skills: [markcut]`; the Agent resolves
-  names against the Harness Skills List, not a path supplied by Relay.
-
-- `extends`, `mode`, `sections` may use the current supported inheritance contract.
-- To reuse an external Agency Agent, create a project-local manifest and set `extends` to the selected role SKILL.md absolute path. Relay merges it with the existing `mode` and `sections` machinery; the base name may differ from the project role name. Resolve paths before use and fail if the source is missing.
-- Optional `inputs`, `outputs` list artifact contract names. Relay's `reviewers` lists independent reviewer Agent names; Task overrides use the Relay contract.
-- All referenced Agents must be visible in the resolved project/shared catalog. Do not invent names.
-- Dependencies belong in Graph; worker/provider/model and retry belong to Relay, not frontmatter.
-- I/O fields are declarative project guidance. Reviewer selection and the Model Worker review procedure are defined by Relay; do not duplicate them here.
+`type`, `inputs` and `outputs` describe domain handoffs; they do not load files, select the parent, grant permissions or establish acceptance. Use supported `extends`/`mode`/`sections` for real role reuse and keep local overrides thin. Relay owns `reviewers`, Task overrides and Worker lifecycle. A Relay Job Task still receives Worker execution Contracts regardless of Agent inheritance.
 
 Follow the Relay Agent Definition and Worker Self-Review Contracts for declared reviewers. They are Agent-owned independent reviews within the same Task, not Graph nodes or durable Review Tasks.
 

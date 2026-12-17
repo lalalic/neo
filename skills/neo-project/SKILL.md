@@ -18,20 +18,11 @@ A Neo Project owns its **domain goal, independent Git repository, Agent Graph, p
 | Design the DAG, Agent Exit Gates, user-facing Markcut presentations, scripts/Shortcuts, JEL and Evals | [DAG → Agent → Script → Shortcut](recipes/dag-agent-evolution.md) |
 | Evaluate the Neo Project architecture Skill itself | [Capability eval cases](evals/cases.md) |
 
-## Agent metadata schema
+## Define a DAG Stage Agent
 
-The canonical frontmatter schema for shared and project Agents lives in
-the installed `agents-relay` Skill's
-`contracts/agent-contract.md`, discoverable through the Harness Skills
-List. It owns `extends`, `contexts`, `required_skills` and mandatory or
-on-demand Contracts; **do not duplicate its definition here**.
+Author `agents/<name>.agent.md` using the [Agent manifest and runtime handoff](references/project-contract.md#agent-manifest). Put the stage responsibility, the exact domain contracts it must read, its inputs and output ownership, and its Exit Gate in that definition. Bind the stage name in the single `graph.mmd`. Deliver resolved product/Run paths, selected IDs and permissions in the Task assignment, not in reusable role text.
 
-This Neo Project Skill owns only project-domain fields (`type`, `inputs`,
-`outputs`), Graph handoffs and Exit Gates. Relay owns `reviewers` and Task overrides. Ordinary DAG
-Stage Agents do not load project `AGENTS.md` just because the Project
-has one. Relay Implementation and Planner explicitly declare that
-Context; project variants inherit it through normal `extends`.
-An Agent requiring additional project Context must explicitly declare it.
+**`AGENTS.md` is for development and maintenance, not DAG runtime.** DAG Stage definitions must not declare or inherit it as project Context; use `contexts: []` only when needed to clear inherited directory Context. This does not change Relay Implementation or Planner's separate development Context. The installed Agents Relay Agent Definition Contract (`contracts/agent-contract.md` in that Skill) owns the frontmatter schema and PromptBuilder behavior; Neo Project owns the domain handoff and Exit Gate.
 
 ## Invariants
 

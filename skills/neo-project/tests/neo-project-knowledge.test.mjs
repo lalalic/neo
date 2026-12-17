@@ -115,3 +115,16 @@ test('each Agent owns an evidence-backed Markcut outcome presentation with disti
     assert.ok(cases.includes(caseName), `Missing communication eval ${caseName}`);
   }
 });
+
+test('DAG Agent authoring separates development Context from runtime contracts and task bindings', () => {
+  const skill = read(join(skillDir, 'SKILL.md'));
+  const contract = read(join(skillDir, 'references/project-contract.md'));
+  const cases = read(join(skillDir, 'evals/cases.md'));
+  assert.match(skill, /AGENTS\.md` is for development and maintenance, not DAG runtime/);
+  assert.match(contract, /must not declare or inherit developer/);
+  assert.match(contract, /contexts: \[\]/);
+  assert.match(contract, /on-demand references, not startup injection/);
+  assert.match(contract, /Task assignment.*resolved product/);
+  assert.match(contract, /an MP4 alone is not the Capture artifact/);
+  assert.match(cases, /DAG Agent definition/);
+});
