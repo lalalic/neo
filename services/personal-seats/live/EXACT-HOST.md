@@ -120,3 +120,20 @@ Status is shown by a colored marker with a textual accessibility label.
 Retry identical title content with the same request ID; a conflicting change
 requires a fresh ID. Deploy the updated supervised Dots provider along with
 the app and protected adapter so clients see the new tool declaration.
+
+## Neo Personal Gateway mode
+
+The loopback adapter optionally accepts a fifth argument, the absolute
+path to its private 0600 trusted-gateway key. In that mode it refuses direct
+browser or unauthenticated requests; NeoY owns the site session, checks
+the app-scoped capability, and supplies the trusted local bridge header.
+The adapter inserts only the Dots-scoped capability (not the central cookie
+or MCP credential) into its opaque view. The local owner UI on 8982 and
+the old remote mode are unchanged until an explicitly coordinated rollout.
+Central mode has no Dots-specific login screen, cookie, or expiry.
+
+Run node qa-central-adapter.mjs for the Chrome fixture; it uses a synthetic
+ingress unless invoked by the native NeoX HTTP test with matching settings.
+Combined rollout requires the native authority, owner-reviewed file policy,
+and the private Markcut compatibility gate documented in NeoX. Do not
+redirect production traffic using this adapter patch alone.

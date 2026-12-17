@@ -2,13 +2,13 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
-import {createHash,randomBytes} from 'node:crypto';
+import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
 import {bundleMax} from './attachments.mjs';
 import {codeStore} from './path-code.mjs';
 
-const [privateDir,stateDir,portText,localText]=process.argv.slice(2),port=Number(portText),localPort=Number(localText);
+const [privateDir,stateDir,portText,localText,centralFile,...extra]=process.argv.slice(2),port=Number(portText),localPort=Number(localText);
 const goodPort=p=>Number.isInteger(p)&&p>=1024&&p<=65535;
-if(!path.isAbsolute(privateDir??'')||!path.isAbsolute(stateDir??'')||!goodPort(port)||!goodPort(localPort)||port===localPort)throw Error('Expected two private directories and two ports');
+if(extra.length||(centralFile&&!path.isAbsolute(centralFile))||!path.isAbsolute(privateDir??'')||!path.isAbsolute(stateDir??'')||!goodPort(port)||!goodPort(localPort)||port===localPort)throw Error('Expected two private directories and two ports');
 const host='my.neo.qili2.com',local='http://127.0.0.1:'+localPort;
 const secret=()=>randomBytes(24).toString('hex');
 function checkDir(p){
@@ -26,7 +26,11 @@ function read(file){
 checkDir(privateDir);checkDir(stateDir);
 const sessions=new Map(),ttl=15*60*1000;
 const isSecret=x=>typeof x==='string'&&/^[a-f0-9]{48}$/.test(x);
-const codes=codeStore(privateDir);
+const centralKey=centralFile?read(centralFile):null;
+if(centralFile&&!/^[a-f0-9]{64}$/.test(centralKey))throw Error('Invalid private Neo gateway trust key');
+const codes=centralKey?null:codeStore(privateDir);
+const capOk=value=>typeof value==='string'&&/^[a-f0-9]{64}$/.test(value);
+function matchesKey(v){return capOk(v)&&timingSafeEqual(Buffer.from(v),Buffer.from(centralKey));}
 // Shared limiter, deliberately independent of all spoofable client headers.
 let tokens=6,last=Date.now();
 function take(){
@@ -44,19 +48,26 @@ function approved(token){
  if(!s||s.deadline<=Date.now()){sessions.delete(token);return false;}
  return true;
 }
-const html=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8')
+const baseHtml=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8')
  .replace('<link rel="stylesheet" href="/app.css">','')
  .replace('THIS MAC ONLY','PRIVATE · SHORT SESSION')
  .replace('Owner access key','Six-digit Dots code')
  .replace('type="password" autocomplete="off"','type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"')
  .replace(/<script src="\/app\.js"(?: defer)?><\/script>/,'');
-const app=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
+const baseApp=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
  .replace("sessionStorage.getItem('neo-live-session')||''","''")
  .replaceAll("sessionStorage.removeItem('neo-live-session');","")
  .replaceAll("sessionStorage.setItem('neo-live-session',session);","")
  .replace("fetch('/owner/'+route,","fetch('/dots/api/'+route,")
  .replace("signal:AbortSignal.timeout(","credentials:'omit',signal:AbortSignal.timeout(")
  .replace("by('lock').onclick=()=>{if(!busy)clear();};","by('lock').onclick=()=>perform(async()=>{await request('logout',{});clear();});");
+const html=centralKey?baseHtml.replace(/<main id="login">[^]*?<\/main>/,''):baseHtml;
+const app=centralKey?baseApp
+ .replace("let session='',","let session=document.querySelector('meta[name=neo-dots-capability]').content,")
+ .replaceAll("by('login').hidden=", "if(by('login'))by('login').hidden=")
+ .replace(/^by\('login-form'\)\.onsubmit=.*$/m,'')
+ .replace("if(f.status===401&&route!=='login')clear();","if(f.status===401)location.replace('/dots');")
+ .replace("await request('logout',{});clear();","await request('logout',{});location.replace('/personal/login');"):baseApp;
 const css=fs.readFileSync(new URL('../web/app.css',import.meta.url),'utf8');
 const rich=fs.readFileSync(new URL('./rich.bundle.js',import.meta.url),'utf8');
 if(/<\/script/i.test(rich))throw Error('Unsafe classically bundled Dots renderer');
@@ -88,12 +99,16 @@ async function bodyOf(req,max=65536){
 let receivingBundles=0;
 http.createServer({headersTimeout:5000,requestTimeout:90000,connectionsCheckingInterval:1000},async(req,res)=>{
  const h=req.headers,p=req.url;
- if(req.socket.remoteAddress!=='127.0.0.1'||h.host!==host)return deny(res,421,'Wrong host');
+ if(req.socket.remoteAddress!=='127.0.0.1'||(h.host!==host&&(!centralKey||h.host!=='127.0.0.1:'+port)))return deny(res,421,'Wrong host');
+ if(centralKey&&!matchesKey(h['x-neo-personal-gateway']))return deny(res,401,'Neo gateway required');
  if(p==='/dots'&&['GET','HEAD'].includes(req.method)){
-  return send(res,200,req.method==='HEAD'?'':page,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp,'X-Frame-Options':'DENY'});
+  const cap=h['x-neo-dots-capability'];
+  if(centralKey&&!capOk(cap))return deny(res,401,'Neo owner sign-in required');
+  const document=centralKey?page.replace('</head>',()=>'<meta name="neo-dots-capability" content="'+cap+'"></head>'):page;
+  return send(res,200,req.method==='HEAD'?'':document,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp,'X-Frame-Options':'DENY'});
  }
  const route=p.startsWith('/dots/api/')?p.slice(10):'';
- if(!api.has(route))return deny(res,404,'Not found');
+ if(!api.has(route)||(centralKey&&['login','logout'].includes(route)))return deny(res,404,'Not found');
  if(h.origin!=='null')return deny(res,403,'Opaque Dots origin required');
  const actualMethod=postOnly.has(route)?'POST':'GET';
  if(req.method==='OPTIONS'){
@@ -101,7 +116,7 @@ http.createServer({headersTimeout:5000,requestTimeout:90000,connectionsCheckingI
   return send(res,204,'',{...jsonCors,'Access-Control-Allow-Methods':actualMethod,'Access-Control-Allow-Headers':'authorization, content-type','Access-Control-Max-Age':'60'});
  }
  if(req.method!==actualMethod)return deny(res,405,'Wrong method',jsonCors);
- if(route==='login'){
+ if(!centralKey&&route==='login'){
   try{
    const b=JSON.parse(await bodyOf(req));
    if(!take())return deny(res,429,'Sign-in temporarily unavailable',jsonCors);
@@ -110,7 +125,7 @@ http.createServer({headersTimeout:5000,requestTimeout:90000,connectionsCheckingI
   }catch{return deny(res,401,'Sign-in failed',jsonCors);}
  }
  const token=/^Seat ([a-f0-9]{48})$/.exec(h.authorization??'')?.[1];
- if(!token||!approved(token))return deny(res,401,'Sign in again',jsonCors);
+ if(!centralKey&&(!token||!approved(token)))return deny(res,401,'Sign in again',jsonCors);
  if(route==='logout'){sessions.delete(token);return send(res,200,JSON.stringify({ok:true}),jsonCors);}
  const bundle=['answer','steer'].includes(route);
  if(bundle&&receivingBundles>=2)return deny(res,429,'Two uploads are in progress; retry shortly',jsonCors);
