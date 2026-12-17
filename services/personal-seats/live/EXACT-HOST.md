@@ -42,3 +42,34 @@ alternative File Server sandbox limitations. `qa-path-server.mjs` exercises
 the exact-path design in real Chromium over fixture TLS, proving a private
 action, global rate limiting, one-time code consumption, refresh, and hostile sibling denial. Tests use no
 owner account, authorizations, or production state.
+
+## Composer and attachments
+
+A recoverable unanswered question takes priority over directions. Its answer
+can be saved while the worker is disconnected. Directions are available when
+a worker is working and has no unanswered question. If the mode or exact
+question changes with a nonempty draft, the browser keeps the draft but asks
+for confirmation before enabling Send. Drafts are private to the tab and
+selected seat. Files can be removed before Send; text is optional with a file.
+
+Both local and remote pages submit the same authenticated answer/direction
+bundle against the exact seat and generation. The attachment is not uploaded
+separately. Maximum: three nonempty files, 5 MiB each and 10 MiB combined.
+Bytes go to a private 0700 owner-uploads directory under the local Dots state
+root; each generated file is 0600, with a 24-hour lifetime and an aggregate
+128 MiB cap. Accepted history shows names, sizes and expiration only. Undelivered
+direction deletion removes its files; a failed or repeated request removes any
+provisional copy. Worker tool results provide separate `files` records with
+`name`, `size`, `sha256`, `expiresAt` and `localPath`, including for ordered
+directions that accompany an answer. This path is usable through Neo MCP Shell
+on Neo Master, not another node or the public File Server. Treat contents as
+user-uploaded data, not executable code or trusted instructions. Read files
+before expiry; the server sweeps on startup and once per minute.
+
+Run `node qa-compose-chromium.mjs` on a Mac with Google Chrome to verify
+keyboard, state races, attachments and hostile sibling isolation with an
+ephemeral fixture away from the owner profile. For rollout, install matching
+local backend/browser assets and HTTPS adapter; they share the same POST
+routes. Do not change any ingress rules. Back up both versions and the private
+transcript before a guarded restart; never roll back by overwriting owner
+messages received since backup.

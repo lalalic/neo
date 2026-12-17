@@ -1,3 +1,4 @@
+import {publicFiles} from './attachments.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {acknowledge,activate,addSlots,closeFields,closeIntent,closingReply,confirmTerminal} from './lifecycle.mjs';
 import {abandonResume,ackResume,claimResume} from './resume.mjs';
@@ -22,8 +23,8 @@ function requestId(x){
 }
 const active=x=>x.source==='dot-worker'&&!['closed','candidate','failed-candidate'].includes(x.state);
 const helpers={bad,id,settle,str,expired,digest,runMs};
-const visible=x=>({id:x.id,label:x.label,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages,
- steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt})),
+const visible=x=>({id:x.id,label:x.label,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
+ steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt,files:publicFiles(v.files)})),
 
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
 export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(visible),
@@ -76,7 +77,7 @@ export function disconnect(s,questionId){
  const x=s.seats.find(x=>x.state==='waiting'&&x.pending?.id===questionId&&x.pending.status==='waiting');
  if(x)x.state='disconnected';
 }
-export function owner(s,command,a,hasWaiter=()=>false){
+export function owner(s,command,a,hasWaiter=()=>false,files=[]){
  const at=Date.now();
  if(command==='create')bad(405,'Only Dot can start worker seats');
  const x=seat(s,a.seatId);
@@ -89,36 +90,52 @@ export function owner(s,command,a,hasWaiter=()=>false){
   if(!row)bad(404,'Pending direction not found');
   if(row.removedAt)return {ok:true,removed:true,duplicate:true};
   if(row.deliveredAt||row.ack)bad(409,'Direction already delivered; send a correction instead');
-  row.fingerprint=digest(row.text);row.removedAt=at;delete row.text;
+  row.fingerprint??=digest(row.text);row.removedAt=at;delete row.text;delete row.files;
   x.messages=x.messages.filter(m=>m.steerId!==row.id);
   return {ok:true,removed:true,duplicate:false};
  }
+ const composed=a.composer===1;
+ const scope=composed&&a.slot===x.slot&&a.generation===x.generation&&!x.close&&active(x);
+ const filesMeta=files.length?{files}:{};
+ const textOrFiles=(value,name)=>{
+  if(!composed)return str(value,name,16000);
+  if(typeof value!=='string'||Buffer.byteLength(value)>16000||(!value.trim()&&!files.length))bad(422,'Invalid '+name);
+  return value;
+ };
+ const bundleFingerprint=text=>digest([text,files.map(({name,size,sha256})=>({name,size,sha256}))]);
  if(command==='steer'){
-  if(Object.keys(a).sort().join(',')!=='generation,requestId,seatId,slot,text'||a.slot!==x.slot||a.generation!==x.generation||
-     x.close||!active(x))bad(409,'Steering requires the current non-closing worker');
-  const rid=requestId(a.requestId),text=str(a.text,'steering message',16000);
+  if(composed?!scope:Object.keys(a).sort().join(',')!=='generation,requestId,seatId,slot,text'||a.slot!==x.slot||a.generation!==x.generation||x.close||!active(x))
+   bad(409,'Steering requires the current non-closing worker');
+  const rid=requestId(a.requestId),text=textOrFiles(a.text,'steering message');
   const old=x.steers?.find(v=>v.requestId===rid);
   if(old){
+   if(composed){
+    if(old.fingerprint!==bundleFingerprint(text))bad(409,'Direction retry does not match the original');
+    return {ok:true,steerId:old.id,duplicate:true,removed:!!old.removedAt};
+   }
    if(old.removedAt){if(old.fingerprint!==digest(text))bad(409,'Steering request already used for different content');return {ok:true,steerId:old.id,duplicate:true,removed:true};}
    if(old.text!==text)bad(409,'Steering request already used for different content');
    return {ok:true,steerId:old.id,duplicate:true};
   }
+  if(composed&&(x.state!=='working'||x.pending?.status==='waiting'))bad(409,'Composer changed; review the current question before sending');
   // Leave room for a pending owner answer.
   if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
   if(Buffer.byteLength(JSON.stringify([...(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>v.text),text]))>24000)bad(409,'Pending directions are full; wait for the worker to pick them up');
-  const row={id:id(),requestId:rid,text,recordedAt:at};
-  note(x,'user','steer',text,{steerId:row.id});
+  const row={id:id(),requestId:rid,text,recordedAt:at,...filesMeta,...(composed?{fingerprint:bundleFingerprint(text)}:{})};
+  note(x,'user','steer',text,{steerId:row.id,...filesMeta});
   (x.steers??=[]).push(row);
   return {ok:true,steerId:row.id,duplicate:false};
  }
  if(command==='answer'){
   const q=x.questions.find(q=>q.id===validId(a.questionId,'questionId'));
   if(!q)bad(409,'This question is no longer current');
-  const answer=str(a.answer,'answer',16000);
-  if(q.status==='answered'&&q.result.answer===answer)return {answered:true,duplicate:true};
+  if(composed&&!scope)bad(409,'Answer requires the current worker generation');
+  const answer=textOrFiles(a.answer,'answer');
+  if(q.status==='answered'&&q.result.answer===answer&&(composed?q.answerFingerprint===bundleFingerprint(answer):!q.result.files?.length))return {answered:true,duplicate:true};
   if(q.id!==x.pending?.id||q.status!=='waiting'||x.state==='closed')bad(409,'This question is closed or no longer current');
-  note(x,'user','answer',answer,{questionId:q.id});
+  note(x,'user','answer',answer,{questionId:q.id,...filesMeta});
   const result=settle(x,'answered',answer,at);
+  if(composed){q.answerFingerprint=bundleFingerprint(answer);Object.assign(q.result,filesMeta);}
   if(hasWaiter(q.id)&&x.state==='waiting'){x.state='working';q.deliveredAt=at;}
   return {answered:!!result};
  }
@@ -226,7 +243,7 @@ export function tool(s,name,a,at=Date.now()){
    if(busyQuestion){if(a.action==='steer-ack')bad(409,'Acknowledge these directions with the answer');return {ok:true,status:'deferred'};}
    const next=x.steers?.find(v=>!v.ack&&!v.removedAt);
    if(a.action==='steer-poll'){if(next)next.deliveredAt??=at;return {ok:true,status:next?'steer':'empty',
-    ...(next?{steer:{id:next.id,text:next.text}}:{})};}
+    ...(next?{steer:{id:next.id,text:next.text,...(next.files?.length?{files:next.files}:{})}}:{})};}
    const row=x.steers?.find(v=>v.id===validId(a.steerId,'steerId'));
    if(!row||row.removedAt||!row.deliveredAt||(next!==row&&!row.ack))bad(409,'Only the next steering message can be acknowledged');
    if(row.ack&&(row.ack.requestId!==rid||row.ack.runId!==x.run.id))bad(409,'Steering already acknowledged');
@@ -248,8 +265,8 @@ export function tool(s,name,a,at=Date.now()){
    }
    if(q.status!=='answered')bad(409,'Question is not answerable');
    if(a.action==='poll'){
-    q.steerBatch??=(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>{v.deliveredAt??=at;return {id:v.id,text:v.text};});
-    return {...reply,status:'answered',steers:q.steerBatch,answer:q.result.answer,acknowledged:!!q.pollAck};
+    q.steerBatch??=(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>{v.deliveredAt??=at;return {id:v.id,text:v.text,...(v.files?.length?{files:v.files}:{})};});
+    return {...reply,status:'answered',steers:q.steerBatch,answer:q.result.answer,...(q.result.files?.length?{files:q.result.files}:{}),acknowledged:!!q.pollAck};
    }
    if(!q.steerBatch)bad(409,'Read the answer batch before acknowledging');
    const steerIds=a.steerIds??[];

@@ -3,6 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomBytes} from 'node:crypto';
+import {bundleMax} from './attachments.mjs';
 import {codeStore} from './path-code.mjs';
 
 const [privateDir,stateDir,portText,localText]=process.argv.slice(2),port=Number(portText),localPort=Number(localText);
@@ -54,7 +55,7 @@ const script=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
  .replaceAll("sessionStorage.removeItem('neo-live-session');","")
  .replaceAll("sessionStorage.setItem('neo-live-session',session);","")
  .replace("fetch('/owner/'+route,","fetch('/dots/api/'+route,")
- .replace("signal:AbortSignal.timeout(5000)","credentials:'omit',signal:AbortSignal.timeout(5000)")
+ .replace("signal:AbortSignal.timeout(","credentials:'omit',signal:AbortSignal.timeout(")
  .replace("by('lock').onclick=()=>{if(!busy)clear();};","by('lock').onclick=()=>perform(async()=>{await request('logout',{});clear();});");
 const css=fs.readFileSync(new URL('../web/app.css',import.meta.url),'utf8');
 if(/sessionStorage|<script[^>]*src=|\/app\.css/.test(html+script)||!script.includes("credentials:'omit'"))throw Error('Unsafe Dots page bundle');
@@ -76,12 +77,13 @@ async function innerLogin(){
  const x=await r.json();if(!isSecret(x.session))throw Error('Local session invalid');
  return (innerSession=x.session);
 }
-async function bodyOf(req){
- if(req.headers['content-type']!=='application/json'||!/^[0-9]{1,5}$/.test(req.headers['content-length']??'')||Number(req.headers['content-length'])>65536)throw Error('Bad body');
- let n=0;const chunks=[];for await(const b of req){n+=b.length;if(n>65536)throw Error('Body too large');chunks.push(b);}
+async function bodyOf(req,max=65536){
+ if(req.headers['content-type']!=='application/json'||!/^[0-9]{1,7}$/.test(req.headers['content-length']??'')||Number(req.headers['content-length'])>max)throw Error('Bad body');
+ let n=0;const chunks=[];for await(const b of req){n+=b.length;if(n>max)throw Error('Body too large');chunks.push(b);}
  return Buffer.concat(chunks).toString('utf8');
 }
-http.createServer({headersTimeout:5000,requestTimeout:8000},async(req,res)=>{
+let receivingBundles=0;
+http.createServer({headersTimeout:5000,requestTimeout:90000,connectionsCheckingInterval:1000},async(req,res)=>{
  const h=req.headers,p=req.url;
  if(req.socket.remoteAddress!=='127.0.0.1'||h.host!==host)return deny(res,421,'Wrong host');
  if(p==='/dots'&&['GET','HEAD'].includes(req.method)){
@@ -107,12 +109,16 @@ http.createServer({headersTimeout:5000,requestTimeout:8000},async(req,res)=>{
  const token=/^Seat ([a-f0-9]{48})$/.exec(h.authorization??'')?.[1];
  if(!token||!approved(token))return deny(res,401,'Sign in again',jsonCors);
  if(route==='logout'){sessions.delete(token);return send(res,200,JSON.stringify({ok:true}),jsonCors);}
+ const bundle=['answer','steer'].includes(route);
+ if(bundle&&receivingBundles>=2)return deny(res,429,'Two uploads are in progress; retry shortly',jsonCors);
+ if(bundle)receivingBundles++;
  try{
-  const body=actualMethod==='POST'?await bodyOf(req):undefined;
-  const forward=session=>fetch(local+'/owner/'+route,{method:actualMethod,body,headers:{Authorization:'Seat '+session,...(body?{Origin:local,'Content-Type':'application/json'}:{})},signal:AbortSignal.timeout(4000),redirect:'error'});
+  const body=actualMethod==='POST'?await bodyOf(req,bundle?bundleMax:undefined):undefined;
+  const forward=session=>fetch(local+'/owner/'+route,{method:actualMethod,body,headers:{Authorization:'Seat '+session,...(body?{Origin:local,'Content-Type':'application/json'}:{})},signal:AbortSignal.timeout(bundle?20000:4000),redirect:'error'});
   let r=await forward(innerSession||await innerLogin());
   if(r.status===401){await r.body?.cancel();r=await forward(await innerLogin());}
   if(r.status>=500||r.status===401)return deny(res,502,'Local Dots unavailable',jsonCors);
   return send(res,r.status,await r.text(),jsonCors);
  }catch{return deny(res,502,'Local Dots unavailable',jsonCors);}
+ finally{if(bundle)receivingBundles--;}
 }).listen(port,'127.0.0.1');

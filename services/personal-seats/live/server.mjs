@@ -1,3 +1,4 @@
+import {bundleMax,makeUploads} from './attachments.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -47,7 +48,9 @@ if(!Array.isArray(ledger.seats))throw Error('Invalid transcript schema');
 const migrated=reconnect(upgrade(structuredClone(ledger)));
 if(JSON.stringify(migrated)!==JSON.stringify(ledger))replace(file,JSON.stringify(migrated));
 ledger=migrated;
-const waiters=new Map();
+const waiters=new Map(),uploads=makeUploads(root);
+uploads.sweep();
+setInterval(()=>{try{uploads.sweep();}catch{console.error('Attachment cleanup failed');}},60000).unref();
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
  'Content-Security-Policy':"default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"};
 const eq=(a,b)=>{
@@ -87,11 +90,11 @@ function releaseDetachedWaiter(seatId){
  send(w,200,{ok:true,action:'dot.ask-questions',status:'disconnected',questionId:q.id,persisted:true});
 }
 function guard(ok,code,msg){if(!ok)throw new AppError(code,msg);}
-async function data(req){
+async function data(req,max=128*1024){
  guard(req.headers['content-type']==='application/json'&&/^\d+$/.test(req.headers['content-length']??'')&&
-  Number(req.headers['content-length'])<=128*1024,415,'Expected bounded JSON');
+  Number(req.headers['content-length'])<=max,415,'Expected bounded JSON');
  let n=0;const chunks=[];
- for await(const b of req){n+=b.length;guard(n<=128*1024,413,'Body too large');chunks.push(b);}
+ for await(const b of req){n+=b.length;guard(n<=max,413,'Body too large');chunks.push(b);}
  let a;try{a=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{}
  guard(a&&typeof a==='object'&&!Array.isArray(a),422,'Expected JSON object');
  return a;
@@ -102,7 +105,8 @@ const files=new Map([
  ['/app.js',[asset('./app.js'),'text/javascript; charset=utf-8']],
  ['/app.css',[asset('../web/app.css'),'text/css; charset=utf-8']],
 ]);
-const server=http.createServer({headersTimeout:5000,requestTimeout:10000,keepAliveTimeout:2000},async(req,res)=>{
+let receivingBundles=0;
+const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAliveTimeout:2000,connectionsCheckingInterval:1000},async(req,res)=>{
  try{
   guard(req.socket.remoteAddress==='127.0.0.1'&&req.headers.host===host,421,'Wrong loopback host');
   guard(typeof req.url==='string'&&req.url.startsWith('/')&&!req.url.startsWith('//'),400,'Invalid route');
@@ -120,7 +124,12 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:10000,keepAli
   const local=p.startsWith('/private/');
   if(local)guard(req.headers.origin===undefined&&eq(req.headers.authorization,'Dot '+secret),401,'Private Neo MCP bridge required');
   else guard(req.headers.origin===origin,403,'Same-origin owner action required');
-  const a=await data(req);
+  const bundle=['/owner/steer','/owner/answer'].includes(p);
+  if(bundle)guard(eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
+  if(bundle)guard(receivingBundles<2,429,'Two uploads are in progress; retry shortly');
+  if(bundle)receivingBundles++;
+  let a;
+  try{a=await data(req,bundle?bundleMax:undefined);}finally{if(bundle)receivingBundles--;}
   if(p==='/owner/login'){
    guard(eq(a.key,ownerKey),401,'Wrong owner access key');
    return send(res,200,{session});
@@ -153,7 +162,20 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:10000,keepAli
   }
   guard(eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
   guard(p.startsWith('/owner/'),404,'Unknown owner route');
-  return send(res,200,commit(s=>owner(s,p.slice('/owner/'.length),a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;})));
+  const command=p.slice('/owner/'.length);
+  const isComposed=bundle&&a.composer===1;
+  const expected=command==='answer'?'answer,attachments,composer,generation,questionId,seatId,slot':'attachments,composer,generation,requestId,seatId,slot,text';
+  if(isComposed)guard(Object.keys(a).sort().join(',')===expected,422,'Invalid composer fields');
+  else guard(!Object.hasOwn(a,'attachments')&&!Object.hasOwn(a,'composer'),422,'Unexpected composer fields');
+  const prior=command==='delete-steer'?ledger.seats.find(s=>s.id===a.seatId)?.steers?.find(s=>s.id===a.steerId)?.files:[];
+  let stored=[],result;
+  try{
+   if(isComposed)stored=uploads.save(a.attachments);
+   result=commit(s=>owner(s,command,a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;},stored));
+  }catch(e){uploads.remove(stored);throw e;}
+  if(result.duplicate)uploads.remove(stored);
+  if(command==='delete-steer'&&result.removed&&prior?.length)uploads.remove(prior);
+  return send(res,200,result);
  }catch(e){return send(res,e.status??500,{error:e.status?e.message:'Local service error'});}
 });
 server.on('error',e=>{console.error(e.code??'Listener unavailable');process.exit(1);});

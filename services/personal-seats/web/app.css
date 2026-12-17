@@ -42,3 +42,9 @@ aside,section{border:1px solid var(--line);border-radius:1rem;background:#fcfdf9
 .sidebar li+li{margin:0}
 #transcript{height:42vh}
 }
+.compose-actions { justify-content:space-between; }
+#send textarea { width:100%; }
+#attachment-list { padding-left:1.4em; }
+#attachment-list:empty { display:none; }
+#attachment-list button { margin-left:.5em; }
+#transcript small { display:block; }

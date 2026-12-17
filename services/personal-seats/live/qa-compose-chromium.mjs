@@ -1,0 +1,161 @@
+// Isolated trusted Chromium proof; no production network, state or credentials.
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import http from 'node:http';
+import https from 'node:https';
+import net from 'node:net';
+import {createHash,createPublicKey,randomBytes,scryptSync} from 'node:crypto';
+import {execFileSync,spawn} from 'node:child_process';
+import {once} from 'node:events';
+import assert from 'node:assert/strict';
+import {codeStore} from './path-code.mjs';
+const d=await fs.mkdtemp(path.join(os.tmpdir(),'dots-path-test-')),priv=path.join(d,'priv'),state=path.join(d,'state');
+await fs.mkdir(priv,{mode:0o700});
+const wait=ms=>new Promise(r=>setTimeout(r,ms)), children=[];
+async function until(fn){for(let i=0;i<100;i++){try{const x=await fn();if(x)return x;}catch{}await wait(45);}throw Error('Fixture did not settle');}
+async function port(){const s=net.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;}
+const run=(cmd,args)=>{const p=spawn(cmd,args,{stdio:'ignore',detached:true});children.push(p);return p;};
+const source=(p)=>new URL(p,import.meta.url).pathname;
+const hostname='my.neo.qili2.com',key=path.join(d,'ssl.key'),cert=path.join(d,'ssl.crt');
+let front,ws;
+try{
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN='+hostname],{stdio:'ignore'});
+ const p=await port(),n=await port(),master='http://127.0.0.1:'+p;
+ run(process.execPath,[source('./server.mjs'),state,String(p)]);
+ await until(async()=> (await fetch(master+'/health')).ok);
+ const code=codeStore(priv).mint();
+ run(process.execPath,[source('./path-server.mjs'),priv,state,String(n),String(p)]);
+ const bridge=await fs.readFile(path.join(state,'bridge.key'),'utf8');
+ const seed=await fetch(master+'/private/register',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},body:JSON.stringify({requestId:'safe-path-fixture',workers:Array.from({length:5},(_,i)=>({label:'Fixture '+(i+1),worker:'/root/path_fixture_'+i}))})});
+ assert.equal(seed.status,200);
+ const {workers}=await seed.json(), {seatId,runId}=workers[0];
+ const localKey=await fs.readFile(path.join(state,'owner.key'),'utf8');
+ const ownerPost=async(route,body,session)=>{
+  const res=await fetch(master+'/owner/'+route,{method:'POST',headers:{Origin:master,'Content-Type':'application/json',...(session?{Authorization:'Seat '+session}:{})},body:JSON.stringify(body)});
+  return [res.status,await res.json()];
+ };
+ const [loginStatus,login]=await ownerPost('login',{key:localKey});assert.equal(loginStatus,200);
+ const localHeaders={Authorization:'Seat '+login.session};
+ const scope={composer:1,slot:1,generation:1,seatId};
+ const bundle=[{name:'../safe-fixture.txt',data:Buffer.from('fixture').toString('base64')}];
+ const uploadCount=async()=> (await fs.readdir(path.join(state,'owner-uploads'))).length;
+
+ const bridgeCall=async(name,arguments_,status=200)=>{const r=await fetch(master+'/private/tool',{
+  method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},
+  body:JSON.stringify({name,arguments:arguments_})
+ });assert.equal(r.status,status);return r.json();};
+ const ask=(action,args={})=>bridgeCall('dot.ask-questions',{seatId,runId,action,...args});
+ for(let i=0;i<20;i++)await bridgeCall('dot.report',{seatId,runId,requestId:'working-'+i,text:'Fixture report '+i+' '+('Long enough for transcript scrolling. '.repeat(10))});
+ const sample=path.join(d,'qa-file.txt'),discard=path.join(d,'discard-file.txt');
+ const sampleBytes=Buffer.alloc(2*1024*1024,65);await fs.writeFile(sample,sampleBytes,{mode:0o600});await fs.writeFile(discard,'remove me',{mode:0o600});
+ front=https.createServer({key:await fs.readFile(key),cert:await fs.readFile(cert)},(req,res)=>{
+  if(req.url==='/files/hostile.html'){
+   res.writeHead(200,{'Content-Type':'text/html','Set-Cookie':'ambient=fake; Path=/; Secure; HttpOnly; SameSite=Strict'});
+   return res.end(`<iframe id="f" src="/dots"></iframe><script>
+   (async()=>{window.proof={};
+      try{proof.read=(await fetch('/dots/api/state')).status}catch{proof.read='blocked'}
+      try{proof.write=(await fetch('/dots/api/steer',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).status}catch{proof.write='blocked'}
+      try{proof.frame=!!document.querySelector('#f').contentWindow.document.querySelector('#key')}catch{proof.frame=false}
+      const child=window.open('/dots');await new Promise(r=>setTimeout(r,400));
+      try{proof.popup=!!child.document.body}catch{proof.popup=false}
+      proof.done=true;
+   })();</script>`);
+  }
+  const proxy=http.request({host:'127.0.0.1',port:n,path:req.url,method:req.method,headers:{...req.headers,host:hostname}},r=>{
+   const headers={...r.headers}; // Fixture TLS uses an ephemeral port, production uses 443.
+   if(headers['content-security-policy'])headers['content-security-policy']=headers['content-security-policy'].replace('connect-src https://'+hostname,'connect-src https://'+hostname+':'+front.address().port);
+   res.writeHead(r.statusCode,headers);r.pipe(res);
+  });proxy.on('error',()=>{res.writeHead(502);res.end();});req.pipe(proxy);
+ });
+ front.listen(0,'127.0.0.1');await once(front,'listening');
+ const base='https://'+hostname+':'+front.address().port,profile=path.join(d,'chrome');
+ const spki=createHash('sha256').update(createPublicKey(await fs.readFile(cert)).export({type:'spki',format:'der'})).digest('base64');
+ run('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',['--headless=new','--disable-background-networking','--no-first-run','--no-default-browser-check','--no-proxy-server','--disable-popup-blocking','--host-resolver-rules=MAP '+hostname+' 127.0.0.1','--ignore-certificate-errors-spki-list='+spki,'--remote-debugging-port=0','--user-data-dir='+profile,base+'/dots']);
+ const debug=(await until(()=>fs.readFile(path.join(profile,'DevToolsActivePort'),'utf8'))).split('\n')[0];
+ const tabs=await (await fetch('http://127.0.0.1:'+debug+'/json/list')).json();
+ ws=new WebSocket(tabs.find(t=>t.url.startsWith(base)).webSocketDebuggerUrl);await once(ws,'open');
+ const queue=new Map();let seq=0;
+ ws.addEventListener('message',e=>{const x=JSON.parse(e.data);queue.get(x.id)?.(x);queue.delete(x.id);});
+ const cdp=(method,params={})=>new Promise(r=>{const id=++seq;queue.set(id,r);ws.send(JSON.stringify({id,method,params}));});
+ const js=async expression=>(await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result?.result?.value;
+ await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
+ assert.equal(await js('window.origin'),'null');
+ assert.equal(await js("(async()=>{try{return (await fetch('/dots/api/state',{credentials:'omit'})).status}catch{return 'failed'}})()"),401);
+ await js("document.querySelector('#key').value="+JSON.stringify(code)+";document.querySelector('#login-form').requestSubmit();true");
+ await until(()=>js("document.querySelector('#count').textContent==='5 / 5'"));
+ const atEnd="(()=>{const t=document.querySelector('#transcript');return t.scrollHeight-t.clientHeight-t.scrollTop<3&&t.scrollTop>0;})()";
+ assert.equal(await js(atEnd),true);
+ await bridgeCall('dot.report',{seatId,runId,requestId:'incoming-bottom',text:'Incoming report at bottom'});
+ await until(()=>js("document.querySelector('#transcript').innerText.includes('Incoming report at bottom')"));
+ assert.equal(await js(atEnd),true);
+ await js("document.querySelector('#transcript').scrollTop=5");
+ await bridgeCall('dot.report',{seatId,runId,requestId:'incoming-up',text:'Incoming report while reading'});
+ await until(()=>js("document.querySelector('#transcript').innerText.includes('Incoming report while reading')"));
+ assert.equal(await js("document.querySelector('#transcript').scrollTop"),5);
+ const ledger=async()=>JSON.parse(await fs.readFile(path.join(state,'history.json'),'utf8')).seats[0];
+ const enter=async(modifiers=0)=>{const p={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:36,modifiers};await cdp('Input.dispatchKeyEvent',{...p,type:'keyDown',text:'\r',unmodifiedText:'\r'});await cdp('Input.dispatchKeyEvent',{...p,type:'keyUp'});};
+ const focus=()=>js("document.querySelector('#prompt').focus()");
+ await focus();await cdp('Input.insertText',{text:'Line one'});await enter(8);await cdp('Input.insertText',{text:'Line two'});
+ assert.equal(await js("document.querySelector('#prompt').value"),'Line one\nLine two');
+ const q=await ask('open',{requestId:'q',question:'Fixture question?'});
+ await until(()=>js("!document.querySelector('#compose-changed').hidden"));
+ assert.equal((await ownerPost('steer',{...scope,requestId:'wrong-mode',text:'Do not send',attachments:bundle},login.session))[0],409);
+ assert.equal((await ownerPost('answer',{...scope,generation:2,questionId:q.questionId,answer:'Stale worker',attachments:bundle},login.session))[0],409);
+ assert.equal((await ownerPost('answer',{...scope,questionId:'a'.repeat(48),answer:'Stale question',attachments:bundle},login.session))[0],409);
+ assert.equal((await ownerPost('answer',{...scope,questionId:q.questionId,answer:'Unauthenticated',attachments:bundle}))[0],401);
+ assert.equal((await ownerPost('answer',{...scope,questionId:q.questionId,answer:'Too large',attachments:[{name:'large',data:Buffer.alloc(5*1024*1024+1).toString('base64')}]},login.session))[0],413);
+ assert.equal((await ownerPost('answer',{...scope,questionId:q.questionId,answer:'Too many',attachments:[...bundle,...bundle,...bundle,...bundle]},login.session))[0],413);
+ assert.equal(await uploadCount(),0);
+ assert.equal(await js("document.querySelector('#send-button').disabled"),true);
+ await enter();assert.equal((await ledger()).pending.status,'waiting');
+ await js("document.querySelector('#confirm-mode').click()");
+ // Exercise actual Chrome file chooser control by assigning OS paths to its file input.
+ const doc=await cdp('DOM.getDocument');
+ const picker=await cdp('DOM.querySelector',{nodeId:doc.result.root.nodeId,selector:'#file-picker'});
+ await cdp('DOM.setFileInputFiles',{nodeId:picker.result.nodeId,files:[sample,discard]});
+ await until(()=>js("document.querySelector('#attachment-list').children.length===2"));
+ await js("document.querySelectorAll('#attachment-list button')[1].click()");
+ assert.equal(await js("document.querySelector('#attachment-list').children.length"),1);
+ await focus();await cdp('Input.imeSetComposition',{text:'測',selectionStart:1,selectionEnd:1});
+ await enter();assert.equal((await ledger()).pending.status,'waiting');
+ await cdp('Input.imeSetComposition',{text:'',selectionStart:0,selectionEnd:0});
+ await enter();await until(async()=> (await ledger()).pending.status==='answered');
+ const got=await ask('poll',{requestId:'poll',questionId:q.questionId});
+ assert.equal(got.answer.trimEnd(),'Line one\nLine two');assert.equal(got.files.length,1);assert.equal(got.files[0].name,'qa-file.txt');
+ assert.deepEqual(await fs.readFile(got.files[0].localPath),sampleBytes);
+ assert.equal(got.files[0].size,sampleBytes.length);
+ assert.equal((await fs.stat(got.files[0].localPath)).mode&0o777,0o600);
+ await until(()=>js("document.querySelector('#transcript').innerText.includes('qa-file.txt')&& !document.querySelector('#transcript').innerText.includes('owner-uploads')"));
+ assert.equal(await js(atEnd),true);
+ await bridgeCall('dot.ask-questions',{seatId:workers[1].seatId,runId,action:'poll',requestId:'bad',questionId:q.questionId},403);
+ await ask('ack',{requestId:'ack',questionId:q.questionId,steerIds:[]});
+ const local=(await (await fetch(master+'/owner/state',{headers:localHeaders})).text());
+ assert.ok(local.includes('qa-file.txt'));assert.ok(!local.includes('localPath'));
+ assert.equal((await fetch(master+'/owner-uploads/'+path.basename(got.files[0].localPath),{headers:localHeaders})).ok,false);
+ const steer={...scope,text:'',attachments:bundle,requestId:'file-only'};
+ assert.equal((await ownerPost('steer',steer,login.session))[0],200);
+ assert.equal((await ownerPost('steer',steer,login.session))[1].duplicate,true);
+ assert.equal(await uploadCount(),2);
+ const queued=(await ledger()).steers[0];
+ assert.equal((await ownerPost('delete-steer',{seatId,slot:1,generation:1,steerId:queued.id},login.session))[0],200);
+ assert.equal(await uploadCount(),1);
+ const empty=await ask('steer-poll',{requestId:'empty'});assert.equal(empty.status,'empty');
+ assert.equal((await ownerPost('steer',{...steer,requestId:'working-file'},login.session))[0],200);
+ const gotSteer=await ask('steer-poll',{requestId:'working-poll'});
+ assert.equal(gotSteer.steer.text,'');assert.equal(gotSteer.steer.files[0].name,'.._safe-fixture.txt');
+ assert.equal(await fs.readFile(gotSteer.steer.files[0].localPath,'utf8'),'fixture');
+ assert.equal((await ownerPost('delete-steer',{seatId,slot:1,generation:1,steerId:gotSteer.steer.id},login.session))[0],409);
+ assert.equal((await ownerPost('close',{seatId,slot:1,generation:1,confirmed:true},login.session))[0],200);
+ assert.equal((await ownerPost('steer',{...steer,requestId:'closed-file'},login.session))[0],409);
+ assert.equal(await uploadCount(),2);
+ await cdp('Page.reload',{});await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
+ assert.equal(await js("session"),'');
+ await cdp('Page.navigate',{url:base+'/files/hostile.html'});
+ const proof=await until(()=>js('window.proof?.done?window.proof:null'));
+ assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});
+ console.log(JSON.stringify({opaqueOrigin:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
+}finally{
+ ws?.close();for(const p of children.reverse())try{process.kill(-p.pid,'SIGTERM');}catch{}
+ await wait(400);front?.closeAllConnections();front?.close();await fs.rm(d,{recursive:true,force:true});
+}
