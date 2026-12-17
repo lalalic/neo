@@ -1,0 +1,19 @@
+{
+  "name": "dots-rich-browser",
+  "private": true,
+  "type": "module",
+  "scripts": { "build": "node build.mjs" },
+  "dependencies": {
+    "markdown-it": "15.1.0",
+    "@mermaid-js/mermaid-base": "13.0.0",
+    "@mermaid-js/diagram-flowchart": "13.0.0",
+    "@mermaid-js/diagram-sequence": "13.0.0",
+    "@mermaid-js/diagram-class": "13.0.0",
+    "@mermaid-js/diagram-state": "13.0.0",
+    "@mermaid-js/diagram-er": "13.0.0",
+    "@mermaid-js/diagram-gantt": "13.0.0",
+    "@mermaid-js/diagram-pie": "13.0.0",
+    "@mermaid-js/diagram-xychart": "13.0.0"
+  },
+  "devDependencies": { "esbuild": "0.28.2" }
+}
