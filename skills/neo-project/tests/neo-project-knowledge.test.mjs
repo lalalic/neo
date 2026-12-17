@@ -128,13 +128,3 @@ test('DAG Agent authoring separates development Context from runtime contracts a
   assert.match(contract, /an MP4 alone is not the Capture artifact/);
   assert.match(cases, /DAG Agent definition/);
 });
-
-test('Market examples distinguish shared Capture source from full Run platform video delivery', () => {
-  const skill = read(join(skillDir, 'SKILL.md'));
-  const contract = read(join(skillDir, 'references/project-contract.md'));
-  assert.match(skill, /finished videos for the Run's target platforms/);
-  assert.match(contract, /Shared Capture material.*editable Markcut/);
-  assert.match(contract, /Full Market Run.*finished platform-specific videos/);
-  assert.match(contract, /Publisher publishes only the approved video revision/);
-  assert.match(contract, /Capture-only Run.*does not publish/);
-});

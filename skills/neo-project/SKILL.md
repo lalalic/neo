@@ -24,8 +24,6 @@ Author `agents/<name>.agent.md` using the [Agent manifest and runtime handoff](r
 
 **`AGENTS.md` is for development and maintenance, not DAG runtime.** DAG Stage definitions must not declare or inherit it as project Context; use `contexts: []` only when needed to clear inherited directory Context. This does not change Relay Implementation or Planner's separate development Context. The installed Agents Relay Agent Definition Contract (`contracts/agent-contract.md` in that Skill) owns the frontmatter schema and PromptBuilder behavior; Neo Project owns the domain handoff and Exit Gate.
 
-For the Market example, [Capture material and Market Run delivery](references/project-contract.md#market-example-capture-material-vs-platform-delivery) are different outputs: shared editable Markcut source versus finished videos for the Run's target platforms.
-
 ## Invariants
 
 - One independent Git root per project, directly beneath configured `NEO_ROOT`. Every runnable project has `README.md`, `AGENTS.md`, `graph.mmd`; run-enabled projects additionally declare `project.run.json`.
