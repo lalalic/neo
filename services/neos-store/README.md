@@ -1,0 +1,47 @@
+# Neos SQLite storage migration
+
+This is the offline Rust migration stage, not a replacement server or a
+deployment instruction. Live Neos still owns its JSON as the only writer.
+Use a synthetic fixture or an independently approved, quiescent private
+snapshot. The converter never opens or writes the live state by default.
+
+```sh
+cargo test -p neo-neos-store --locked
+cargo build -p neo-neos-store --locked
+node services/neos-store/tests/legacy-snapshot.mjs "$PWD/target/debug/neos-store"
+target/debug/neos-store check SOURCE.json
+target/debug/neos-store import SOURCE.json PRIVATE_DIRECTORY/neos.db
+```
+
+The source must be a version 2 snapshot. Import validates and inserts the
+snapshot in one transaction, verifies a full logical round-trip, then
+publishes the completed 0600 database without replacing a file. The parent
+must already be owner-private. A second import of the exact same intact
+snapshot verifies and reports already imported; other snapshots or mutated
+databases are refused. Noncanonical JSON formatting is not reproduced. File
+references are preserved as data and never followed. The CLI outputs only
+status and counts; it never prints message bodies or lease values.
+
+Messages, questions, directions, report receipts, seats and API requests
+have independent indexed rows. Per-row payloads retain current fields and
+unrecognized additive fields. Seat fields such as the current pending
+snapshot and root registration receipts are preserved as compatibility
+metadata; do not mistake this for the final runtime mutation design.
+
+## Cutover gate
+
+Port the live loopback HTTP/worker behavior, owner and mobile projections,
+and Responses lease transitions to this storage. Run identical black-box
+requests in isolated Node and Rust instances. The baseline must be the
+**actually installed Node release**, not assumed to equal Git origin:
+include any deployed Studio broker path and test only fictional media.
+Preserve queue leases, transcripts, modes, worker IDs, and exact question
+and receipt identities; compare after restart and retry. Existing public
+gateway auth and frontend remain unchanged. No dual writer, live import,
+service restart, or production source switch is part of this importer.
+
+Before a separately approved cutover, rehearse draining all five seats,
+holding new owner and API operations, privately backing up the snapshot,
+checking import and health, and swapping one backend only. After accepting
+SQLite writes, never restore an earlier JSON snapshot over newer state:
+require an exercised export/replay or forward repair before restoration.

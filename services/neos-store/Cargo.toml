@@ -1,0 +1,18 @@
+[package]
+name = "neo-neos-store"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "Rust SQLite storage and offline migration for Neos"
+
+[[bin]]
+name = "neos-store"
+path = "src/main.rs"
+
+[dependencies]
+thiserror = "=2.0.21"
+libc = "0.2"
+rusqlite = { version = "=0.37.0", features = ["bundled"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "=0.10.9"
+tempfile = "3"
