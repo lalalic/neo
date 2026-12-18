@@ -1,5 +1,7 @@
 //! Compatibility storage seam for Neos. No network or live write path.
 
+pub mod worker;
+
 use rusqlite::{params, Connection, OpenFlags, Transaction};
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
@@ -547,5 +549,68 @@ mod tests {
             serde_json::from_str::<Value>(&other).unwrap(),
             v["seats"][1]["messages"][0]
         );
+    }
+    #[test]
+    fn transactionally_opens_and_replays_one_question() {
+        let d = private();
+        let dest = d.path().join("store.db");
+        let seat = "a".repeat(48);
+        let run = "b".repeat(48);
+        let s = snapshot(
+            &json!({"version":2,"seats":[{"id":seat,"source":"dot-worker","slot":1,
+                "generation":3,"state":"starting","messages":[],"questions":[],"pending":null,
+                "run":{"id":run,"worker":"/root/fixture","expiresAt":40000}}
+            ]}),
+        );
+        import(&s, &dest).unwrap();
+        let req = json!({"action":"open","seatId":seat,"runId":run,"requestId":"same","question":"\u{feff}hello\u{feff}"});
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let path = dest.clone();
+                let request = req.clone();
+                let gate = barrier.clone();
+                std::thread::spawn(move || {
+                    let mut c = Connection::open(path).unwrap();
+                    c.busy_timeout(std::time::Duration::from_secs(3)).unwrap();
+                    gate.wait();
+                    worker::open_question(&mut c, &request, 1000).unwrap()
+                })
+            })
+            .collect();
+        let results: Vec<_> = threads.into_iter().map(|t| t.join().unwrap()).collect();
+        assert!(results.iter().all(|r| r == &results[0]));
+        let mut c = Connection::open(&dest).unwrap();
+        let updated = restore(&c).unwrap();
+        assert_eq!(updated["seats"][0]["messages"].as_array().unwrap().len(), 1);
+        assert_eq!(updated["seats"][0]["messages"][0]["text"], "hello");
+        assert_eq!(
+            updated["seats"][0]["messages"][0]["at"],
+            "1970-01-01T00:00:01.000Z"
+        );
+        assert_eq!(
+            updated["seats"][0]["questions"][0],
+            updated["seats"][0]["pending"]
+        );
+        assert_eq!(updated["seats"][0]["run"]["durable"], true);
+        let mut wrong = req.clone();
+        wrong["runId"] = "c".repeat(48).into();
+        assert!(matches!(
+            worker::open_question(&mut c, &wrong, 1000),
+            Err(worker::WorkerError::Reject(403, _))
+        ));
+        wrong = req.clone();
+        wrong["question"] = "changed".into();
+        assert!(matches!(
+            worker::open_question(&mut c, &wrong, 1000),
+            Err(worker::WorkerError::Reject(409, _))
+        ));
+        wrong = req;
+        wrong["requestId"] = "other".into();
+        assert!(matches!(
+            worker::open_question(&mut c, &wrong, 1000),
+            Err(worker::WorkerError::Reject(409, _))
+        ));
+        assert_eq!(restore(&c).unwrap(), updated);
     }
 }

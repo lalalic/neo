@@ -638,6 +638,8 @@ dependencies = [
 name = "neo-neos-store"
 version = "0.1.0"
 dependencies = [
+ "chrono",
+ "getrandom 0.4.3",
  "libc",
  "rusqlite",
  "serde_json",

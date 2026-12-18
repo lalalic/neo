@@ -16,3 +16,5 @@ rusqlite = { version = "=0.37.0", features = ["bundled"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 sha2 = "=0.10.9"
 tempfile = "3"
+chrono = { version = "=0.4.45", default-features = false, features = ["alloc"] }
+getrandom = "=0.4.3"

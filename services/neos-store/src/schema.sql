@@ -36,6 +36,7 @@ CREATE TABLE questions (
   payload TEXT NOT NULL CHECK(json_valid(payload)),
   PRIMARY KEY (seat_id,ordinal), UNIQUE(seat_id,id)
 ) STRICT, WITHOUT ROWID;
+CREATE UNIQUE INDEX questions_request ON questions(seat_id,json_extract(payload,'$.requestId'));
 CREATE TABLE directions (
   seat_id TEXT NOT NULL REFERENCES seats(seat_id) ON DELETE CASCADE,
   ordinal INTEGER NOT NULL,
