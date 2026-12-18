@@ -2,7 +2,10 @@
 
 pub mod api;
 pub mod catalog;
+pub mod http;
 pub mod lifecycle;
+#[cfg(unix)]
+mod startup;
 pub mod uploads;
 pub mod views;
 pub mod worker;

@@ -135,3 +135,34 @@ legacy blocking waiter coexistence and restart policy; build a separately
 reviewed native service entry and signed installation path; rehearse
 single-writer cutover with tested post-write rollback/export and full
 synthetic NeoX parity. Do not put the fixture in a launch agent.
+
+## Native startup candidate
+
+\`neos-service PRIVATE_STATE_DIRECTORY PORT\` is an **isolated integration
+candidate, not a deployable replacement yet**. It requires an absolute,
+owner-only directory containing a pre-imported \`neos.db\`, owner-only
+\`uploads/\`, and distinct existing \`owner.key\` and \`bridge.key\`. It never
+generates or emits those keys. The listener binds IPv4 loopback only. The
+ordinary browser session key is regenerated on process restart.
+
+The service shares the legacy \`live.lock\` exclusive-create sentinel. A
+regular shutdown releases only its own lock. An abrupt kill intentionally
+leaves the sentinel so neither backend can silently start a second writer.
+Never clear a leftover sentinel without checking that both backends are
+stopped and the state volume is healthy. Do not infer that a process is
+gone based only on a port failing to respond.
+
+\`\`\`sh
+cargo build -p neo-neos-store --locked --bins
+node services/neos-store/tests/native-startup.mjs \
+  "$PWD/target/debug/neos-store" "$PWD/target/debug/neos-service" \
+  /path/to/a/verified/legacy/server.mjs
+\`\`\`
+
+This uses disposable keys and state and verifies both directions of writer
+exclusion against Node, invalid key permissions, exact question replay,
+new browser sessions across a clean restart, and fail-closed behavior after
+an abrupt termination. Pending release gates include legacy blocking waits,
+restart normalization and runtime sweeps, production catalog and Studio
+parity, and the exact gateway integration. Do not reuse this command on the
+production directory as a deployment.

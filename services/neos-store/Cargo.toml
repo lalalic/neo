@@ -9,6 +9,10 @@ description = "Rust SQLite storage and offline migration for Neos"
 name = "neos-store"
 path = "src/main.rs"
 
+[[bin]]
+name = "neos-service"
+path = "src/service.rs"
+
 [dependencies]
 thiserror = "=2.0.21"
 libc = "0.2"
