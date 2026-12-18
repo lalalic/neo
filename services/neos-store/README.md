@@ -70,3 +70,11 @@ The same fixture now exercises the text-only legacy owner answer and steer
 mutations against a freshly opened question, including duplicate and stale
 generation cases. Composer uploads, the owner gateway, and the complete
 worker lifecycle and API-mode operations are not switched to Rust.
+
+The isolated text Responses path also exercises admission, worker heartbeat
+and serialized claims, exact idempotency, questions and continuation,
+cancellation, terminal worker acknowledgments, and queue/lease expiration.
+Run `tests/api-parity.mjs` with the same two test-binary arguments as
+`tests/chat-parity.mjs`. Studio photo jobs fail closed in this candidate
+until the dedicated media lifecycle is ported and tested; this module
+does not wire production credentials or the published API gateway.

@@ -1,6 +1,9 @@
 //! Test adapter for comparing the native storage operations to the Node contract.
 //! Never wire this to an ingress or to a production database.
-use neo_neos_store::worker::{self, WorkerError};
+use neo_neos_store::{
+    api,
+    worker::{self, WorkerError},
+};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
@@ -24,7 +27,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let req: Value = serde_json::from_str(&line?)?;
         let at = req["at"].as_i64().ok_or("fixture timestamp required")?;
         let a = &req["args"];
-        let result = match req["operation"].as_str() {
+        let operation = req["operation"].as_str();
+        if operation == Some("model") {
+            let output = match api::model_request(&mut db, a, at) {
+                Ok((status, value)) => json!({"status":status,"value":value}),
+                Err(WorkerError::Reject(status, error)) => json!({"status":status,"error":error}),
+                Err(other) => return Err(other.into()),
+            };
+            println!("{output}");
+            continue;
+        }
+        let result = match operation {
+            Some("api-poll") => api::worker_poll(&mut db, a, at),
+            Some("api-report") => api::worker_report(&mut db, a, at),
             Some("open") => worker::open_question(&mut db, a, at),
             Some("poll" | "ack") => worker::poll_question(&mut db, a, at),
             Some("report") => worker::report(&mut db, a, at),
