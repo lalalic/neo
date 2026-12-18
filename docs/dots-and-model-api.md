@@ -15,8 +15,7 @@ The [unified sign-in design](neo-personal-sign-in.md) owns the edge trust rules.
 
 The workspace is branded **Neos**; `/dots`, the agent/tool names and the
 `neo/dots` model alias remain stable. The workspace interface has English and
-Simplified Chinese copy (the default); a locale switch uses only a harmless page fragment,
-not shared auth state or browser storage. User and agent content is unchanged.
+Simplified Chinese copy (the default); language and the selected live seat are restored on refresh from a page fragment containing only the language and slot number, not auth state or browser storage. The transcript initially renders its latest 20 messages and reveals 20 earlier messages at a time without jumping the scroll position. User and agent content is unchanged.
 
 ## The seat is durable; a connection or turn is not
 

@@ -185,3 +185,7 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 #queue-direction { border:0;background:#f4f6fa; }
 
 .dots-live-workspace #transcript .api-seat-status { text-align:center;font-size:.8rem;color:var(--muted);background:transparent;border:none;margin-inline:auto;max-width:100%;overflow-wrap:anywhere; }
+
+.dots-live-workspace #transcript { overflow-anchor:none; }
+.dots-live-workspace #transcript .history-pages { max-width:100%;background:transparent;text-align:center;border:none;margin-inline:auto;padding:.2rem; }
+.history-pages button { padding:.25rem .55rem;font-size:.76rem; }
