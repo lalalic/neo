@@ -99,6 +99,9 @@ impl Backend {
                             return convert(Err(err));
                         }
                     }
+                    if native {
+                        self.catalog.refresh_installed();
+                    }
                     convert(views::owner_state(&self.db, at).map(|mut view| {
                         let catalog = self.catalog.public();
                         view["skills"] = catalog["skills"].clone();
@@ -201,6 +204,18 @@ impl Backend {
             }
             "/owner/answer" | "/owner/steer" => {
                 let command = route.trim_start_matches("/owner/");
+                if native
+                    && body["composer"] == 1
+                    && body[if command == "answer" {
+                        "answer"
+                    } else {
+                        "text"
+                    }]
+                    .as_str()
+                    .is_some_and(|text| text.starts_with('/'))
+                {
+                    self.catalog.refresh_installed();
+                }
                 if body["composer"] == 1 {
                     match self.uploads.stage(&body["attachments"], now) {
                         Ok(batch) => {

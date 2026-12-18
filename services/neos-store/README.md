@@ -167,7 +167,7 @@ transports disconnected. An authenticated read or operation expires stale
 startup grants, reconciles API leases, and never expires a durable question.
 Restart and expired-grant handling are compared against the installed Node
 release. Pending release gates include silent client disconnect behavior,
-production catalog and Studio parity, and the exact gateway integration. Do not reuse this command on the
+Studio parity and the exact gateway integration. Do not reuse this command on the
 production directory as a deployment.
 
 ## Older worker question calls
@@ -195,3 +195,11 @@ observe a silent peer disconnect while a response is parked. The question
 remains durable, but an identical call can receive a duplicate-active
 response until answer, detach/recovery, or restart. Do not activate this
 candidate until disconnect behavior is verified with the actual transport.
+
+Native slash Skill resolution uses a trusted local \`neo skill list\`
+command from the service environment, fixed arguments, bounded output and
+execution time, and short-lived cache. Registry failures or unresolved
+names leave the submitted text unchanged. Owner listing exposes only name
+and short description. A full Skill path is passed only to the authorized
+worker. The native startup fixture verifies ambiguity rejection and safe
+owner-to-worker delivery using a local fixture registry.

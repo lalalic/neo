@@ -16,8 +16,12 @@ const service=path.join(root,'private');
 const owner='1'.repeat(48),bridge='2'.repeat(48);
 const lock=path.join(service,'live.lock');
 const active=new Set();
+const localCli=path.join(root,'neo-fixture');
+const localListing=path.join(root,'skill-list.json');
 const start=(bin,args)=>{
- const child=spawn(bin,args,{stdio:['ignore','pipe','pipe']});
+ const child=spawn(bin,args,{stdio:['ignore','pipe','pipe'],env:{...process.env,
+  NEO_DOTS_SKILL_CLI:localCli,NEO_TEST_CATALOG:localListing
+ }});
  active.add(child);
  return child;
 };
@@ -45,6 +49,17 @@ async function ready(child,origin){
 try{
  fs.mkdirSync(service,{mode:0o700});
  fs.mkdirSync(path.join(service,'uploads'),{mode:0o700});
+ const skill=path.join(root,'SKILL.md');
+ const ambiguous=path.join(root,'different','SKILL.md');
+ fs.mkdirSync(path.dirname(ambiguous),{mode:0o700});
+ fs.writeFileSync(skill,'# Fictional Skill',{mode:0o600});
+ fs.writeFileSync(ambiguous,'# Another Skill',{mode:0o600});
+ fs.writeFileSync(localListing,JSON.stringify([
+  {name:'verified',path:skill,description:'A synthetic Skill description. Not listed.'},
+  {name:'duplicate',path:skill,description:'First'},
+  {name:'duplicate',path:ambiguous,description:'Second'}
+ ]),{mode:0o600});
+ fs.writeFileSync(localCli,'#!/bin/sh\n[ "$#" = 2 ] && [ "$1" = skill ] && [ "$2" = list ] || exit 1\nexec /bin/cat "$NEO_TEST_CATALOG"\n',{mode:0o700});
  const state=fresh();
  const {workers:[worker]}=register(state,{requestId:'seed',workers:Array.from({length:5},(_,i)=>({
   label:'Synthetic slot '+i,worker:'/root/native_fixture_'+i
@@ -84,6 +99,12 @@ try{
   return (await reply.json()).session;
  };
  const key1=await signIn();
+ const catalogReply=await fetch(origin+'/owner/state',{headers:{authorization:'Seat '+key1}});
+ assert.equal(catalogReply.status,200);
+ const catalog=await catalogReply.json();
+ assert.deepEqual(catalog.skills,['verified']);
+ assert.equal(catalog.skillDescriptions.verified,'A synthetic Skill description.');
+ assert.equal(JSON.stringify(catalog).includes(skill),false);
  const binding={seatId:worker.seatId,runId:worker.runId,requestId:'persist-native',action:'open',question:'A durable synthetic question'};
  assert.equal((await post('/private/tool',{name:'dot.ask-questions',arguments:binding},{authorization:'Dot '+owner})).status,401);
  const opened=await post('/private/tool',{name:'dot.ask-questions',arguments:binding},{authorization:'Dot '+bridge});
@@ -104,6 +125,12 @@ try{
  const replay=await post('/private/tool',{name:'dot.ask-questions',arguments:resumed},{authorization:'Dot '+bridge});
  assert.equal(replay.status,200);
  assert.equal((await replay.json()).questionId,questionId);
+ const answer=await post('/owner/answer',{seatId:worker.seatId,slot:worker.slot,generation:worker.generation,questionId,
+  composer:1,attachments:[],answer:'/verified a synthetic test'}, {origin,authorization:'Seat '+key2});
+ assert.equal(answer.status,200,await answer.text());
+ const collected=await post('/private/tool',{name:'dot.ask-questions',arguments:resumed},{authorization:'Dot '+bridge});
+ assert.equal(collected.status,200);
+ assert.equal((await collected.json()).answer,'【user require use skill ('+skill+')】\na synthetic test');
  await stop(second);
  const currentNode=start(process.execPath,[legacy,service,String(port)]);
  await ready(currentNode,origin);
