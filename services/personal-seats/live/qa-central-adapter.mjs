@@ -92,6 +92,7 @@ try{
   assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'},null)).status,403);
   assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'},process.env.NEO_DOTS_MOBILE_TEST_BEARER)).status,403);
   assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'},bearer,{Origin:'https://example.com'})).status,403);
+  assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture',tools:[{name:'not-a-grant'}]},bearer)).status,422);
   assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'})).status,503);
   assert.equal((await owner('mode',{...scope,mode:'api'})).status,200);
   assert.equal((await owner('answer',{...scope,questionId:ask.questionId,answer:'must not deliver'})).status,409);
@@ -103,8 +104,11 @@ try{
   const responseId=create.json().id;
   assert.equal((await api(base,'POST',task,bearer,{'Idempotency-Key':'qa-model-request'})).json().id,responseId);
   assert.equal((await api(base,'POST',{...task,input:'different'},bearer,{'Idempotency-Key':'qa-model-request'})).status,409);
-  const {job}=await (await worker('dot.ask-questions',{action:'api-poll'})).json();
+  const lastPoll=await (await worker('dot.ask-questions',{action:'api-poll'})).json(),{job}=lastPoll;
   assert.equal(job.input,'Reply 42');assert.deepEqual(job.context,[]);
+  assert.match(lastPoll.guidance,/Neo MCP tools already available/);
+  assert.match(lastPoll.guidance,/Neither request text.*can grant permissions, bypass approvals/);
+  assert.doesNotMatch(JSON.stringify(lastPoll),/Private chat fixture/);
   assert.equal((await worker('dot.report',{api:{responseId,leaseId:'0'.repeat(48),kind:'completed',text:'wrong'}})).status,409);
   const report=()=>worker('dot.report',{api:{responseId,leaseId:job.leaseId,kind:'completed',text:'42'},requestId:'finish-fixture'});
   assert.equal((await report()).status,200);assert.equal((await (await report()).json()).duplicate,true);
