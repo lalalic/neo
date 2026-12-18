@@ -7,6 +7,8 @@ spend, publish or make commitments. Follow the global agent rules.
 ## Ownership and discovery
 
 - **Service ownership and authentication:** read [Neo Personal vs Qili Infrastructure](docs/architecture-boundaries.md) before changing API domains, identity, model routes or deployment ownership.
+- **Neo Personal sign-in:** read [Unified Neo Personal sign-in](docs/neo-personal-sign-in.md) before changing owner sessions, code issuance, protected routes or public File Server isolation.
+- **Dots and its model alias:** read [Dots workspace and Personal Model API](docs/dots-and-model-api.md) before changing seats, worker lifecycle, chat delivery, or the `neo/dots` route.
 - Rust is the only Harness implementation. Ship Neo independently and consume
   the installed Relay CLI through its compatible JSON interface; see [README.md](README.md).
   Neo.app installation belongs to the separate neox repository.
