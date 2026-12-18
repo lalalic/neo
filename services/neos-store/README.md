@@ -166,8 +166,8 @@ an abrupt termination. Startup restores pending identities and marks lost
 transports disconnected. An authenticated read or operation expires stale
 startup grants, reconciles API leases, and never expires a durable question.
 Restart and expired-grant handling are compared against the installed Node
-release. Remaining cutover gates include Studio parity and the exact NeoX
-gateway integration. Do not reuse this command on the
+release. The exact NeoX gateway and Chromium browser gates passed in isolation.
+Studio broker parity remains a cutover gate. Do not reuse this command on the
 production directory as a deployment.
 
 ## Older worker question calls
@@ -207,3 +207,22 @@ names leave the submitted text unchanged. Owner listing exposes only name
 and short description. A full Skill path is passed only to the authorized
 worker. The native startup fixture verifies ambiguity rejection and safe
 owner-to-worker delivery using a local fixture registry.
+
+## Native gateway and browser parity
+
+Pass \`NEO_DOTS_RUST_NATIVE\` and \`NEO_DOTS_RUST_STORE\` as absolute paths
+to the built binaries. The central and composer browser fixtures create
+new private state, disposable keys and ephemeral loopback listeners. For
+the exact native gateway test, use the NeoX
+\`NeoPersonalBrowserTests/testNativeHTTPGateAndMachineAuthRemainSeparate\`
+fixture and set \`NEO_PERSONAL_ADAPTER_QA\` to the central test script.
+Use a test-only host without the production menu app delegate. The gateway
+sources themselves were unchanged at the installed baseline
+\`1e3f294b6664caec47031c10474e61b465583c7c\`. No test opens the installed
+app, live workers, or the live state directory.
+
+This tests native browser sign-in and reload, paired mobile routing,
+owner-only model admission and lease handling, separation from chat
+history, and the real browser timeline. The separate composer test covers
+Markdown, Mermaid, upload lifetime and removal, keyboard input and
+steering on this same Rust binary.

@@ -9,6 +9,7 @@ import {createHash,createPublicKey,randomBytes,scryptSync} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {once} from 'node:events';
 import {createInterface} from 'node:readline';
+import {startNativeBackend} from './qa-native-backend.mjs';
 import assert from 'node:assert/strict';
 import {codeStore} from './path-code.mjs';
 import {DatabaseSync} from 'node:sqlite';
@@ -29,7 +30,10 @@ try{
  await fs.writeFile(testSkill,'# Fixture skill\n',{mode:0o600});
  await fs.writeFile(skillCLI,`#!${process.execPath}\nif(process.argv.slice(2).join(' ')!=='skill list')process.exit(1);\nconsole.log(${JSON.stringify(JSON.stringify([{name:'design-fixture',path:testSkill,description:'Review the demo storyboard. This detail is not needed in the picker.'}]))});\n`,{mode:0o700});
  const rustFixture=process.env.NEO_DOTS_RUST_HTTP;
- if(rustFixture){
+ if(process.env.NEO_DOTS_RUST_NATIVE){
+  p=await port();
+  ({db}=await startNativeBackend({parent:state,port:p,children,skillCLI}));
+ }else if(rustFixture){
   assert.ok(process.env.NEO_DOTS_RUST_STORE,'Rust importer path required');
   await fs.mkdir(state,{mode:0o700});
   const real=await fs.realpath(state);

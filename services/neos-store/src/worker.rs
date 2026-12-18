@@ -739,12 +739,13 @@ pub fn owner_text(
     };
     let value = match command {
         "answer" => {
-            if a.len() != 3
-                || !["seatId", "questionId", "answer"]
-                    .iter()
-                    .all(|k| a.contains_key(*k))
-            {
-                return bad(422, "Unsupported owner answer in this fixture");
+            let primary = ["seatId", "questionId", "answer"];
+            let has_scope = a.len() == 5 && a.contains_key("slot") && a.contains_key("generation");
+            if !primary.iter().all(|k| a.contains_key(*k)) || (a.len() != 3 && !has_scope) {
+                return bad(422, "Invalid owner answer fields");
+            }
+            if has_scope && !scoped(&s, args) {
+                return bad(409, "Answer requires the current worker generation");
             }
             let qid = field_id(&args["questionId"], "Invalid questionId")?;
             let old: Option<String> = tx

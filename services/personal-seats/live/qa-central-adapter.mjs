@@ -11,6 +11,7 @@ import https from 'node:https';
 import {createHash,createPublicKey,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
 import {createInterface} from 'node:readline';
+import {startNativeBackend} from './qa-native-backend.mjs';
 
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'neo-central-adapter-')), state=path.join(root,'state');
 const priv=path.join(root,'private'), keyPath=path.join(priv,'upstream'), children=[];
@@ -27,7 +28,10 @@ try{
  await fs.writeFile(keyPath,key,{mode:0o600});
  const rustFixture=process.env.NEO_DOTS_RUST_HTTP;
  let backend;
- if(rustFixture){
+ if(process.env.NEO_DOTS_RUST_NATIVE){
+  backend=await port();
+  await startNativeBackend({parent:state,port:backend,children});
+ }else if(rustFixture){
   assert.ok(!native,'Rust compatibility fixture cannot bind a native production gateway');
   assert.ok(process.env.NEO_DOTS_RUST_STORE,'Rust importer path required');
   const ownerState=await fs.realpath(root);
@@ -152,6 +156,10 @@ try{
   const view=(await (await owner('state')).json()).seats[0];
   assert.equal(view.mode,'chat');assert.deepEqual(view.messages.map(m=>m.text),['Private chat fixture']);assert.equal(view.pending.id,ask.questionId);
   // Clear the disposable fixture seat's historical question before the independent mobile tests use it.
+  if(process.env.NEO_DOTS_RUST_NATIVE){
+   const wrong=await owner('answer',{...scope,generation:scope.generation+1,questionId:ask.questionId,answer:'stale fixture must not deliver'});
+   assert.equal(wrong.status,409);
+  }
   const qawait=await owner('answer',{...scope,questionId:ask.questionId,answer:'fixture cleanup'});
   assert.equal(qawait.status,200);
   await worker('dot.ask-questions',{action:'poll',questionId:ask.questionId});
