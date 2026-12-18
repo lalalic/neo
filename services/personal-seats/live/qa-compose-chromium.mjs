@@ -41,7 +41,7 @@ try{
  const localHeaders={Authorization:'Seat '+login.session};
  const scope={composer:1,slot:1,generation:1,seatId};
  const bundle=[{name:'../safe-fixture.txt',data:Buffer.from('fixture').toString('base64')}];
- const uploadCount=async()=> (await fs.readdir(path.join(state,'owner-uploads'))).length;
+ const uploadCount=async()=> (await fs.readdir(path.join(state,'uploads'))).length;
 
  const bridgeCall=async(name,arguments_,status=200)=>{const r=await fetch(master+'/private/tool',{
   method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},
@@ -275,7 +275,7 @@ try{
  assert.deepEqual(await fs.readFile(got.files[0].localPath),sampleBytes);
  assert.equal(got.files[0].size,sampleBytes.length);
  assert.equal((await fs.stat(got.files[0].localPath)).mode&0o777,0o600);
- await until(()=>js("document.querySelector('#transcript').innerText.includes('qa-file.txt')&& !document.querySelector('#transcript').innerText.includes('owner-uploads')"));
+ await until(()=>js("document.querySelector('#transcript').innerText.includes('qa-file.txt')&& !document.querySelector('#transcript').innerText.includes('/uploads/')"));
  assert.equal(await js(atEnd),true);
  await bridgeCall('dot.ask-questions',{seatId:workers[1].seatId,runId,action:'poll',requestId:'bad',questionId:q.questionId},403);
  await ask('ack',{requestId:'ack',questionId:q.questionId,steerIds:got.steers.map(x=>x.id)});
@@ -326,7 +326,7 @@ try{
 
  const local=(await (await fetch(master+'/owner/state',{headers:localHeaders})).text());
  assert.ok(local.includes('qa-file.txt'));assert.ok(!local.includes('localPath'));
- assert.equal((await fetch(master+'/owner-uploads/'+path.basename(got.files[0].localPath),{headers:localHeaders})).ok,false);
+ assert.equal((await fetch(master+'/uploads/'+path.basename(got.files[0].localPath),{headers:localHeaders})).ok,false);
  const steer={...scope,text:'',attachments:bundle,requestId:'file-only'};
  assert.equal((await ownerPost('steer',steer,login.session))[0],200);
  assert.equal((await ownerPost('steer',steer,login.session))[1].duplicate,true);

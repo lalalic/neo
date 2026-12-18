@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {attachmentDir} from './storage-layout.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 export const bundleMax=14050000;
 const fileMax=5*1024*1024, totalMax=10*1024*1024, lifetime=86400000, diskMax=128*1024*1024;
@@ -7,7 +8,7 @@ const generated=/^[a-f0-9]{48}\.upload$/;
 const bad=(status,message)=>Object.assign(Error(message),{status});
 export const publicFiles=(files=[])=>files.map(({name,size,expiresAt})=>({name,size,expiresAt}));
 export function makeUploads(stateDir){
- const root=path.join(stateDir,'owner-uploads');
+ const root=attachmentDir(stateDir);
  function setup(){
   try{fs.mkdirSync(root,{mode:0o700});}catch(e){if(e.code!=='EEXIST')throw e;}
   const st=fs.lstatSync(root);
