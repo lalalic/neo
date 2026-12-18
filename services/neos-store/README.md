@@ -226,3 +226,17 @@ owner-only model admission and lease handling, separation from chat
 history, and the real browser timeline. The separate composer test covers
 Markdown, Mermaid, upload lifetime and removal, keyboard input and
 steering on this same Rust binary.
+
+## Local Sprite file-stage port
+
+\`studio_files\` validates the existing normalized-PNG dimensions and caps,
+stages a new owner-private source, and pins the assigned inode, length and
+digest. A local result must be a different PNG from the exact server-selected
+output path; symlinks, hard links, replacements, and changed bytes are
+rejected. Expiry deletes only untracked generated names in the designated
+private directories. The filesystem boundary is tested with synthetic
+headers and the installed Node broker's six synthetic reference tests pass.
+
+This is file staging only. It is not yet wired into the SQLite queue,
+worker leases, owner approval routes or runtime cleanup. It performs no
+model call, hosted file handoff, or transfer and is not a deployment.

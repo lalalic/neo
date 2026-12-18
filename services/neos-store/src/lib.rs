@@ -7,6 +7,8 @@ pub mod lifecycle;
 mod runtime;
 #[cfg(unix)]
 mod startup;
+#[cfg(unix)]
+pub mod studio_files;
 pub mod uploads;
 pub mod views;
 pub mod worker;
