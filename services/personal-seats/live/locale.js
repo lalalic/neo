@@ -1,6 +1,6 @@
 // UI copy only. Never translate user text, worker reports, titles or filenames.
 const neoAgentsZh={
- 'Neo agents':'Neo 智能体','Sign in to Neo agents':'登录 Neo 智能体','THIS MAC ONLY':'仅限这台 Mac','PRIVATE · SHORT SESSION':'私密 · 短时会话',
+ 'Sign in to Neos':'登录 Neos','THIS MAC ONLY':'仅限这台 Mac','PRIVATE · SHORT SESSION':'私密 · 短时会话',
  'Owner access key':'所有者访问密钥','Six-digit Neo code':'六位 Neo 验证码','Unlock workspace':'解锁工作区','Sign out':'退出登录',
  'Archived chats':'已归档聊天','Clear agent':'清除智能体','Cancel':'取消','Delete permanently':'永久删除',
  'Dot starts and replaces agents from chat. Seats appear here after Dot registers their workers.':'Dot 会从聊天中启动和替换智能体，注册后席位会显示在这里。',
@@ -22,7 +22,7 @@ const neoAgentsZh={
  'Clear {title}? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.':'清除 {title}？对话会归档而非删除；智能体安全停止后将释放席位。',
  'Clear this agent? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.':'清除该智能体？对话会归档而非删除；智能体安全停止后将释放席位。',
  'Delete archived chat {title}':'删除归档聊天 {title}',
- 'Permanently delete “{title}”? This removes the transcript and its stored attachments from Neo agents.':'永久删除“{title}”？这会移除聊天记录和已保存的附件。',
+ 'Permanently delete “{title}”? This removes the transcript and its stored attachments from Neos.':'永久删除“{title}”？这会移除聊天记录和已保存的附件。',
  'Waiting for API worker':'等待 API 智能体','Ready for API requests':'可以接收 API 请求','Processing API request':'正在处理 API 请求','Stopping API request':'正在停止 API 请求','API worker':'API 智能体',
  ' · switching to Chat after the request':' · 请求完成后切回聊天','You':'你','You · Direction':'你 · 指示','Attachments: {files}':'附件：{files}',
  'Sent':'已发送','Already committed or delivered':'已提交或送达','Delete pending direction':'删除待发送指示','Remove':'移除',
@@ -36,7 +36,7 @@ const neoAgentsZh={
  'Request failed':'请求失败。','Owner sign-in required':'请先以所有者身份登录。','Sign in again':'请重新登录。','Sign-in failed':'登录失败。'
 };
 const localeFragment=()=>/^#lang=(en|zh)$/.exec(location.hash)?.[1];
-let neoAgentsLang=localeFragment()||(/^zh\b/i.test(navigator.language)?'zh':'en');
+let neoAgentsLang=localeFragment()||'zh';
 function words(key,values={}){
  if(typeof key!=='string')key='Request failed';
  return (neoAgentsLang==='zh'?Object.hasOwn(neoAgentsZh,key)?neoAgentsZh[key]:key:key)
@@ -53,5 +53,5 @@ function paintLocale(lang){
   if(base.aria&&el.hasAttribute('data-copy-aria'))el.setAttribute('aria-label',words(base.aria));
   if(base.title&&el.hasAttribute('data-copy-title'))el.title=words(base.title);
  });
- document.querySelectorAll('[data-language]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.language===lang)));
+ document.querySelectorAll('[data-language-toggle]').forEach(b=>b.setAttribute('aria-checked',String(lang==='zh')));
 }

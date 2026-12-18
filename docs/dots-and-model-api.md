@@ -13,9 +13,9 @@ The [unified sign-in design](neo-personal-sign-in.md) owns the edge trust rules.
 | Personal Model API | `POST /neo-model/v1/responses`, model `neo/dots` | Queue a text request; an eligible API worker claims it. The normal Codex aliases still take their original route. |
 | Native workers | Federated `dot.ask-questions` and `dot.report` | Carry the same private grant through the wait/work loop; no extra tool is required. |
 
-The workspace is branded **Neo agents**; `/dots`, the agent/tool names and the
+The workspace is branded **Neos**; `/dots`, the agent/tool names and the
 `neo/dots` model alias remain stable. The workspace interface has English and
-Simplified Chinese copy; a locale switch uses only a harmless page fragment,
+Simplified Chinese copy (the default); a locale switch uses only a harmless page fragment,
 not shared auth state or browser storage. User and agent content is unchanged.
 
 ## The seat is durable; a connection or turn is not
