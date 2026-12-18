@@ -159,15 +159,26 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 .language-switch span{padding:.12rem .21rem;border-radius:.25rem;color:#4c5f56;font-size:.67rem;line-height:1.25}
 .language-switch[aria-checked="true"] span:last-child,.language-switch[aria-checked="false"] span:first-child{color:#174db7;background:#e2edff}
 #login .language-switch{margin-top:.65rem;width:auto}
+/* A moving light follows the perimeter; the question state has no animation. */
+@property --neos-ring-angle { syntax:"<angle>"; inherits:true; initial-value:0deg; }
 .agent-running .compose-pill,.agent-running .compose-pill:focus-within{
- border-color:#8975e6;box-shadow:0 0 0 2px #dfe8ff;
- animation:neo-running-border 2.3s ease-in-out infinite;
+ position:relative;
+ border-color:#93a6db;
+ box-shadow:0 0 0 2px #e5edff;
+ animation:neo-running-border 2.1s linear infinite;
 }
-@keyframes neo-running-border{
- 0%,100%{border-color:#8975e6;box-shadow:0 0 0 2px #dfe8ff}
- 50%{border-color:#299890;box-shadow:0 0 0 2px #d6f1ec}
+@supports (mask-composite:exclude){
+ .agent-running .compose-pill::before{
+  content:"";position:absolute;pointer-events:none;inset:-2px;border-radius:inherit;padding:3px;
+  background:conic-gradient(from var(--neos-ring-angle) at 50% 50%,#dae6fc 0deg,#dfe8ff 260deg,#9ba7fc 291deg,#7057de 318deg,#3096ed 339deg,#38b6ad 350deg,#dae6fc 360deg);
+  mask:linear-gradient(#fff 0 0) content-box,linear-gradient(#fff 0 0);
+  mask-composite:exclude;
+ }
 }
-@media(prefers-reduced-motion:reduce){.agent-running .compose-pill,.agent-running .compose-pill:focus-within{animation:none}}
+@keyframes neo-running-border { to { --neos-ring-angle:1turn; } }
+@media(prefers-reduced-motion:reduce){
+ .agent-running .compose-pill,.agent-running .compose-pill:focus-within{animation:none}
+}
 #confirm-delete{margin-block-start:.65rem;border:1px solid var(--line);padding:.55rem;border-radius:.65rem}
 #confirm-delete p{margin:.15rem 0 .55rem;font-size:.82rem}
 #confirm-delete .danger{background:#9e2e36;color:white}

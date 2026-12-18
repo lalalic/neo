@@ -30,10 +30,15 @@ const make=(name,text)=>{const e=document.createElement(name);if(text!==undefine
 const progressLabels={sending:'Sending…',saved:'Saved · waiting for the agent',queued:'Saved · waiting for the agent',
  delivered:'Delivered · waiting for the agent to start',working:'Agent is working',offline:'Saved · worker not connected',
  uncertain:'Couldn’t confirm delivery'};
+const chatPhase=s=>!s||s.mode==='api'?'unavailable':
+ s.state==='waiting'&&s.pending?'wait-answer':
+ s.canSteer&&['working','waiting'].includes(s.state)?'working':'unavailable';
 function paintProgress(s){
  const progress=s&&s.state!=='archived'?(sendFeedback.get(s.id)||s.ownerProgress):null;
  const e=by('owner-progress'),value=words(progressLabels[progress]??(s&&s.state!=='archived'?label[s.state]??'':''));
- by('send').classList.toggle('agent-running',!!s&&!s.pending&&s.mode!=='api'&&s.state==='working');
+ const phase=chatPhase(s);
+ by('send').dataset.chatPhase=phase;
+ by('send').classList.toggle('agent-running',phase==='working');
  if(e.textContent!==value)e.textContent=value;
  e.dataset.progress=progress??'';
 }
@@ -222,7 +227,7 @@ function drawComposer(s){
  if(!content)d.mode=mode;
  const mismatch=!!content&&d.mode!==mode;
  by('send').hidden=false;
- const hint=words(answer?'Answer neo':mode?'Steer neo':s?'Neo unavailable':'Choose an agent');
+ const hint=words(answer?'Answer neo':chatPhase(s)==='working'?'Working, steer neo':s?'Neo unavailable':'Choose an agent');
  by('compose-mode').textContent=hint;
  by('prompt').placeholder=hint;
  by('prompt').disabled=!mode;

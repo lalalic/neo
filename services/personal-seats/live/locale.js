@@ -8,7 +8,7 @@ const neoAgentsZh={
  'Conversation changed. Review your draft before sending it in this mode.':'对话状态已变更。请检查草稿后再发送。',
  'Use this mode':'使用当前模式','Pending attachments':'待发送附件','Add attachments':'添加附件',
  'Queue as direction':'加入待发送指示','Send direction':'发送指示','Send answer':'发送回答',
- 'Answer neo':'回复 Neo','Steer neo':'指导 Neo','Neo unavailable':'Neo 暂不可用','Choose an agent':'选择智能体',
+ 'Answer neo':'回复 Neo','Working, steer neo':'正在工作，指导 Neo','Neo unavailable':'Neo 暂不可用','Choose an agent':'选择智能体',
  'Starting':'正在启动','Working':'正在处理','Reconnecting worker':'正在重新连接','Waiting for your answer':'等待你的回答',
  'Worker disconnected':'智能体已断开','Clearing · waiting for Dot':'正在清除 · 等待 Dot','Replacing worker':'正在替换智能体',
  'Timed out':'已超时','Stopped':'已停止','Archived · read-only':'已归档 · 只读',

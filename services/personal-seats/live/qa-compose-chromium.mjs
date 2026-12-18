@@ -222,6 +222,7 @@ try{
  assert.equal(await js("(()=>{const b=document.querySelector('#seats button.seat');return b.innerText.trim()==='Verify Dots'&&b.getAttribute('aria-label').includes('Waiting for your answer')&&!!b.querySelector('.seat-status-icon')&&document.querySelector('#transcript > li:last-child').dataset.role==='assistant';})()"),true);
  assert.equal(await js("document.title==='Neos' && document.querySelector('#workspace .heading h1').textContent==='Neos' && document.querySelector('#prompt').placeholder==='Answer neo' && !document.querySelector('#send').classList.contains('agent-running')"),true);
  assert.equal(await js("document.querySelector('.compose-heading').getBoundingClientRect().height===1 && document.querySelector('#compose-mode').textContent==='Answer neo'"),true);
+ assert.equal(await js("document.querySelector('#send').dataset.chatPhase==='wait-answer' && getComputedStyle(document.querySelector('.compose-pill')).animationName==='none'"),true);
  await js("document.querySelector('#workspace [data-language-toggle]').click()");
  await until(()=>js("document.documentElement.lang==='zh-CN'&&new URLSearchParams(location.hash.slice(1)).get('lang')==='zh'&&document.querySelector('#prompt').placeholder==='回复 Neo'&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"));
  assert.equal(await js("document.querySelector('#transcript').textContent.includes('Fixture question?') && document.querySelector('#prompt').value==='Line one\\nLine two'"),true);
@@ -255,6 +256,7 @@ try{
  await enter();await until(async()=> (await ledger()).pending.status==='answered');
  await until(()=>js("document.querySelector('#send-button').getAttribute('aria-label')==='Send direction'&&document.body.getAttribute('aria-busy')==='false'"));
  assert.equal((await ledger()).state,'waiting'); // Still no worker poll or ACK.
+ assert.equal(await js("document.querySelector('#send').dataset.chatPhase==='working'&&document.querySelector('#prompt').placeholder==='Working, steer neo'"),true);
  await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='queued'"));
 
  await focus();await cdp('Input.insertText',{text:'Before answer snapshot'});await enter();
@@ -280,7 +282,11 @@ try{
  const after=await ask('steer-poll',{requestId:'after-snapshot'});assert.equal(after.steer.text,'After answer snapshot');
  await ask('steer-ack',{requestId:'after-ack',steerId:after.steer.id});
  await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='working'"));
- assert.equal(await js("document.querySelector('#prompt').placeholder==='Steer neo' && getComputedStyle(document.querySelector('.compose-pill')).animationName==='neo-running-border'"),true);
+ assert.equal(await js("document.querySelector('#prompt').placeholder==='Working, steer neo' && getComputedStyle(document.querySelector('.compose-pill')).animationName==='neo-running-border'"),true);
+ const gradient=await js("getComputedStyle(document.querySelector('.compose-pill'),'::before').backgroundImage");
+ assert.ok(gradient.includes('conic-gradient'));
+ await until(()=>js("getComputedStyle(document.querySelector('.compose-pill'),'::before').backgroundImage!=="+JSON.stringify(gradient)));
+ assert.equal(await js("document.querySelector('#send').dataset.chatPhase==='working'"),true);
  await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
  assert.equal(await js("getComputedStyle(document.querySelector('.compose-pill')).animationName==='none'"),true);
  await cdp('Emulation.setEmulatedMedia',{features:[]});
