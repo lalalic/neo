@@ -156,3 +156,6 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 #confirm-delete{margin-block-start:.65rem;border:1px solid var(--line);padding:.55rem;border-radius:.65rem}
 #confirm-delete p{margin:.15rem 0 .55rem;font-size:.82rem}
 #confirm-delete .danger{background:#9e2e36;color:white}
+
+.seat-mode{position:absolute;inset-inline-end:2.55rem;top:50%;transform:translateY(-50%);font-size:.7rem;padding:.2rem .35rem;white-space:nowrap}
+.seat-row:has(.seat-mode) .seat { padding-inline-end:5.2rem; }

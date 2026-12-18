@@ -1,3 +1,4 @@
+import {modelRequest,sweepResponses} from './responses.mjs';
 import {bundleMax,makeUploads} from './attachments.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
@@ -66,6 +67,7 @@ function send(res,status,value,mime='application/json; charset=utf-8'){
 function commit(action){
  const next=structuredClone(ledger);
  expire(next);
+ sweepResponses(next,Date.now());
  const result=action(next);
  const value=JSON.stringify(next);
  if(value!==JSON.stringify(ledger)){
@@ -163,7 +165,8 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
   guard(eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
   guard(p.startsWith('/owner/'),404,'Unknown owner route');
   const command=p.slice('/owner/'.length);
-  if(command==='mobile-thread'){refresh();return send(res,200,mobileThread(ledger,a));}
+  if(command==='model'){const answer=commit(s=>modelRequest(s,a,Date.now()));return send(res,answer.code,answer.value);}
+ if(command==='mobile-thread'){refresh();return send(res,200,mobileThread(ledger,a));}
 
   const isComposed=bundle&&a.composer===1;
   const expected=command==='answer'?'answer,attachments,composer,generation,questionId,seatId,slot':'attachments,composer,generation,requestId,seatId,slot,text';

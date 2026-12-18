@@ -1,3 +1,4 @@
+import {apiBadge,modeControl,reportAPI,switchMode,workerPoll} from './responses.mjs';
 import {publicFiles} from './attachments.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {acknowledge,activate,addSlots,closeFields,closeIntent,closingReply,confirmTerminal} from './lifecycle.mjs';
@@ -29,7 +30,7 @@ function reportTitle(value){
  return title;
 }
 const helpers={bad,id,settle,str,expired,digest,runMs};
-const canSteer=x=>!x.close&&x.pending?.status!=='waiting'&&
+const canSteer=x=>x.mode!=='api'&&!x.close&&x.pending?.status!=='waiting'&&
  (x.state==='working'||(x.state==='waiting'&&x.pending?.status==='answered'));
 const archivable=x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state);
 function ownerProgress(x){
@@ -58,16 +59,16 @@ const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:
 
  canSteer:canSteer(x),ownerProgress:ownerProgress(x),
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
-export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(visible),
+export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(x=>({...visible(x),...apiBadge(s,x)})),
  archive:s.seats.filter(x=>archivable(x)&&!x.archiveDeletedAt).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false,ownerProgress:null}))});
 const mobileSeat=x=>({id:x.id,slot:x.slot,generation:x.generation,title:x.title??x.label,state:x.state});
 export function mobileAgents(s){
- return {agents:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(mobileSeat)};
+ return {agents:s.seats.filter(x=>active(x)&&x.mode!=='api').sort((a,b)=>a.slot-b.slot).map(mobileSeat)};
 }
 export function mobileThread(s,a){
  if(Object.keys(a).sort().join(',')!=='generation,seatId,slot')bad(422,'Expected exact Dots seat tuple');
  const x=seat(s,a.seatId);
- if(!active(x)||x.slot!==a.slot||x.generation!==a.generation)bad(409,'Dots seat changed; choose it again');
+ if(!active(x)||x.mode==='api'||x.slot!==a.slot||x.generation!==a.generation)bad(409,'Dots seat changed; choose it again');
  const pending=x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null;
  const messages=[];let bytes=0;
  for(let i=x.messages.length-1;i>=0&&messages.length<60;i--){
@@ -146,6 +147,8 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
   return {ok:true,deleted:true,duplicate:false};
  }
  if(x.source!=='dot-worker')bad(409,'Archived transcript is read-only');
+ if(command==='mode')return switchMode(s,x,a,at);
+ if(x.mode==='api'&&['answer','steer','delete-steer'].includes(command))bad(409,'API seat cannot receive chat messages');
  if(command==='close')return closeIntent(x,a,at,helpers);
  if(command==='delete-steer'){
   if(Object.keys(a).sort().join(',')!=='generation,seatId,slot,steerId'||a.slot!==x.slot||a.generation!==x.generation||x.close||!active(x))
@@ -284,6 +287,9 @@ export function tool(s,name,a,at=Date.now()){
  if(x.state==='closing'&&!x.close.ack&&['dot.report','dot.ask-questions'].includes(name))return closingReply(x,name);
  if(name==='dot.report'&&a.resumeAck)return ackResume(x,a,at,helpers);
  if(['closed','replacing','candidate','failed-candidate','resuming'].includes(x.state)||x.close?.ack)bad(409,'This worker generation cannot publish or receive answers');
+ if(name==='dot.ask-questions'&&a.action==='api-poll')return workerPoll(s,x,a,at);
+ if(name==='dot.report'&&Object.hasOwn(a,'api'))return reportAPI(s,x,a,at);
+ if(x.mode==='api')return modeControl();
  if(name==='dot.report'){
   const fields=Object.keys(a).sort().join(',');
   if(!['requestId,runId,seatId,text','requestId,runId,seatId,title','requestId,runId,seatId,text,title'].includes(fields))bad(422,'Invalid report fields');

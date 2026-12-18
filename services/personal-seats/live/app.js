@@ -70,9 +70,17 @@ function render(){
   b.setAttribute('aria-current',String(row.id===active));
   b.setAttribute('aria-label',title+' · '+label[row.state]);b.title=title+' · '+label[row.state];
   const name=make('span',title);name.className='seat-name';b.append(dot,name);
+  if(row.mode==='api')name.textContent+=' · API';
   b.onclick=()=>{active=row.id;followSlot=row.state==='archived'?null:row.slot;render();};
   li.className='seat-row';li.append(b);
   if(!['archived','closing','replacing'].includes(row.state)){
+   const mode=make('button',row.draining?'Finishing':row.mode==='api'?'API':'Chat');
+   mode.className='seat-mode secondary';mode.type='button';
+   mode.setAttribute('aria-label','Change '+title+' from '+(row.mode==='api'?'API to Chat':'Chat to API'));
+   mode.title=row.mode==='api'?'Switch to Chat; current API work finishes first':'Switch to API; chat history stays here';
+   mode.disabled=!!row.draining;
+   mode.onclick=()=>perform(()=>request('mode',{seatId:row.id,slot:row.slot,generation:row.generation,mode:row.mode==='api'?'chat':'api'}));
+   li.append(mode);
    const close=make('button');close.type='button';close.className='seat-close secondary';
    close.setAttribute('aria-label','Clear '+row.label);close.title='Clear '+title;
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
@@ -103,6 +111,13 @@ function render(){
  by('archived-seats').replaceChildren(...seatButtons(snapshot.archive));
  by('empty').hidden=!!s;by('chat').hidden=false;
  if(!s){clearBubbles();renderedSeat=null;transcript.replaceChildren();by('pending-steers').hidden=true;drawComposer(null);return;}
+ if(s.mode==='api'){
+  clearBubbles();renderedSeat=s.id;
+  const status={offline:'Waiting for API worker',idle:'Ready for API requests',working:'Processing API request',stopping:'Stopping API request'}[s.apiStatus]||'API worker';
+  const panel=make('li',status+(s.draining?' · switching to Chat after the request':''));
+  if(s.apiRequest)panel.append(make('small',s.apiRequest));
+  transcript.replaceChildren(panel);by('pending-steers').hidden=true;drawComposer(null);return;
+ }
  if(renderedSeat!==s.id)clearBubbles();
  const seen=new Set();
  const rows=s.messages.map(m=>{
@@ -144,7 +159,7 @@ function perform(fn){
  fn().then(refresh).catch(e=>{by('notice').textContent=e.message;}).finally(()=>{busy=false;document.body.setAttribute('aria-busy','false');});
 }
 by('login-form').onsubmit=e=>{e.preventDefault();perform(async()=>{const v=await request('login',{key:by('key').value});session=v.session;sessionStorage.setItem('neo-live-session',session);by('key').value='';});};
-const modeOf=s=>!s||['archived','closing','replacing','starting','resuming'].includes(s.state)?null:
+const modeOf=s=>!s||s.mode==='api'||['archived','closing','replacing','starting','resuming'].includes(s.state)?null:
  s.pending?'answer:'+s.pending.id:s.canSteer?'steer':null;
 function draftOf(s){
  if(!drafts.has(s.id))drafts.set(s.id,{text:'',files:[],mode:modeOf(s),rid:crypto.randomUUID()});
