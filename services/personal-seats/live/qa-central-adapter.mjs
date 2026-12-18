@@ -182,29 +182,32 @@ try{
   // The fixture TLS port is forwarded as conventional port 443 to origin.
   await js("document.querySelector('input[name=code]').value='012345';document.querySelector('form').requestSubmit();true");
  }
- try{await until(()=>js("document.querySelector('#count')?.textContent==='5 / 5'"));}catch{throw Error(JSON.stringify({trace,screen:await js("document.body.innerText.slice(0,140)") }));}
+ try{await until(()=>js("document.querySelectorAll('#seats button.seat').length===5"));}catch{throw Error(JSON.stringify({trace,screen:await js("document.body.innerText.slice(0,140)") }));}
  assert.equal(await js("window.origin==='null'&&!document.querySelector('#login')&&!document.querySelector('#login-form')"),true);
  assert.equal(await js("(async()=>{try{return (await fetch('/dots',{credentials:'omit'})).status}catch{return 'blocked'}})()"),native?'blocked':403);
+ assert.equal(await js("document.documentElement.lang==='zh-CN'&&document.title==='Neos'&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"),true);
+ await js("document.querySelector('#workspace [data-language-toggle]').click()");
+ await until(()=>js("document.documentElement.lang==='en'"));
  const modeButton="document.querySelectorAll('#seats .seat-mode')[2]";
  await js("document.querySelectorAll('#seats .seat')[2].click()");
  await js(modeButton+".click()");
  await until(()=>js(modeButton+"?.textContent==='API' && document.querySelector('#transcript').textContent.includes('Waiting for API worker') && document.querySelector('#prompt').disabled"));
  await js(modeButton+".click()");
  await until(()=>js(modeButton+"?.textContent==='Chat'"));
- await js("document.querySelector('#workspace [data-language=zh]').click()");
+ await js("document.querySelector('#workspace [data-language-toggle]').click()");
  await until(()=>js("location.hash==='#lang=zh'&&document.documentElement.lang==='zh-CN'"));
  const initialReads=ownerStateReads;
  await call('Page.reload');
- await until(()=>ownerStateReads>initialReads&&js("document.querySelector('#count')?.textContent==='5 / 5'"));
- await until(()=>js("document.documentElement.lang==='zh-CN'&&document.querySelector('#lock').textContent==='退出登录'"));
- await js("document.querySelector('#workspace [data-language=en]').click()");
+ await until(()=>ownerStateReads>initialReads&&js("document.querySelectorAll('#seats button.seat').length===5"));
+ await until(()=>js("document.documentElement.lang==='zh-CN'&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"));
+ await js("document.querySelector('#workspace [data-language-toggle]').click()");
  await until(()=>js("location.hash==='#lang=en'&&document.documentElement.lang==='en'"));
  const beforeReopen=ownerStateReads;
  const exited=once(browser,'exit');
  ws.send(JSON.stringify({id:++id,method:'Browser.close'}));await exited;
  await fs.rm(path.join(profile,'DevToolsActivePort'),{force:true});
  await openChrome();
- try{await until(()=>ownerStateReads>beforeReopen&&js("document.querySelector('#count')?.textContent==='5 / 5'"));}catch{throw Error(JSON.stringify({trace,screen:await js("document.body.innerText.slice(0,140)") }));}
+ try{await until(()=>ownerStateReads>beforeReopen&&js("document.querySelectorAll('#seats button.seat').length===5"));}catch{throw Error(JSON.stringify({trace,screen:await js("document.body.innerText.slice(0,140)") }));}
  await js("document.querySelector('#lock').click()");
  await until(()=>js("location.pathname==='/personal/login'"));
  if(!native)assert.equal(loggedIn,false);

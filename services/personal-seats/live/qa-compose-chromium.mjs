@@ -109,10 +109,14 @@ try{
  assert.equal(await js('window.origin'),'null');
  assert.equal(await js("(async()=>{try{return (await fetch('/dots/api/state',{credentials:'omit'})).status}catch{return 'failed'}})()"),401);
  await js("document.querySelector('#key').value="+JSON.stringify(code)+";document.querySelector('#login-form').requestSubmit();true");
- await until(()=>js("document.querySelector('#count').textContent==='5 / 5'"));
+ await until(()=>js("document.querySelectorAll('#seats button.seat').length===5"));
+ assert.equal(await js("document.documentElement.lang==='zh-CN'&&document.querySelector('.neo-agents-header h1').textContent==='Neos'&&!document.querySelector('#count')&&document.querySelector('.neo-agents-header [role=switch]').getAttribute('aria-checked')==='true'&&document.querySelector('#lock svg')&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"),true);
+ await js("document.querySelector('.neo-agents-header [role=switch]').click()");
+ await until(()=>js("document.documentElement.lang==='en'&&document.querySelector('#lock').getAttribute('aria-label')==='Sign out'"));
+
  const atEnd="(()=>{const t=document.querySelector('#transcript');return t.scrollHeight-t.clientHeight-t.scrollTop<3&&t.scrollTop>0;})()";
  assert.equal(await js(atEnd),true);
- assert.equal(await js("document.querySelector('.heading #lock')?.textContent==='Sign out' && !document.querySelector('.sidebar .eyebrow')"),true);
+ assert.equal(await js("document.querySelector('.heading #lock')?.getAttribute('aria-label')==='Sign out' && !document.querySelector('.sidebar .eyebrow')"),true);
  assert.equal(await js("getComputedStyle(document.querySelector('.seat-name')).whiteSpace==='nowrap' && getComputedStyle(document.querySelector('.seat-name')).textOverflow==='ellipsis'"),true);
  assert.equal(await js("document.querySelector('time.message-time')?.textContent==='Just now' && !!document.querySelector('time.message-time')?.dateTime"),true);
  assert.equal(await js("formatMessageTime(new Date(2026,7,4,14,0),new Date(2026,7,5,12,0)).startsWith('Yesterday,')"),true);
@@ -181,6 +185,7 @@ try{
   await until(()=>js("document.querySelector('#transcript > li:last-child figure')?.innerText.includes('Mermaid source:')&&!document.querySelector('#transcript > li:last-child figure img')"));
  }
  assert.ok(paths.every(p=>!p.includes('should-not-load')&&!p.includes('no-request')));
+ assert.equal(await js("(()=>{const h=document.querySelector('.neo-agents-header'),title=h.querySelector('h1'),sw=h.querySelector('[role=switch]'),out=h.querySelector('#lock'),v=[title,sw,out].map(e=>e.getBoundingClientRect());return getComputedStyle(title).whiteSpace==='nowrap'&&v.every(b=>b.right<=h.getBoundingClientRect().right+1)&&Math.max(...v.map(b=>(b.top+b.bottom)/2))-Math.min(...v.map(b=>(b.top+b.bottom)/2))<1})()"),true);
  const noTopBanner=await js("!document.querySelector('body > header')&&document.querySelector('#workspace').getBoundingClientRect().top===0&&document.querySelector('#transcript').getBoundingClientRect().top<68&&!!document.querySelector('.sidebar #lock')");
  assert.equal(noTopBanner,true);
  const geometry=()=>js("(()=>{const p=document.querySelector('.compose-pill'),a=document.querySelector('#attach'),t=document.querySelector('#prompt'),b=document.querySelector('#send-button'),r=p.getBoundingClientRect(),l=a.getBoundingClientRect(),m=t.getBoundingClientRect(),n=b.getBoundingClientRect();return {height:r.height,width:r.width,left:l.right<=m.left,right:m.right<=n.left,inside:r.right<=innerWidth,white:getComputedStyle(p).backgroundColor==='rgb(255, 255, 255)',blue:getComputedStyle(b).backgroundColor==='rgb(37, 99, 235)',arrow:!!b.querySelector('svg')};})()");
@@ -215,12 +220,12 @@ try{
  const q=await ask('open',{requestId:'q',question:'Fixture question?'});
  await until(()=>js("document.querySelector('#seats button.seat').dataset.state==='waiting'"));
  assert.equal(await js("(()=>{const b=document.querySelector('#seats button.seat');return b.innerText.trim()==='Verify Dots'&&b.getAttribute('aria-label').includes('Waiting for your answer')&&!!b.querySelector('.seat-status-icon')&&document.querySelector('#transcript > li:last-child').dataset.role==='assistant';})()"),true);
- assert.equal(await js("document.title==='Neo agents' && document.querySelector('#workspace .heading h1').textContent==='Neo agents' && document.querySelector('#prompt').placeholder==='Answer neo' && !document.querySelector('#send').classList.contains('agent-running')"),true);
+ assert.equal(await js("document.title==='Neos' && document.querySelector('#workspace .heading h1').textContent==='Neos' && document.querySelector('#prompt').placeholder==='Answer neo' && !document.querySelector('#send').classList.contains('agent-running')"),true);
  assert.equal(await js("document.querySelector('.compose-heading').getBoundingClientRect().height===1 && document.querySelector('#compose-mode').textContent==='Answer neo'"),true);
- await js("document.querySelector('#workspace [data-language=zh]').click()");
- await until(()=>js("document.documentElement.lang==='zh-CN'&&location.hash==='#lang=zh'&&document.querySelector('#prompt').placeholder==='回复 Neo'&&document.querySelector('#lock').textContent==='退出登录'"));
+ await js("document.querySelector('#workspace [data-language-toggle]').click()");
+ await until(()=>js("document.documentElement.lang==='zh-CN'&&location.hash==='#lang=zh'&&document.querySelector('#prompt').placeholder==='回复 Neo'&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"));
  assert.equal(await js("document.querySelector('#transcript').textContent.includes('Fixture question?') && document.querySelector('#prompt').value==='Line one\\nLine two'"),true);
- await js("document.querySelector('#workspace [data-language=en]').click()");
+ await js("document.querySelector('#workspace [data-language-toggle]').click()");
  await until(()=>js("document.documentElement.lang==='en'&&document.querySelector('#prompt').placeholder==='Answer neo'"));
  await until(()=>js("!document.querySelector('#compose-changed').hidden"));
  assert.equal((await ownerPost('steer',{...scope,requestId:'wrong-mode',text:'Do not send',attachments:bundle},login.session))[0],409);
@@ -359,7 +364,7 @@ try{
  await cdp('Page.navigate',{url:master+'/'});
  await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')&&location.protocol==='http:'&&typeof renderDotsMessage==='function'"));
  await js("document.querySelector('#key').value="+JSON.stringify(localKey)+";document.querySelector('#login-form').requestSubmit();true");
- try{await until(()=>js("!!document.querySelector('#transcript h2')"));}catch{throw Error('Local rich fixture: '+await js("document.querySelector('#notice').textContent+' seats='+document.querySelector('#count').textContent+' ready='+document.readyState"));}
+ try{await until(()=>js("!!document.querySelector('#transcript h2')"));}catch{throw Error('Local rich fixture: '+await js("document.querySelector('#notice').textContent+' seats='+String(document.querySelectorAll('#seats button.seat').length)+' ready='+document.readyState"));}
  await js("document.querySelector('#transcript figure').scrollIntoView()");
  await until(()=>js("document.querySelector('#transcript figure img')?.naturalWidth>0"));
  const first=await ledger(),gonePaths=[got.files[0].localPath,gotSteer.steer.files[0].localPath];

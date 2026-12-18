@@ -63,7 +63,6 @@ function render(){
  const oldScroll=transcript.scrollTop,nearEnd=transcript.scrollHeight-oldScroll-transcript.clientHeight<=48;
  if(jumpSeat===s?.id)jumpSeat=null;
  if(hash===last){if(jump)transcript.scrollTop=transcript.scrollHeight;return;}last=hash;
- by('count').textContent=snapshot.seats.length+' / '+snapshot.capacity;
  by('archive').hidden=!snapshot.archive.length;
  const seatButtons=rows=>rows.map(row=>{
   const title=row.title||row.label,li=make('li'),b=make('button');b.className='seat';b.dataset.seat=row.id;b.dataset.state=row.state;
@@ -101,7 +100,7 @@ function render(){
 
    remove.onclick=()=>{
     deleteTarget={seatId:row.id,slot:row.slot,generation:row.generation};
-    by('confirm-delete-copy').textContent=words('Permanently delete “{title}”? This removes the transcript and its stored attachments from Neo agents.',{title});
+    by('confirm-delete-copy').textContent=words('Permanently delete “{title}”? This removes the transcript and its stored attachments from Neos.',{title});
     by('confirm-delete').hidden=false;by('cancel-delete').focus();
    };
    li.append(remove);
@@ -303,11 +302,11 @@ function chooseLanguage(lang){
  if(closeTarget)by('confirm-copy').textContent=words('Clear this agent? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.');
  if(deleteTarget){
   const row=snapshot?.archive.find(x=>x.id===deleteTarget.seatId);
-  if(row)by('confirm-delete-copy').textContent=words('Permanently delete “{title}”? This removes the transcript and its stored attachments from Neo agents.',{title:row.title||row.label});
+  if(row)by('confirm-delete-copy').textContent=words('Permanently delete “{title}”? This removes the transcript and its stored attachments from Neos.',{title:row.title||row.label});
  }
 }
-document.querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{
- const lang=b.dataset.language;
+document.querySelectorAll('[data-language-toggle]').forEach(b=>b.onclick=()=>{
+ const lang=neoAgentsLang==='zh'?'en':'zh';
  chooseLanguage(lang);
  if(localeFragment()!==lang)location.hash='lang='+lang;
 });
