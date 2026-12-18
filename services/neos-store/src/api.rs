@@ -198,6 +198,9 @@ fn sweep(tx: &Transaction<'_>, seats: &[Value], at: i64) -> Result<()> {
     }
     Ok(())
 }
+pub(crate) fn sweep_runtime(tx: &Transaction<'_>, at: i64) -> Result<()> {
+    sweep(tx, &native_seats(tx)?, at)
+}
 pub fn chat_mode_control(conn: &Connection, a: &Value) -> Result<Option<Value>> {
     let seats = json_rows(
         conn,

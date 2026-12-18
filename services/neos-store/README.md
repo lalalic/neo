@@ -162,9 +162,12 @@ node services/neos-store/tests/native-startup.mjs \
 This uses disposable keys and state and verifies both directions of writer
 exclusion against Node, invalid key permissions, exact question replay,
 new browser sessions across a clean restart, and fail-closed behavior after
-an abrupt termination. Pending release gates include legacy blocking waits,
-restart normalization and runtime sweeps, production catalog and Studio
-parity, and the exact gateway integration. Do not reuse this command on the
+an abrupt termination. Startup restores pending identities and marks lost
+transports disconnected. An authenticated read or operation expires stale
+startup grants, reconciles API leases, and never expires a durable question.
+Restart and expired-grant handling are compared against the installed Node
+release. Pending release gates include silent client disconnect behavior,
+production catalog and Studio parity, and the exact gateway integration. Do not reuse this command on the
 production directory as a deployment.
 
 ## Older worker question calls

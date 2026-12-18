@@ -94,6 +94,11 @@ impl Backend {
                         .duration_since(UNIX_EPOCH)
                         .unwrap_or_default()
                         .as_millis() as i64;
+                    if native {
+                        if let Err(err) = crate::runtime::refresh(&mut self.db, at) {
+                            return convert(Err(err));
+                        }
+                    }
                     convert(views::owner_state(&self.db, at).map(|mut view| {
                         let catalog = self.catalog.public();
                         view["skills"] = catalog["skills"].clone();
@@ -102,7 +107,14 @@ impl Backend {
                     }))
                 }
                 "/owner/state" => reject(401, "Owner sign-in required"),
-                "/owner/mobile-agents" if seat_auth => convert(views::mobile_agents(&self.db)),
+                "/owner/mobile-agents" if seat_auth => {
+                    if native {
+                        if let Err(err) = crate::runtime::refresh(&mut self.db, clock()) {
+                            return convert(Err(err));
+                        }
+                    }
+                    convert(views::mobile_agents(&self.db))
+                }
                 "/owner/mobile-agents" => reject(401, "Owner sign-in required"),
                 _ => reject(404, "Unknown route"),
             };
@@ -155,6 +167,28 @@ impl Backend {
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_millis() as i64;
+        if native
+            && matches!(
+                route.as_str(),
+                "/owner/answer"
+                    | "/owner/steer"
+                    | "/owner/delete-steer"
+                    | "/owner/delete-archive"
+                    | "/owner/close"
+                    | "/private/register"
+                    | "/private/stop"
+                    | "/private/terminal"
+                    | "/private/recover"
+                    | "/owner/mode"
+                    | "/owner/mobile-thread"
+                    | "/owner/model"
+                    | "/private/tool"
+            )
+        {
+            if let Err(err) = crate::runtime::refresh(&mut self.db, now) {
+                return convert(Err(err));
+            }
+        }
         match route.as_str() {
             "/owner/login" => {
                 if !body["key"]
@@ -363,6 +397,8 @@ pub fn run_native() -> Result<(), Error> {
         bridge: state.bridge,
         session: random()?,
     };
+    crate::runtime::reconnect(&mut backend.db)?;
+    backend.uploads.sweep(clock())?;
     // Never print credentials or session tokens in service mode.
     run_loop(server, &mut backend, true)
 }
@@ -381,6 +417,12 @@ fn respond(request: Request, status: u16, value: &Value) {
             Header::from_bytes("X-Content-Type-Options", "nosniff").expect("fixed header"),
         );
     let _ = request.respond(reply);
+}
+fn clock() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
 }
 fn flush_legacy(backend: &mut Backend, waiters: &mut HashMap<String, Waiter>) {
     let now = SystemTime::now()
@@ -402,7 +444,14 @@ fn flush_legacy(backend: &mut Backend, waiters: &mut HashMap<String, Waiter>) {
 }
 fn run_loop(server: Server, backend: &mut Backend, native: bool) -> Result<(), Error> {
     let mut waiters: HashMap<String, Waiter> = HashMap::new();
+    let mut last_upload_sweep = std::time::Instant::now();
     loop {
+        if native && last_upload_sweep.elapsed() >= std::time::Duration::from_secs(60) {
+            if backend.uploads.sweep(clock()).is_err() {
+                eprintln!("Neos attachment cleanup failed");
+            }
+            last_upload_sweep = std::time::Instant::now();
+        }
         #[cfg(unix)]
         if native && crate::startup::stopping() {
             for (id, wait) in waiters {

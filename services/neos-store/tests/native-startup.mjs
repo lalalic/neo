@@ -98,7 +98,10 @@ try{
  assert.equal((await fetch(origin+'/owner/state',{headers:{authorization:'Seat '+key1}})).status,401);
  const key2=await signIn();
  assert.notEqual(key2,key1);
- const replay=await post('/private/tool',{name:'dot.ask-questions',arguments:binding},{authorization:'Dot '+bridge});
+ const retry=await post('/private/tool',{name:'dot.ask-questions',arguments:binding},{authorization:'Dot '+bridge});
+ assert.equal(retry.status,409,'legacy restart marks the HTTP worker disconnected');
+ const resumed={seatId:worker.seatId,runId:worker.runId,requestId:'persist-poll',action:'poll',questionId};
+ const replay=await post('/private/tool',{name:'dot.ask-questions',arguments:resumed},{authorization:'Dot '+bridge});
  assert.equal(replay.status,200);
  assert.equal((await replay.json()).questionId,questionId);
  await stop(second);

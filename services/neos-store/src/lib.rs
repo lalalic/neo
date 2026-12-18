@@ -4,6 +4,7 @@ pub mod api;
 pub mod catalog;
 pub mod http;
 pub mod lifecycle;
+mod runtime;
 #[cfg(unix)]
 mod startup;
 pub mod uploads;

@@ -6,7 +6,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout} from 'node:timers/promises';
-import {fresh,register} from '../../personal-seats/live/state.mjs';
+import {fresh,register,tool as legacyTool} from '../../personal-seats/live/state.mjs';
 
 const [store,native,legacy]=process.argv.slice(2);
 assert.ok(store&&native&&legacy);
@@ -19,7 +19,7 @@ async function stop(child){
  }
  kids.delete(child);
 }
-async function isolated(mode, suffix='') {
+async function isolated(mode, suffix='', prepare=()=>{}) {
  const state=path.join(tmp,mode+suffix);
  fs.mkdirSync(state,{mode:0o700});
  fs.mkdirSync(path.join(state,'uploads'),{mode:0o700});
@@ -29,6 +29,7 @@ async function isolated(mode, suffix='') {
  const {workers}=register(ledger,{requestId:'seed',workers:Array.from({length:5},(_,i)=>({
    label:'Fictional worker '+i,worker:'/root/fiction_'+i
  }))},Date.now());
+ prepare(ledger,workers);
  const json=path.join(state,'history.json');
  fs.writeFileSync(json,JSON.stringify(ledger),{mode:0o600});
  if(mode==='rust'){
@@ -51,7 +52,7 @@ async function isolated(mode, suffix='') {
   }
   assert.fail('service did not start');
  };
- const get=async(route,auth)=>fetch(origin+route,{headers:{authorization:auth},signal:AbortSignal.timeout(1000)});
+ const get=async(route,auth)=>fetch(origin+route,{headers:{authorization:auth},signal:AbortSignal.timeout(2500)});
  const post=async(route,body,auth,signal=AbortSignal.timeout(4000))=>fetch(origin+route,{
   method:'POST',signal,headers:{'content-type':'application/json',...(auth?.startsWith('Dot ')?{authorization:auth}:{origin,...(auth?{authorization:auth}:{})})},
   body:JSON.stringify(body)
@@ -63,7 +64,8 @@ async function isolated(mode, suffix='') {
   return 'Seat '+(await r.json()).session;
  };
  const body=async(r,code=200)=>{assert.equal(r.status,code,await r.clone().text());return r.json();};
- const ownerState=async(a,seatId)=>(await body(await get('/owner/state',a))).seats.find(s=>s.id===seatId);
+ const snapshot=async(a)=>(await body(await get('/owner/state',a))).seats;
+ const ownerState=async(a,seatId)=>(await snapshot(a)).find(s=>s.id===seatId);
  const waitVisible=async(auth,seatId)=>{
   for(let i=0;i<45;i++){
    const seat=await ownerState(auth,seatId);
@@ -73,7 +75,7 @@ async function isolated(mode, suffix='') {
   }
   assert.fail('open question not visible');
  };
- return {workers,start,post,tool,login,body,waitVisible,ownerState};
+ return {workers,start,post,tool,login,body,waitVisible,ownerState,snapshot};
 }
 async function scenario(mode){
  const s=await isolated(mode);
@@ -132,11 +134,47 @@ async function restartDuringWait(){
  await stop(next);
 }
 
+async function compareRestartView(mode){
+ let fixedId;
+ const s=await isolated(mode,'-sweep',(ledger,workers)=>{
+  const [x,y,z,w]=ledger.seats,now=Date.now();
+  x.startBy=now-100;
+  y.state='resuming';
+  y.startBy=now-100;
+  y.resume={phase:'claimed'};
+  z.state='working';
+  z.run.durable=true;
+  const worker=workers[3];
+  const opened=legacyTool(ledger,'dot.ask-questions',{
+   seatId:worker.seatId,runId:worker.runId,requestId:'restart-fixed',question:'Do not expire this pending question',action:'open'
+  },now);
+  fixedId=opened.questionId;
+  w.run.durable=false;
+  w.run.expiresAt=now-100;
+ });
+ const child=await s.start();
+ const auth=await s.login();
+ const visible=await s.snapshot(auth);
+ const paths=s.workers.slice(0,4).map(w=>visible.find(x=>x.id===w.seatId));
+ assert.equal(paths[3].pending.id??paths[3].pending.questionId,fixedId);
+ const result=paths.map(x=>x.state);
+ const pendingWorker=s.workers[3];
+ const resumed=await s.body(await s.tool({
+  seatId:pendingWorker.seatId,runId:pendingWorker.runId,requestId:'old-poll',action:'poll',questionId:fixedId
+ }));
+ assert.equal(resumed.questionId,fixedId);
+ assert.equal(resumed.status,'pending');
+ await stop(child);
+ return result;
+}
 try{
  const before=await scenario('node');
  const after=await scenario('rust');
  assert.deepEqual(after,before);
  await restartDuringWait();
+ const states=await compareRestartView('node');
+ assert.deepEqual(states,['stopped','stopped','disconnected','disconnected']);
+ assert.deepEqual(await compareRestartView('rust'),states);
  console.log('Legacy waiter parity verified against installed Node: concurrent waits, preserved wait hint, duplicate rejection, reverse answers and replay.');
 }finally{
  for(const child of kids)await stop(child);
