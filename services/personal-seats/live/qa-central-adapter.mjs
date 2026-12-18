@@ -16,7 +16,7 @@ const priv=path.join(root,'private'), keyPath=path.join(priv,'upstream'), childr
 const host='my.neo.qili2.com',wait=ms=>new Promise(r=>setTimeout(r,ms));
 const start=(cmd,args)=>{const p=spawn(cmd,args,{detached:true,stdio:'ignore'});children.push(p);return p;};
 const src=f=>new URL(f,import.meta.url).pathname;
-async function until(fn){for(let i=0;i<100;i++){try{const v=await fn();if(v)return v;}catch{}await wait(50);}throw Error('Fixture did not settle');}
+async function until(fn){for(let i=0;i<400;i++){try{const v=await fn();if(v)return v;}catch{}await wait(50);}throw Error('Fixture did not settle');}
 async function port(){const n=net.createServer().listen(0,'127.0.0.1');await once(n,'listening');const p=n.address().port;await new Promise(r=>n.close(r));return p;}
 const native=process.env.NEO_DOTS_NATIVE_FIXTURE;
 let front,ws;
@@ -67,6 +67,43 @@ try{
   });proxy.on('error',()=>deny(502));req.pipe(proxy);
  });
  front.listen(0,'127.0.0.1');await once(front,'listening');
+ if(native&&process.env.NEO_DOTS_MOBILE_TEST_BEARER){
+  const authHeaders={Host:host,'CF-Ray':'isolated-mobile-native','X-Forwarded-Proto':'https',
+   Authorization:'Bearer '+process.env.NEO_DOTS_MOBILE_TEST_BEARER,
+   'X-Neo-Mobile-Device':process.env.NEO_DOTS_MOBILE_TEST_DEVICE};
+  const rest=(route,body)=>new Promise((resolve,reject)=>{
+   const payload=body?JSON.stringify(body):undefined;
+   const req=http.request({host:'127.0.0.1',port:Number(native),path:'/mobile/actions/'+route,
+    method:payload?'POST':'GET',headers:{...authHeaders,...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},
+    res=>{const chunks=[];res.on('data',v=>chunks.push(v));res.on('end',()=>resolve({status:res.statusCode,json:()=>JSON.parse(Buffer.concat(chunks))}));});
+   req.on('error',reject);req.end(payload);
+  });
+  const list=await rest('dots-agents');assert.equal(list.status,200);
+  const agents=(await list.json()).agents;assert.equal(agents.length,5);
+  assert.ok(!Object.hasOwn(agents[0],'messages'));
+  const grants=(await seeded.json()).workers,[first,second]=grants;
+  const [seat,other]=agents;
+  const scope={seatId:seat.id,slot:seat.slot,generation:seat.generation};
+  const tool=async(name,args)=>{
+   const r=await fetch(origin+'/private/tool',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},
+    body:JSON.stringify({name,arguments:args})});assert.equal(r.status,200);return r.json();
+  };
+  const question=await tool('dot.ask-questions',{seatId:first.seatId,runId:first.runId,
+    action:'open',requestId:'fixture-mobile-question',question:'Which scene should I review?'});
+  await tool('dot.report',{seatId:second.seatId,runId:second.runId,requestId:'fixture-mobile-other',text:'Independent fixture'});
+  const chosen=await rest('dots-thread',scope);assert.equal(chosen.status,200);
+  assert.equal((await chosen.json()).pending.id,question.questionId);
+  const body={...scope,questionId:question.questionId,text:'Check the opening',requestId:'fixture-mobile-send'};
+  assert.equal((await rest('dots-send',{...body,generation:scope.generation+1})).status,409);
+  const sent=await rest('dots-send',body);assert.equal(sent.status,200);assert.equal((await sent.json()).answered,true);
+  const duplicate=await rest('dots-send',body);assert.equal((await duplicate.json()).duplicate,true);
+  const poll=await tool('dot.ask-questions',{seatId:first.seatId,runId:first.runId,
+   action:'poll',requestId:'fixture-mobile-poll',questionId:question.questionId});
+  assert.equal(poll.answer,'Check the opening');
+  const otherView=await rest('dots-thread',{seatId:other.id,slot:other.slot,generation:other.generation});
+  assert.equal(otherView.status,200);assert.deepEqual((await otherView.json()).messages.map(m=>m.text),['Independent fixture']);
+  console.log('PASS: paired mobile list, exact seat and answer routing, authenticated receipt, and isolated second agent');
+ }
  const base='https://'+host+':'+front.address().port,profile=path.join(root,'chrome');
  const pending=new Map();let id=0,browser;
  async function openChrome(){

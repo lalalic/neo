@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
-import {AppError,archivedFiles,disconnect,expire,fresh,id,intents,owner,publicState,reconnect,recover,register,stop,terminal,tool,upgrade} from './state.mjs';
+import {AppError,archivedFiles,disconnect,expire,fresh,id,intents,mobileAgents,mobileThread,owner,publicState,reconnect,recover,register,stop,terminal,tool,upgrade} from './state.mjs';
 
 const [root,portString='8982',...dupe]=process.argv.slice(2),port=Number(portString);
 if(!path.isAbsolute(root??'')||!Number.isInteger(port)||port<1024||port>65535||dupe.length)
@@ -117,8 +117,8 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
    const f=files.get(p);
    if(f)return send(res,200,f[0],f[1]);
    if(p==='/health')return send(res,200,{ok:true,node:'master-live',loopback:true});
-   guard(p==='/owner/state'&&eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
-   refresh();return send(res,200,publicState(ledger));
+   guard(['/owner/state','/owner/mobile-agents'].includes(p)&&eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
+   refresh();return send(res,200,p==='/owner/mobile-agents'?mobileAgents(ledger):publicState(ledger));
   }
   guard(m==='POST'&&!u.search,405,'Method not allowed');
   const local=p.startsWith('/private/');
@@ -163,6 +163,8 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
   guard(eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
   guard(p.startsWith('/owner/'),404,'Unknown owner route');
   const command=p.slice('/owner/'.length);
+  if(command==='mobile-thread'){refresh();return send(res,200,mobileThread(ledger,a));}
+
   const isComposed=bundle&&a.composer===1;
   const expected=command==='answer'?'answer,attachments,composer,generation,questionId,seatId,slot':'attachments,composer,generation,requestId,seatId,slot,text';
   if(isComposed)guard(Object.keys(a).sort().join(',')===expected,422,'Invalid composer fields');

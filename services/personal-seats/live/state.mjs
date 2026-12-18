@@ -60,6 +60,28 @@ const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
 export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(visible),
  archive:s.seats.filter(x=>archivable(x)&&!x.archiveDeletedAt).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false,ownerProgress:null}))});
+const mobileSeat=x=>({id:x.id,slot:x.slot,generation:x.generation,title:x.title??x.label,state:x.state});
+export function mobileAgents(s){
+ return {agents:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(mobileSeat)};
+}
+export function mobileThread(s,a){
+ if(Object.keys(a).sort().join(',')!=='generation,seatId,slot')bad(422,'Expected exact Dots seat tuple');
+ const x=seat(s,a.seatId);
+ if(!active(x)||x.slot!==a.slot||x.generation!==a.generation)bad(409,'Dots seat changed; choose it again');
+ const pending=x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null;
+ const messages=[];let bytes=0;
+ for(let i=x.messages.length-1;i>=0&&messages.length<60;i--){
+  const {id,role,kind,text,at}=x.messages[i];
+  const message={id,role,kind,text,at},n=Buffer.byteLength(JSON.stringify(message))+1;
+  if(bytes+n>52_000){
+   if(!messages.length)messages.push({...message,text:Array.from(text).slice(0,6500).join('')+'…'});
+   break;
+  }
+  messages.push(message);bytes+=n;
+ }
+ return {agent:mobileSeat(x),pending,canSteer:canSteer(x),ownerProgress:ownerProgress(x),
+  hasOlder:messages.length<x.messages.length,messages:messages.reverse()};
+}
 export function upgrade(old){
  if(old.version===2)return addSlots(old);
  if(old.version!==1||!Array.isArray(old.seats))bad(422,'Invalid transcript schema');

@@ -78,8 +78,8 @@ const page=html.replace('</head>',()=>'<style>'+css+'</style></head>').replace('
 const safe={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Opener-Policy':'same-origin'};
 const csp="sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'sha256-"+hash(script)+"'; style-src 'sha256-"+hash(css)+"'; worker-src blob:; img-src blob:; connect-src https://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const jsonCors={'Access-Control-Allow-Origin':'null','Vary':'Origin'};
-const api=new Set(['login','logout','state','answer','steer','delete-steer','delete-archive','close']);
-const postOnly=new Set(['login','logout','answer','steer','delete-steer','delete-archive','close']);
+const api=new Set(['login','logout','state','mobile-agents','mobile-thread','answer','steer','delete-steer','delete-archive','close']);
+const postOnly=new Set(['login','logout','mobile-thread','answer','steer','delete-steer','delete-archive','close']);
 const send=(res,n,body='',more={})=>{res.writeHead(n,{...safe,'Content-Type':'application/json; charset=utf-8',...more});res.end(body);};
 const deny=(res,n,msg,more)=>send(res,n,JSON.stringify({error:msg}),more);
 let innerSession='';
