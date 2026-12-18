@@ -1,6 +1,9 @@
 //! Compatibility storage seam for Neos. No network or live write path.
 
 pub mod api;
+pub mod catalog;
+pub mod lifecycle;
+pub mod uploads;
 pub mod views;
 pub mod worker;
 
@@ -699,5 +702,33 @@ mod tests {
         assert_eq!(data["seats"][0]["messages"][0]["text"], "done");
         assert_eq!(data["seats"][0]["reports"].as_array().unwrap().len(), 2);
         assert_eq!(data["seats"][0]["state"], "working");
+    }
+
+    #[test]
+    fn private_attachment_stage_cleanup_and_receipt() {
+        let dir = private();
+        let uploads = crate::uploads::Uploads::new(dir.path()).unwrap();
+        let batch = uploads
+            .stage(&json!([{"name":"a/b","data":"cHJpdmF0ZQ=="}]), 1000)
+            .unwrap();
+        let meta = batch.files()[0].clone();
+        let path = std::path::PathBuf::from(meta["localPath"].as_str().unwrap());
+        assert_eq!(meta["name"], "a_b");
+        assert_eq!(fs::read(&path).unwrap(), b"private");
+        #[cfg(unix)]
+        assert_eq!(path.metadata().unwrap().mode() & 0o077, 0);
+        drop(batch);
+        assert!(!path.exists());
+        let batch = uploads
+            .stage(&json!([{"name":"fixture","data":"QQ=="}]), 1000)
+            .unwrap();
+        let kept = batch.files()[0].clone();
+        batch.keep();
+        assert_eq!(fs::read(kept["localPath"].as_str().unwrap()).unwrap(), b"A");
+        uploads.remove(std::slice::from_ref(&kept)).unwrap();
+        assert!(!Path::new(kept["localPath"].as_str().unwrap()).exists());
+        assert!(uploads
+            .stage(&json!([{"name":"bad","data":"QQ"}]), 1000)
+            .is_err());
     }
 }

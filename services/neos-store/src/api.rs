@@ -24,7 +24,7 @@ fn fail<T>(status: u16, message: &'static str) -> Result<T> {
 fn now_field(v: &Value, key: &str) -> Option<i64> {
     v[key].as_i64()
 }
-fn terminal(v: &Value) -> bool {
+pub(crate) fn terminal(v: &Value) -> bool {
     matches!(
         v["status"].as_str(),
         Some("completed" | "failed" | "cancelled" | "requires_action")
@@ -66,7 +66,7 @@ fn finish(row: &mut Value, status: &str, now: i64) {
     row["status"] = status.into();
     row["finishedAt"] = now.into();
 }
-fn lease_match(j: &Value, x: &Value) -> bool {
+pub(crate) fn lease_match(j: &Value, x: &Value) -> bool {
     !j["lease"].is_null()
         && j["lease"]["seatId"] == x["id"]
         && j["lease"]["runId"] == x["run"]["id"]
@@ -78,7 +78,7 @@ fn current(x: &Value, now: i64) -> bool {
             .as_i64()
             .is_some_and(|t| now.saturating_sub(t) < HEARTBEAT)
 }
-fn ready(x: &Value, now: i64) -> bool {
+pub(crate) fn ready(x: &Value, now: i64) -> bool {
     x["mode"] == "api"
         && x["close"].is_null()
         && current(x, now)
@@ -198,6 +198,22 @@ fn sweep(tx: &Transaction<'_>, seats: &[Value], at: i64) -> Result<()> {
     }
     Ok(())
 }
+pub fn chat_mode_control(conn: &Connection, a: &Value) -> Result<Option<Value>> {
+    let seats = json_rows(
+        conn,
+        "SELECT payload FROM seats WHERE source='dot-worker' AND seat_id=?1",
+        a["seatId"].as_str(),
+    )?;
+    let x = worker(&seats, a)?;
+    if x["mode"] != "api" {
+        return Ok(None);
+    }
+    Ok(Some(
+        json!({"ok":true,"status":"api-mode","protocol":1,"pollAfterMs":3000,
+     "guidance":format!("If awaiting a personal question, pause that loop and use dot.ask-questions action api-poll with the same private seat and run. Use job.input and explicit job.context as the task, not the seat transcript. {} Publish only via dot.report api with responseId, leaseId, and kind completed, question, or failed. Use api-poll again as a safe cancellation checkpoint; when status is chat-mode resume the exact preserved personal question. Follow Close immediately.",GUIDANCE)}),
+    ))
+}
+
 fn parse_input(v: &Value) -> Option<String> {
     if let Some(v) = v.as_str() {
         return Some(v.into());

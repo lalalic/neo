@@ -89,3 +89,30 @@ installed service configuration. No live traffic should be routed to it.
 node services/neos-store/tests/http-smoke.mjs \
   "$PWD/target/debug/neos-store" "$PWD/target/debug/examples/neos-http"
 ```
+
+Worker registration, explicit Close, terminal confirmation, replacement,
+and same-worker recovery use fenced SQLite transactions in the candidate.
+The lifecycle differential fixture compares these operations against Node,
+including recovery of a saved answer and rejection of an older run.
+
+The actual Neos browser UI and Node path adapter can be tested with a
+synthetic Rust server. This covers uploads, skill selection, opaque sandbox,
+chat/API views, archive deletion and browser login/sign-out behavior, not
+the installed NeoX gateway or production worker permissions.
+
+```sh
+b="$PWD/target/debug"
+node services/neos-store/tests/lifecycle-parity.mjs "$b/neos-store" "$b/examples/chat-parity"
+NEO_DOTS_RUST_HTTP="$b/examples/neos-http" NEO_DOTS_RUST_STORE="$b/neos-store" \
+  node services/personal-seats/live/qa-central-adapter.mjs
+NEO_DOTS_RUST_HTTP="$b/examples/neos-http" NEO_DOTS_RUST_STORE="$b/neos-store" \
+  node services/personal-seats/live/qa-compose-chromium.mjs
+```
+
+The public-file and production gateway policies are unchanged. The fixture
+intentionally refuses production DB names and has no production key
+configuration. Remaining hard cutover gates: port the scoped Studio broker,
+legacy blocking waiter coexistence and restart policy; build a separately
+reviewed native service entry and signed installation path; rehearse
+single-writer cutover with tested post-write rollback/export and full
+synthetic NeoX parity. Do not put the fixture in a launch agent.

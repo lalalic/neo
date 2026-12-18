@@ -173,3 +173,177 @@ pub fn mobile_thread(conn: &Connection, a: &Value) -> Result<Value> {
         "hasOlder":messages.len()<available,"messages":messages}),
     )
 }
+
+fn safe_files(v: &Value) -> Value {
+    json!(v
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let mut row = serde_json::Map::new();
+            for field in ["name", "size", "expiresAt"] {
+                if let Some(value) = f.get(field) {
+                    row.insert(field.into(), value.clone());
+                }
+            }
+            Value::Object(row)
+        })
+        .collect::<Vec<_>>())
+}
+fn api_history(rows: &[Value], x: &Value, now: i64) -> Result<Value> {
+    let run = &x["run"]["id"];
+    let mut view = vec![];
+    let mut size = 2;
+    for j in rows
+        .iter()
+        .rev()
+        .filter(|j| {
+            j["viewSeatId"] == x["id"]
+                || (j["viewSeatId"].is_null()
+                    && (j["lease"]["seatId"] == x["id"]
+                        || (!run.is_null() && j["receipt"]["runId"] == *run)))
+        })
+        .take(15)
+    {
+        if j["finishedAt"]
+            .as_i64()
+            .is_some_and(|t| t != 0 && now.saturating_sub(t) >= 86_400_000)
+        {
+            continue;
+        }
+        let mut row = json!({"id":j["id"],"input":j["input"],"status":j["status"],"at":j["at"]});
+        if matches!(j["status"].as_str(), Some("completed" | "requires_action")) {
+            row["output"] = j["result"].clone();
+            row["finishedAt"] = j["finishedAt"].clone();
+        }
+        size += serde_json::to_vec(&row)?.len() + 1;
+        if size > 56000 {
+            break;
+        }
+        view.push(row);
+    }
+    view.reverse();
+    Ok(view.into())
+}
+fn web_seat(
+    conn: &Connection,
+    x: &Value,
+    archive: bool,
+    rows: &[Value],
+    now: i64,
+) -> Result<Value> {
+    let Some(id) = x["id"].as_str() else {
+        return Err(WorkerError::Reject(500, "Invalid seat record"));
+    };
+    let mut row = json!({"id":id,"title":x["title"],"state":if archive{Value::from("archived")}else{x["state"].clone()},
+        "slot":x["slot"],"generation":x["generation"]});
+    if let Some(v) = x.get("label") {
+        row["label"] = v.clone();
+    }
+    let is_api = !archive && x["mode"] == "api";
+    let pending = &x["pending"];
+    row["pending"] = if !archive && !is_api && pending["status"] == "waiting" {
+        json!({"id":pending["id"],"question":pending["question"]})
+    } else {
+        Value::Null
+    };
+    row["ownerProgress"] = if is_api {
+        Value::Null
+    } else {
+        owner_progress(conn, id, x)?
+    };
+    row["canSteer"] = (!archive
+        && !is_api
+        && x["close"].is_null()
+        && pending["status"] != "waiting"
+        && (x["state"] == "working"
+            || (x["state"] == "waiting" && pending["status"] == "answered")))
+        .into();
+    row["canContinueDirections"] = (x["mode"] != "api"
+        && x["close"].is_null()
+        && pending["polling"] == true
+        && pending["status"] == "waiting")
+        .into();
+    row["messages"] = if is_api {
+        json!([])
+    } else {
+        let mut out = json_rows(
+            conn,
+            &format!("SELECT m.payload {VISIBLE} ORDER BY m.ordinal"),
+            Some(id),
+        )?;
+        for message in &mut out {
+            if let Some(files) = message.get("files") {
+                message["files"] = safe_files(files);
+            }
+        }
+        out.into()
+    };
+    row["steerQueue"] = if archive || is_api {
+        json!([])
+    } else {
+        let source = json_rows(
+            conn,
+            "SELECT payload FROM directions WHERE seat_id=?1 ORDER BY ordinal",
+            Some(id),
+        )?;
+        json!(source.iter().filter(|v|v["ack"].is_null()&&v["removedAt"].is_null()).map(|v|json!({
+            "id":v["id"],"text":v["text"],"files":safe_files(&v["files"]),
+            "inFlight":!v["deliveredAt"].is_null()||pending["continueSteerIds"].as_array().is_some_and(|a|a.contains(&v["id"]))
+        })).collect::<Vec<_>>())
+    };
+    if !archive {
+        let claimed = rows.iter().find(|j| crate::api::lease_match(j, x));
+        row["mode"] = if is_api { "api" } else { "chat" }.into();
+        row["draining"] = (x["apiDrain"] == true).into();
+        row["apiRequest"] = claimed.map_or(Value::Null, |j| j["id"].clone());
+        row["apiStatus"] = if is_api {
+            Value::from(match claimed {
+                Some(j) => {
+                    if crate::api::terminal(j) {
+                        "stopping"
+                    } else {
+                        "working"
+                    }
+                }
+                None => {
+                    if crate::api::ready(x, now) {
+                        "idle"
+                    } else {
+                        "offline"
+                    }
+                }
+            })
+        } else {
+            Value::Null
+        };
+        if is_api {
+            row["apiHistory"] = api_history(rows, x, now)?;
+        }
+    }
+    Ok(row)
+}
+
+/// Compatibility snapshot for the existing web UI. It has the same
+/// transcript visibility rules, with no worker capabilities or private paths.
+pub fn owner_state(conn: &Connection, now: i64) -> Result<Value> {
+    let seats = json_rows(conn, "SELECT payload FROM seats ORDER BY ordinal", None)?;
+    let rows = json_rows(
+        conn,
+        "SELECT payload FROM api_responses ORDER BY ordinal",
+        None,
+    )?;
+    let mut current = Vec::new();
+    let mut archive = Vec::new();
+    for s in seats {
+        if active(&s) {
+            current.push(web_seat(conn, &s, false, &rows, now)?);
+        } else if !matches!(s["state"].as_str(), Some("candidate" | "failed-candidate"))
+            && s["archiveDeletedAt"].is_null()
+        {
+            archive.push(web_seat(conn, &s, true, &rows, now)?);
+        }
+    }
+    current.sort_by_key(|s| s["slot"].as_u64().unwrap_or_default());
+    Ok(json!({"capacity":5,"seats":current,"archive":archive,"skills":[],"skillDescriptions":{}}))
+}

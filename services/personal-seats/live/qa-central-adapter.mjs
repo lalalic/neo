@@ -10,6 +10,7 @@ import http from 'node:http';
 import https from 'node:https';
 import {createHash,createPublicKey,randomBytes} from 'node:crypto';
 import {execFileSync,spawn} from 'node:child_process';
+import {createInterface} from 'node:readline';
 
 const root=await fs.mkdtemp(path.join(os.tmpdir(),'neo-central-adapter-')), state=path.join(root,'state');
 const priv=path.join(root,'private'), keyPath=path.join(priv,'upstream'), children=[];
@@ -24,8 +25,32 @@ const trace=[];
 try{
  await fs.mkdir(priv,{mode:0o700});const key=native?await fs.readFile(process.env.NEO_DOTS_PRIVATE_UPSTREAM,'utf8'):randomBytes(32).toString('hex'),cap=randomBytes(32).toString('hex');
  await fs.writeFile(keyPath,key,{mode:0o600});
- const backend=await port(),adapter=native?Number(process.env.NEO_DOTS_ADAPTER_PORT):await port(),origin='http://127.0.0.1:'+backend;
- start(process.execPath,[src('./server.mjs'),state,String(backend)]);
+ const rustFixture=process.env.NEO_DOTS_RUST_HTTP;
+ let backend;
+ if(rustFixture){
+  assert.ok(!native,'Rust compatibility fixture cannot bind a native production gateway');
+  assert.ok(process.env.NEO_DOTS_RUST_STORE,'Rust importer path required');
+  const ownerState=await fs.realpath(root);
+  await fs.mkdir(state,{mode:0o700});
+  const legacy=path.join(ownerState,'fixture-history.json'), db=path.join(ownerState,'synthetic-parity.db');
+  await fs.writeFile(legacy,JSON.stringify({version:2,seats:[]}),{mode:0o600});
+  execFileSync(process.env.NEO_DOTS_RUST_STORE,['import',legacy,db],{stdio:'ignore'});
+  const child=spawn(rustFixture,[db],{detached:true,stdio:['ignore','pipe','inherit']});
+  children.push(child);
+  const reader=createInterface({input:child.stdout});
+  let ready;
+  try{
+   ready=await Promise.race([once(reader,'line'),once(child,'exit').then(()=>{throw Error('Rust fixture exited early');})]);
+  }finally{reader.close();}
+  const proof=JSON.parse(ready[0]);
+  backend=Number(new URL(proof.origin).port);
+  await fs.writeFile(path.join(state,'bridge.key'),proof.bridge,{mode:0o600});
+  await fs.writeFile(path.join(state,'owner.key'),proof.owner,{mode:0o600});
+ }else{
+  backend=await port();
+  start(process.execPath,[src('./server.mjs'),state,String(backend)]);
+ }
+ const adapter=native?Number(process.env.NEO_DOTS_ADAPTER_PORT):await port(),origin='http://127.0.0.1:'+backend;
  await until(async()=> (await fetch(origin+'/health')).ok);
  const bridge=await fs.readFile(path.join(state,'bridge.key'),'utf8');
  const seeded=await fetch(origin+'/private/register',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},body:JSON.stringify({requestId:'central-seed',workers:Array.from({length:5},(_,i)=>({label:'Fixture '+(i+1),worker:'/root/central_fixture_'+i}))})});

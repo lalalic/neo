@@ -11,6 +11,7 @@ import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import assert from 'node:assert/strict';
 import {codeStore} from './path-code.mjs';
+import {DatabaseSync} from 'node:sqlite';
 const d=await fs.mkdtemp(path.join(os.tmpdir(),'dots-path-test-')),priv=path.join(d,'priv'),state=path.join(d,'state');
 await fs.mkdir(priv,{mode:0o700});
 const wait=ms=>new Promise(r=>setTimeout(r,ms)), children=[];
@@ -22,12 +23,36 @@ const hostname='my.neo.qili2.com',key=path.join(d,'ssl.key'),cert=path.join(d,'s
 let front,ws;
 try{
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN='+hostname],{stdio:'ignore'});
- const p=await port(),n=await port(),master='http://127.0.0.1:'+p;
+ const n=await port();let p,db;
  const testSkill=path.join(d,'catalog','SKILL.md'),skillCLI=path.join(d,'neo-skill-fixture');
  await fs.mkdir(path.dirname(testSkill),{mode:0o700});
  await fs.writeFile(testSkill,'# Fixture skill\n',{mode:0o600});
  await fs.writeFile(skillCLI,`#!${process.execPath}\nif(process.argv.slice(2).join(' ')!=='skill list')process.exit(1);\nconsole.log(${JSON.stringify(JSON.stringify([{name:'design-fixture',path:testSkill,description:'Review the demo storyboard. This detail is not needed in the picker.'}]))});\n`,{mode:0o700});
- run(process.execPath,[source('./server.mjs'),state,String(p)],{...process.env,NEO_DOTS_SKILL_CLI:skillCLI});
+ const rustFixture=process.env.NEO_DOTS_RUST_HTTP;
+ if(rustFixture){
+  assert.ok(process.env.NEO_DOTS_RUST_STORE,'Rust importer path required');
+  await fs.mkdir(state,{mode:0o700});
+  const real=await fs.realpath(state);
+  const legacy=path.join(real,'fixture-history.json'), catalog=path.join(real,'synthetic-skills.json');
+  db=path.join(real,'synthetic-parity.db');
+  await fs.writeFile(legacy,JSON.stringify({version:2,seats:[]}),{mode:0o600});
+  await fs.writeFile(catalog,JSON.stringify([{name:'design-fixture',path:testSkill,description:'Review the demo storyboard. This detail is not needed in the picker.'}]),{mode:0o600});
+  execFileSync(process.env.NEO_DOTS_RUST_STORE,['import',legacy,db],{stdio:'ignore'});
+  const child=spawn(rustFixture,[db],{detached:true,stdio:['ignore','pipe','inherit'],env:{...process.env,NEOS_SYNTHETIC_CATALOG:catalog}});
+  children.push(child);
+  const reader=createInterface({input:child.stdout});
+  let ready;
+  try{ready=await Promise.race([once(reader,'line'),once(child,'exit').then(()=>{throw Error('Rust composer fixture exited early');})]);}
+  finally{reader.close();}
+  const proof=JSON.parse(ready[0]);
+  p=Number(new URL(proof.origin).port);
+  await fs.writeFile(path.join(state,'bridge.key'),proof.bridge,{mode:0o600});
+  await fs.writeFile(path.join(state,'owner.key'),proof.owner,{mode:0o600});
+ }else{
+  p=await port();
+  run(process.execPath,[source('./server.mjs'),state,String(p)],{...process.env,NEO_DOTS_SKILL_CLI:skillCLI});
+ }
+ const master='http://127.0.0.1:'+p;
  await until(async()=> (await fetch(master+'/health')).ok);
  const code=codeStore(priv).mint();
  run(process.execPath,[source('./path-server.mjs'),priv,state,String(n),String(p)]);
@@ -215,7 +240,17 @@ try{
  await bridgeCall('dot.report',{seatId,runId,requestId:'incoming-up',text:'Incoming report while reading'});
  await until(()=>js("document.querySelector('#transcript').innerText.includes('Incoming report while reading')"));
  assert.equal(await js("document.querySelector('#transcript').scrollTop"),115);
- const ledger=async()=>JSON.parse(await fs.readFile(path.join(state,'history.json'),'utf8')).seats[0];
+ const ledger=async()=>{
+  if(!db)return JSON.parse(await fs.readFile(path.join(state,'history.json'),'utf8')).seats[0];
+  const conn=new DatabaseSync(db,{readOnly:true});
+  try{
+   const row=JSON.parse(conn.prepare('SELECT payload FROM seats WHERE seat_id=?').get(seatId).payload);
+   for(const [key,table] of [['questions','questions'],['messages','messages'],['steers','directions']]){
+    row[key]=conn.prepare('SELECT payload FROM '+table+' WHERE seat_id=? ORDER BY ordinal').all(seatId).map(r=>JSON.parse(r.payload));
+   }
+   return row;
+  }finally{conn.close();}
+ };
  const enter=async(modifiers=0)=>{const p={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:36,modifiers};await cdp('Input.dispatchKeyEvent',{...p,type:'keyDown',text:'\r',unmodifiedText:'\r'});await cdp('Input.dispatchKeyEvent',{...p,type:'keyUp'});};
  const focus=()=>js("document.querySelector('#prompt').focus()");
  await focus();await cdp('Input.insertText',{text:'Line one'});await enter(8);await cdp('Input.insertText',{text:'Line two'});

@@ -1,6 +1,9 @@
 //! Synthetic-only loopback compatibility server. Never run against live state.
+use neo_neos_store::catalog::Catalog;
 use neo_neos_store::{
-    api, views,
+    api, lifecycle,
+    uploads::Uploads,
+    views,
     worker::{self, WorkerError},
 };
 use rusqlite::{Connection, OpenFlags};
@@ -40,8 +43,34 @@ struct Fixture {
     owner: String,
     bridge: String,
     session: String,
+    uploads: Uploads,
+    catalog: Catalog,
 }
 impl Fixture {
+    fn asset(&self, r: &Request) -> Option<(&'static str, &'static str)> {
+        if r.method() != &Method::Get
+            || header(r, "Host") != Some(&self.host)
+            || !r.remote_addr().is_some_and(|addr| addr.ip().is_loopback())
+        {
+            return None;
+        }
+        let html = include_str!("../../personal-seats/live/index.html");
+        let js = concat!(
+            include_str!("../../personal-seats/live/rich.bundle.js"),
+            "\n",
+            include_str!("../../personal-seats/live/locale.js"),
+            "\n",
+            include_str!("../../personal-seats/live/app.js")
+        );
+        let css = include_str!("../../personal-seats/web/app.css");
+        match r.url() {
+            "/" | "/?node=master-live" => Some(("text/html; charset=utf-8", html)),
+            "/app.js" => Some(("text/javascript; charset=utf-8", js)),
+            "/app.css" => Some(("text/css; charset=utf-8", css)),
+            _ => None,
+        }
+    }
+
     fn serve(&mut self, r: &mut Request) -> (u16, Value) {
         if !r
             .remote_addr()
@@ -56,6 +85,19 @@ impl Fixture {
         if r.method() == &Method::Get {
             return match route.as_str() {
                 "/health" => (200, json!({"ok":true,"node":"fixture","loopback":true})),
+                "/owner/state" if seat_auth => {
+                    let at = SystemTime::now()
+                        .duration_since(UNIX_EPOCH)
+                        .unwrap_or_default()
+                        .as_millis() as i64;
+                    convert(views::owner_state(&self.db, at).map(|mut view| {
+                        let catalog = self.catalog.public();
+                        view["skills"] = catalog["skills"].clone();
+                        view["skillDescriptions"] = catalog["skillDescriptions"].clone();
+                        view
+                    }))
+                }
+                "/owner/state" => reject(401, "Owner sign-in required"),
                 "/owner/mobile-agents" if seat_auth => convert(views::mobile_agents(&self.db)),
                 "/owner/mobile-agents" => reject(401, "Owner sign-in required"),
                 _ => reject(404, "Unknown route"),
@@ -64,7 +106,7 @@ impl Fixture {
         if r.method() != &Method::Post || route.contains('?') {
             return reject(405, "Method not allowed");
         }
-        if route == "/private/tool" {
+        if route.starts_with("/private/") {
             if r.headers().iter().any(|h| h.field.equiv("Origin"))
                 || !header(r, "Authorization")
                     .is_some_and(|value| constant(value, &format!("Dot {}", self.bridge)))
@@ -82,14 +124,23 @@ impl Fixture {
         if header(r, "Content-Type") != Some("application/json") {
             return reject(422, "Expected JSON");
         }
-        if r.body_length().is_none_or(|len| len > 131072) {
+        let max = if matches!(route.as_str(), "/owner/answer" | "/owner/steer") {
+            14_050_000
+        } else {
+            131072
+        };
+        if r.body_length().is_none_or(|len| len > max) {
             return reject(413, "Fixture body too large");
         }
         let mut bytes = vec![];
-        if r.as_reader().take(131073).read_to_end(&mut bytes).is_err() {
+        if r.as_reader()
+            .take(max as u64 + 1)
+            .read_to_end(&mut bytes)
+            .is_err()
+        {
             return reject(422, "Invalid request body");
         }
-        if bytes.len() > 131072 {
+        if bytes.len() > max {
             return reject(413, "Fixture body too large");
         }
         let body: Value = match serde_json::from_slice::<Value>(&bytes) {
@@ -110,8 +161,60 @@ impl Fixture {
                 }
                 (200, json!({"session":self.session}))
             }
-            "/owner/answer" => convert(worker::owner_text(&mut self.db, "answer", &body, now)),
-            "/owner/steer" => convert(worker::owner_text(&mut self.db, "steer", &body, now)),
+            "/owner/answer" | "/owner/steer" => {
+                let command = route.trim_start_matches("/owner/");
+                if body["composer"] == 1 {
+                    match self.uploads.stage(&body["attachments"], now) {
+                        Ok(batch) => {
+                            let field = if command == "answer" {
+                                "answer"
+                            } else {
+                                "text"
+                            };
+                            let directive = body[field]
+                                .as_str()
+                                .and_then(|text| self.catalog.expand(text));
+                            let result = worker::owner_composed(
+                                &mut self.db,
+                                command,
+                                &body,
+                                batch.files(),
+                                directive.as_deref(),
+                                now,
+                            );
+                            if result.as_ref().is_ok_and(|out| out["duplicate"] != true) {
+                                batch.keep();
+                            }
+                            convert(result)
+                        }
+                        Err(err) => convert(Err(err)),
+                    }
+                } else if command == "answer" && body.get("steerIds").is_some() {
+                    convert(worker::continue_with_directions(&mut self.db, &body, now))
+                } else {
+                    convert(worker::owner_text(&mut self.db, command, &body, now))
+                }
+            }
+            "/owner/delete-steer" => match worker::delete_steer(&mut self.db, &body, now) {
+                Ok((value, files)) => match self.uploads.remove(&files) {
+                    Ok(()) => (200, value),
+                    Err(err) => convert(Err(err)),
+                },
+                Err(err) => convert(Err(err)),
+            },
+            "/owner/delete-archive" => match lifecycle::delete_archive(&mut self.db, &body, now) {
+                Ok((value, files)) => match self.uploads.remove(&files) {
+                    Ok(()) => (200, value),
+                    Err(err) => convert(Err(err)),
+                },
+                Err(err) => convert(Err(err)),
+            },
+            "/owner/close" => convert(lifecycle::close(&mut self.db, &body, now)),
+            "/private/register" => convert(lifecycle::register(&mut self.db, &body, now)),
+            "/private/intents" => convert(lifecycle::intents(&self.db)),
+            "/private/stop" => convert(lifecycle::stop(&mut self.db, &body, now)),
+            "/private/terminal" => convert(lifecycle::terminal(&mut self.db, &body, now)),
+            "/private/recover" => convert(lifecycle::recover(&mut self.db, &body, now)),
             "/owner/mode" => convert(api::switch_mode(&mut self.db, &body, now)),
             "/owner/mobile-thread" => convert(views::mobile_thread(&self.db, &body)),
             "/owner/model" => match api::model_request(&mut self.db, &body, now) {
@@ -120,12 +223,27 @@ impl Fixture {
             },
             "/private/tool" => {
                 let a = &body["arguments"];
+                match lifecycle::tool_control(&mut self.db, &body["name"], a, now) {
+                    Ok(Some(output)) => return (200, output),
+                    Err(err) => return convert(Err(err)),
+                    Ok(None) => {}
+                }
+                if !(a["action"] == "api-poll" || a.get("api").is_some()) {
+                    match api::chat_mode_control(&self.db, a) {
+                        Ok(Some(output)) => return (200, output),
+                        Err(err) => return convert(Err(err)),
+                        Ok(None) => {}
+                    }
+                }
                 let res = match (body["name"].as_str(), a["action"].as_str()) {
                     (Some("dot.ask-questions"), Some("open")) => {
                         worker::open_question(&mut self.db, a, now)
                     }
                     (Some("dot.ask-questions"), Some("poll" | "ack")) => {
                         worker::poll_question(&mut self.db, a, now)
+                    }
+                    (Some("dot.ask-questions"), Some("steer-poll" | "steer-ack")) => {
+                        worker::poll_steer(&mut self.db, a, now)
                     }
                     (Some("dot.ask-questions"), Some("api-poll")) => {
                         api::worker_poll(&mut self.db, a, now)
@@ -165,7 +283,27 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     db.execute_batch("PRAGMA foreign_keys=ON;")?;
     let server = Server::http("127.0.0.1:0")?;
     let host = server.server_addr().to_string();
+    let folder = test_db
+        .parent()
+        .ok_or("isolated database parent required")?
+        .join("uploads");
+    let mut builder = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        builder.mode(0o700);
+    }
+    match builder.create(&folder) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) => return Err(e.into()),
+    }
     let mut fixture = Fixture {
+        uploads: Uploads::new(&folder)?,
+        catalog: match std::env::var_os("NEOS_SYNTHETIC_CATALOG") {
+            Some(path) => Catalog::from_listing(&serde_json::from_slice(&std::fs::read(path)?)?),
+            None => Catalog::default(),
+        },
         origin: format!("http://{host}"),
         host,
         db,
@@ -179,6 +317,16 @@ fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         json!({"origin":fixture.origin,"owner":fixture.owner,"bridge":fixture.bridge})
     );
     for mut request in server.incoming_requests() {
+        if let Some((mime, body)) = fixture.asset(&request) {
+            let reply=Response::from_string(body)
+                .with_header(Header::from_bytes("Content-Type",mime).expect("fixed type"))
+                .with_header(Header::from_bytes("Cache-Control","no-store").expect("fixed header"))
+                .with_header(Header::from_bytes("X-Content-Type-Options","nosniff").expect("fixed header"))
+                .with_header(Header::from_bytes("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'").expect("fixed policy"));
+            let _ = request.respond(reply);
+            continue;
+        }
+
         let (status, body) = fixture.serve(&mut request);
         let reply = Response::from_string(body.to_string())
             .with_status_code(StatusCode(status))

@@ -1,7 +1,7 @@
 //! Test adapter for comparing the native storage operations to the Node contract.
 //! Never wire this to an ingress or to a production database.
 use neo_neos_store::{
-    api,
+    api, lifecycle,
     worker::{self, WorkerError},
 };
 use rusqlite::{Connection, OpenFlags};
@@ -38,6 +38,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         let result = match operation {
+            Some("register") => lifecycle::register(&mut db, a, at),
+            Some("stop") => lifecycle::stop(&mut db, a, at),
+            Some("terminal") => lifecycle::terminal(&mut db, a, at),
+            Some("recover") => lifecycle::recover(&mut db, a, at),
+            Some("close") => lifecycle::close(&mut db, a, at),
+            Some("delete-archive") => {
+                lifecycle::delete_archive(&mut db, a, at).map(|(result, _)| result)
+            }
+            Some("intents") => lifecycle::intents(&db),
+            Some("life") => lifecycle::tool_control(&mut db, &a["name"], &a["args"], at)
+                .and_then(|out| out.ok_or(WorkerError::Reject(404, "Not a lifecycle control"))),
             Some("mode") => api::switch_mode(&mut db, a, at),
             Some("api-poll") => api::worker_poll(&mut db, a, at),
             Some("api-report") => api::worker_report(&mut db, a, at),

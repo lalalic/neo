@@ -205,7 +205,7 @@ fn active_worker(tx: &rusqlite::Transaction<'_>, seat: &str, run: &str) -> Worke
     Ok(s)
 }
 
-fn expired(s: &Value, now: i64) -> bool {
+pub(crate) fn expired(s: &Value, now: i64) -> bool {
     !s["run"]["durable"].as_bool().unwrap_or(false)
         && s["run"]["expiresAt"].as_i64().is_some_and(|at| at <= now)
 }
@@ -231,7 +231,7 @@ fn persist_current_question(
     Ok(())
 }
 
-fn request_key(value: &Value) -> Option<&str> {
+pub(crate) fn request_key(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| {
         !s.is_empty()
             && s.len() <= 96
@@ -239,7 +239,7 @@ fn request_key(value: &Value) -> Option<&str> {
                 .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
     })
 }
-fn field_id<'a>(value: &'a Value, reason: &'static str) -> WorkerResult<&'a str> {
+pub(crate) fn field_id<'a>(value: &'a Value, reason: &'static str) -> WorkerResult<&'a str> {
     value
         .as_str()
         .filter(|s| hex(s))
@@ -733,4 +733,429 @@ pub fn owner_text(
     };
     tx.commit()?;
     Ok(value)
+}
+
+/// Browser composer path. The gateway authenticates the owner and stages
+/// bytes first; this transaction stores only the staged private metadata.
+pub fn owner_composed(
+    conn: &mut Connection,
+    command: &str,
+    args: &Value,
+    files: &[Value],
+    directive: Option<&str>,
+    now: i64,
+) -> WorkerResult<Value> {
+    use sha2::{Digest, Sha256};
+    let Some(a) = args.as_object() else {
+        return bad(422, "Expected JSON object");
+    };
+    let expected: &[&str] = match command {
+        "answer" => &[
+            "answer",
+            "attachments",
+            "composer",
+            "generation",
+            "questionId",
+            "seatId",
+            "slot",
+        ],
+        "steer" if a.contains_key("forQuestionId") => &[
+            "attachments",
+            "composer",
+            "forQuestionId",
+            "generation",
+            "requestId",
+            "seatId",
+            "slot",
+            "text",
+        ],
+        "steer" => &[
+            "attachments",
+            "composer",
+            "generation",
+            "requestId",
+            "seatId",
+            "slot",
+            "text",
+        ],
+        _ => return bad(404, "Unknown owner operation"),
+    };
+    if a.len() != expected.len()
+        || !expected.iter().all(|key| a.contains_key(*key))
+        || args["composer"] != 1
+    {
+        return bad(422, "Invalid composer fields");
+    }
+    let seat = field_id(&args["seatId"], "Invalid seatId")?;
+    let key = if command == "answer" {
+        "answer"
+    } else {
+        "text"
+    };
+    let failure = if command == "answer" {
+        "Invalid answer"
+    } else {
+        "Invalid steering message"
+    };
+    let text = args[key]
+        .as_str()
+        .filter(|t| t.len() <= 16000 && (!t.trim_matches(js_trim).is_empty() || !files.is_empty()))
+        .ok_or(WorkerError::Reject(422, failure))?;
+    let fingerprints: Vec<_> = files
+        .iter()
+        .map(|f| json!({"name":f["name"],"size":f["size"],"sha256":f["sha256"]}))
+        .collect();
+    let digest = format!(
+        "{:x}",
+        Sha256::digest(serde_json::to_vec(&json!([text, fingerprints]))?)
+    );
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut x = owner_seat(&tx, seat)?;
+    if !scoped(&x, args) {
+        return bad(
+            409,
+            if command == "answer" {
+                "Answer requires the current worker generation"
+            } else {
+                "Steering requires the current non-closing worker"
+            },
+        );
+    }
+    let value = if command == "answer" {
+        let qid = field_id(&args["questionId"], "Invalid questionId")?;
+        let raw = tx
+            .query_row::<String, _, _>(
+                "SELECT payload FROM questions WHERE seat_id=?1 AND id=?2",
+                params![seat, qid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(WorkerError::Reject(
+                409,
+                "This question is no longer current",
+            ))?;
+        let mut q: Value = serde_json::from_str(&raw)?;
+        if q["status"] == "answered"
+            && q.get("typedAnswer").unwrap_or(&q["result"]["answer"]) == text
+            && q["answerFingerprint"] == digest
+        {
+            return Ok(json!({"answered":true,"duplicate":true,"canSteer":can_steer(&x)}));
+        }
+        if x["pending"]["id"] != qid || q["status"] != "waiting" || x["state"] == "closed" {
+            return bad(409, "This question is closed or no longer current");
+        }
+        room_for_message(&tx, seat, 500)?;
+        let mut message = json!({"id":new_id()?,"role":"user","kind":"answer","text":text,"questionId":qid,"at":timestamp(now)?});
+        if !files.is_empty() {
+            message["files"] = json!(files);
+        }
+        add_owner_message(&tx, seat, &message)?;
+        q["status"] = "answered".into();
+        if directive.is_some() {
+            q["typedAnswer"] = text.into();
+        }
+        q["answerFingerprint"] = digest.into();
+        q["result"] = json!({"ok":true,"action":"dot.ask-questions","seatId":seat,"questionId":qid,"requestId":q["requestId"],
+            "status":"answered","answer":directive.unwrap_or(text),"openedAt":q["openedAt"],"settledAt":now,
+            "waitedMs":now.saturating_sub(q["openedAt"].as_i64().unwrap_or(now))});
+        if !files.is_empty() {
+            q["result"]["files"] = json!(files);
+        }
+        persist_current_question(&tx, seat, &mut x, q)?;
+        json!({"answered":true,"canSteer":can_steer(&x)})
+    } else {
+        let rid =
+            request_key(&args["requestId"]).ok_or(WorkerError::Reject(422, "Invalid requestId"))?;
+        let mut unread = Vec::new();
+        for row in crate::json_rows(
+            &tx,
+            "SELECT payload FROM directions WHERE seat_id=?1 ORDER BY ordinal",
+            Some(seat),
+        )? {
+            if row["requestId"] == rid {
+                if row["fingerprint"] != digest {
+                    return bad(409, "Direction retry does not match the original");
+                }
+                return Ok(
+                    json!({"ok":true,"steerId":row["id"],"duplicate":true,"removed":!row["removedAt"].is_null()}),
+                );
+            }
+            if row["ack"].is_null() && row["removedAt"].is_null() {
+                unread.push(
+                    row.get("workerText")
+                        .filter(|v| !v.is_null())
+                        .unwrap_or(&row["text"])
+                        .clone(),
+                );
+            }
+        }
+        let pending = &x["pending"];
+        let queue_for_question = a.contains_key("forQuestionId")
+            && pending["polling"] == true
+            && pending["status"] == "waiting"
+            && pending["id"] == args["forQuestionId"];
+        if if a.contains_key("forQuestionId") {
+            !queue_for_question
+        } else {
+            !can_steer(&x)
+        } {
+            return bad(
+                409,
+                "Composer changed; review the current question before sending",
+            );
+        }
+        room_for_message(
+            &tx,
+            seat,
+            if pending["status"] == "waiting" {
+                499
+            } else {
+                500
+            },
+        )?;
+        unread.push(directive.unwrap_or(text).into());
+        if serde_json::to_vec(&unread)?.len() > 24000 {
+            return bad(
+                409,
+                "Pending directions are full; wait for the worker to pick them up",
+            );
+        }
+        let id = new_id()?;
+        let mut row =
+            json!({"id":id,"requestId":rid,"text":text,"recordedAt":now,"fingerprint":digest});
+        let mut message = json!({"id":new_id()?,"role":"user","kind":"steer","text":text,"steerId":id,"at":timestamp(now)?});
+        if let Some(d) = directive {
+            row["workerText"] = d.into();
+        }
+        if !files.is_empty() {
+            row["files"] = json!(files);
+            message["files"] = json!(files);
+        }
+        add_owner_message(&tx, seat, &message)?;
+        tx.execute("INSERT INTO directions SELECT ?1,COALESCE(MAX(ordinal)+1,0),?2,?3 FROM directions WHERE seat_id=?1",
+            params![seat,id,serde_json::to_string(&row)?])?;
+        tx.execute(
+            "UPDATE seats SET array_flags=array_flags | 5 WHERE seat_id=?1",
+            [seat],
+        )?;
+        json!({"ok":true,"steerId":id,"duplicate":false})
+    };
+    tx.commit()?;
+    Ok(value)
+}
+
+/// Explicit owner action accepting the current ordered steer batch as the
+/// reply. It does not convert instructions into authorization.
+pub fn continue_with_directions(conn: &mut Connection, a: &Value, now: i64) -> WorkerResult<Value> {
+    let expected = ["generation", "questionId", "seatId", "slot", "steerIds"];
+    if !a
+        .as_object()
+        .is_some_and(|m| m.len() == 5 && expected.iter().all(|k| m.contains_key(*k)))
+    {
+        return bad(
+            409,
+            "Continue requires the current question and queued directions",
+        );
+    }
+    let seat = field_id(&a["seatId"], "Invalid seatId")?;
+    let qid = field_id(&a["questionId"], "Invalid questionId")?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut x = owner_seat(&tx, seat)?;
+    let mut q = x["pending"].clone();
+    if !scoped(&x, a)
+        || q["id"] != qid
+        || q["polling"] != true
+        || a["steerIds"]
+            .as_array()
+            .is_none_or(|ids| ids.is_empty() || ids.len() > 500)
+    {
+        return bad(
+            409,
+            "Continue requires the current question and queued directions",
+        );
+    }
+    if q["status"] == "answered" && q["continueSteerIds"] == a["steerIds"] {
+        return Ok(json!({"answered":true,"duplicate":true,"canSteer":can_steer(&x)}));
+    }
+    let queue: Vec<_> = crate::json_rows(
+        &tx,
+        "SELECT payload FROM directions WHERE seat_id=?1 ORDER BY ordinal",
+        Some(seat),
+    )?
+    .into_iter()
+    .filter(|d| d["deliveredAt"].is_null() && d["ack"].is_null() && d["removedAt"].is_null())
+    .map(|d| d["id"].clone())
+    .collect();
+    if q["status"] != "waiting" || a["steerIds"] != Value::Array(queue) {
+        return bad(
+            409,
+            "Question or directions changed; refresh before continuing",
+        );
+    }
+    room_for_message(&tx, seat, 500)?;
+    let text="Continue with my queued directions. If they do not answer your question, ask again. This is not consent or approval for any action.";
+    let msg = json!({"id":new_id()?,"role":"user","kind":"answer","text":text,"questionId":qid,"at":timestamp(now)?});
+    add_owner_message(&tx, seat, &msg)?;
+    q["status"] = "answered".into();
+    q["continueSteerIds"] = a["steerIds"].clone();
+    q["result"] = json!({"ok":true,"action":"dot.ask-questions","seatId":seat,"questionId":qid,
+        "requestId":q["requestId"],"status":"answered","answer":text,"openedAt":q["openedAt"],"settledAt":now,
+        "waitedMs":now.saturating_sub(q["openedAt"].as_i64().unwrap_or(now))});
+    persist_current_question(&tx, seat, &mut x, q)?;
+    tx.commit()?;
+    Ok(json!({"answered":true}))
+}
+
+pub fn poll_steer(conn: &mut Connection, a: &Value, at: i64) -> WorkerResult<Value> {
+    let ack = a["action"] == "steer-ack";
+    let fields: &[&str] = if ack {
+        &["action", "requestId", "runId", "seatId", "steerId"]
+    } else {
+        &["action", "requestId", "runId", "seatId"]
+    };
+    if !(ack || a["action"] == "steer-poll")
+        || !a
+            .as_object()
+            .is_some_and(|m| m.len() == fields.len() && fields.iter().all(|k| m.contains_key(*k)))
+    {
+        return bad(422, "Invalid steering control fields");
+    }
+    let seat = field_id(&a["seatId"], "Invalid seatId")?;
+    let run = field_id(&a["runId"], "Invalid runId")?;
+    let rid = request_key(&a["requestId"]).ok_or(WorkerError::Reject(422, "Invalid requestId"))?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let s = active_worker(&tx, seat, run)?;
+    if !matches!(
+        s["state"].as_str(),
+        Some("working" | "waiting" | "disconnected")
+    ) || expired(&s, at)
+    {
+        return bad(409, "Worker is not active");
+    }
+    let q = &s["pending"];
+    if q["status"] == "waiting"
+        || (q["polling"] == true && q["status"] == "answered" && q["pollAck"].is_null())
+    {
+        if ack {
+            return bad(409, "Acknowledge these directions with the answer");
+        }
+        return Ok(json!({"ok":true,"status":"deferred"}));
+    }
+    let next=tx.query_row::<String,_,_>(
+        "SELECT payload FROM directions WHERE seat_id=?1 AND json_extract(payload,'$.ack') IS NULL AND json_extract(payload,'$.removedAt') IS NULL ORDER BY ordinal LIMIT 1",
+        [seat],|r|r.get(0)).optional()?.map(|raw|serde_json::from_str::<Value>(&raw)).transpose()?;
+    let out = if !ack {
+        if let Some(mut d) = next {
+            if d["deliveredAt"].is_null() {
+                d["deliveredAt"] = at.into();
+                tx.execute(
+                    "UPDATE directions SET payload=?1 WHERE seat_id=?2 AND id=?3",
+                    params![serde_json::to_string(&d)?, seat, d["id"].as_str()],
+                )?;
+            }
+            json!({"ok":true,"status":"steer","steer":expose_direction(&d)})
+        } else {
+            json!({"ok":true,"status":"empty"})
+        }
+    } else {
+        let id = field_id(&a["steerId"], "Invalid steerId")?;
+        let mut d: Value = serde_json::from_str(
+            &tx.query_row::<String, _, _>(
+                "SELECT payload FROM directions WHERE seat_id=?1 AND id=?2",
+                params![seat, id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .ok_or(WorkerError::Reject(
+                409,
+                "Only the next steering message can be acknowledged",
+            ))?,
+        )?;
+        if !d["removedAt"].is_null()
+            || d["deliveredAt"].is_null()
+            || (d["ack"].is_null() && !next.as_ref().is_some_and(|n| n["id"] == id))
+        {
+            return bad(409, "Only the next steering message can be acknowledged");
+        }
+        let duplicate = !d["ack"].is_null();
+        if duplicate && (d["ack"]["requestId"] != rid || d["ack"]["runId"] != run) {
+            return bad(409, "Steering already acknowledged");
+        }
+        if !duplicate {
+            d["ack"] = json!({"requestId":rid,"runId":run,"receiptId":new_id()?,"at":at});
+            tx.execute(
+                "UPDATE directions SET payload=?1 WHERE seat_id=?2 AND id=?3",
+                params![serde_json::to_string(&d)?, seat, id],
+            )?;
+        }
+        json!({"ok":true,"status":"steer-acknowledged","steerId":id,"receiptId":d["ack"]["receiptId"],"duplicate":duplicate})
+    };
+    tx.commit()?;
+    Ok(out)
+}
+
+pub fn delete_steer(
+    conn: &mut Connection,
+    args: &Value,
+    now: i64,
+) -> WorkerResult<(Value, Vec<Value>)> {
+    use sha2::{Digest, Sha256};
+    let fields = ["generation", "seatId", "slot", "steerId"];
+    let seat = field_id(&args["seatId"], "Invalid seatId")?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let x = owner_seat(&tx, seat)?;
+    if !args
+        .as_object()
+        .is_some_and(|m| m.len() == fields.len() && fields.iter().all(|k| m.contains_key(*k)))
+        || !scoped(&x, args)
+    {
+        return bad(
+            409,
+            "Deleting a direction requires the current non-closing worker",
+        );
+    }
+    let id = field_id(&args["steerId"], "Invalid steerId")?;
+    let mut d: Value = serde_json::from_str(
+        &tx.query_row::<String, _, _>(
+            "SELECT payload FROM directions WHERE seat_id=?1 AND id=?2",
+            params![seat, id],
+            |r| r.get(0),
+        )
+        .optional()?
+        .ok_or(WorkerError::Reject(404, "Pending direction not found"))?,
+    )?;
+    if !d["removedAt"].is_null() {
+        return Ok((json!({"ok":true,"removed":true,"duplicate":true}), vec![]));
+    }
+    if !d["deliveredAt"].is_null()
+        || !d["ack"].is_null()
+        || x["pending"]["continueSteerIds"]
+            .as_array()
+            .is_some_and(|ids| ids.iter().any(|v| v == id))
+    {
+        return bad(
+            409,
+            "Direction already committed; send a correction instead",
+        );
+    }
+    if d["fingerprint"].is_null() {
+        d["fingerprint"] = format!("{:x}", Sha256::digest(serde_json::to_vec(&d["text"])?)).into();
+    }
+    let files = d["files"].as_array().cloned().unwrap_or_default();
+    d["removedAt"] = now.into();
+    if let Some(o) = d.as_object_mut() {
+        for field in ["text", "workerText", "files"] {
+            o.remove(field);
+        }
+    }
+    tx.execute(
+        "UPDATE directions SET payload=?1 WHERE seat_id=?2 AND id=?3",
+        params![serde_json::to_string(&d)?, seat, id],
+    )?;
+    tx.execute(
+        "DELETE FROM messages WHERE seat_id=?1 AND json_extract(payload,'$.steerId')=?2",
+        params![seat, id],
+    )?;
+    tx.commit()?;
+    Ok((json!({"ok":true,"removed":true,"duplicate":false}), files))
 }
