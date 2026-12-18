@@ -58,5 +58,37 @@ try{
  assert.deepEqual(native.map(canonical),legacy.map(canonical));
  assert.equal(native[3].value.receiptId,native[4].value.receiptId);
  assert.equal(native[6].value.receiptId,native[7].value.receiptId);
+
+ const nativeOne=payload=>cmd(fixture,[dest],JSON.stringify(payload)+'\n')[0];
+ const openNext=req('open',{action:'open',requestId:'second-open',question:'Follow-up?'},now+20);
+ const nativeOpen=nativeOne(openNext);
+ const legacyOpen=tool(state,'dot.ask-questions',openNext.args,openNext.at);
+ assert.equal(nativeOpen.value.status,'pending');
+ assert.equal(legacyOpen.status,'pending');
+ const nativeQuestion=nativeOpen.value.questionId, legacyQuestion=legacyOpen.questionId;
+ const nextAnswer=id=>({seatId:w.seatId,questionId:id,answer:'  Continue with this answer  '});
+ for(let i=0;i<2;i++){
+  const at=now+21+i;
+  const dbAnswer=nativeOne({operation:'answer',at,args:nextAnswer(nativeQuestion)});
+  assert.deepEqual(dbAnswer,{status:200,value:owner(state,'answer',nextAnswer(legacyQuestion))});
+ }
+ const nextSteer={...target,requestId:'after-answer',text:'  Extra direction  '};
+ const stale=nativeOne({operation:'steer',at:now+23,args:{...nextSteer,generation:9}});
+ assert.equal(stale.status,409);
+ let nativeDirection,legacyDirection;
+ for(let i=0;i<2;i++){
+  const dbSteer=nativeOne({operation:'steer',at:now+24+i,args:nextSteer});
+  const legacySteer=owner(state,'steer',nextSteer);
+  assert.equal(dbSteer.value.duplicate,legacySteer.duplicate);
+  if(i===0){nativeDirection=dbSteer.value.steerId;legacyDirection=legacySteer.steerId;}
+  else assert.equal(dbSteer.value.steerId,nativeDirection);
+ }
+ const pollNext=id=>({action:'poll',requestId:'second-poll',questionId:id});
+ const actual=nativeOne(req('poll',pollNext(nativeQuestion),now+26));
+ const oldPoll=tool(state,'dot.ask-questions',req('poll',pollNext(legacyQuestion),now+26).args,now+26);
+ assert.equal(actual.value.answer,oldPoll.answer);
+ assert.deepEqual(actual.value.steers,[{...oldPoll.steers[0],id:nativeDirection}]);
+ assert.equal(oldPoll.steers[0].id,legacyDirection);
+ console.log('Owner parity: duplicate answer and steer, stale generation, and prompt delivery agree.');
  console.log('Native worker parity: '+cases.length+' exact valid, retry, and rejected operations match the legacy contract.');
 }finally{fs.rmSync(root,{recursive:true,force:true});}

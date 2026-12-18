@@ -539,3 +539,198 @@ pub fn report(conn: &mut Connection, args: &Value, now: i64) -> WorkerResult<Val
     receipt["duplicate"] = false.into();
     Ok(receipt)
 }
+
+fn room_for_message(tx: &rusqlite::Transaction<'_>, seat: &str, limit: i64) -> WorkerResult<()> {
+    let n: i64 = tx.query_row(
+        "SELECT count(*) FROM messages WHERE seat_id=?1",
+        [seat],
+        |r| r.get(0),
+    )?;
+    if n >= limit {
+        return bad(507, "Transcript limit reached");
+    }
+    Ok(())
+}
+fn owner_seat(tx: &rusqlite::Transaction<'_>, seat: &str) -> WorkerResult<Value> {
+    let raw: String = tx
+        .query_row("SELECT payload FROM seats WHERE seat_id=?1", [seat], |r| {
+            r.get(0)
+        })
+        .optional()?
+        .ok_or(WorkerError::Reject(404, "Seat not found"))?;
+    let s: Value = serde_json::from_str(&raw)?;
+    if s["source"] != "dot-worker" {
+        return bad(409, "Archived transcript is read-only");
+    }
+    if s["mode"] == "api" {
+        return bad(409, "API seat cannot receive chat messages");
+    }
+    Ok(s)
+}
+fn scoped(s: &Value, a: &Value) -> bool {
+    s["slot"] == a["slot"]
+        && s["generation"] == a["generation"]
+        && s["close"].is_null()
+        && !matches!(
+            s["state"].as_str(),
+            Some("closed" | "candidate" | "failed-candidate")
+        )
+}
+fn can_steer(s: &Value) -> bool {
+    s["mode"] != "api"
+        && s["close"].is_null()
+        && s["pending"]["status"] != "waiting"
+        && (s["state"] == "working"
+            || (s["state"] == "waiting" && s["pending"]["status"] == "answered"))
+}
+fn add_owner_message(
+    tx: &rusqlite::Transaction<'_>,
+    seat: &str,
+    message: &Value,
+) -> WorkerResult<()> {
+    tx.execute("INSERT INTO messages SELECT ?1,COALESCE(MAX(ordinal)+1,0),?2,?3 FROM messages WHERE seat_id=?1",
+        params![seat,message["id"].as_str(),serde_json::to_string(message)?])?;
+    Ok(())
+}
+
+/// Text-only owner operations for the compatibility fixture. The production
+/// owner authentication, attachment and skill-expansion edges are not wired.
+pub fn owner_text(
+    conn: &mut Connection,
+    command: &str,
+    args: &Value,
+    now: i64,
+) -> WorkerResult<Value> {
+    let Some(a) = args.as_object() else {
+        return bad(422, "Expected JSON object");
+    };
+    let seat = field_id(&args["seatId"], "Invalid seatId")?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut s = owner_seat(&tx, seat)?;
+    let bounded = |key: &str, message: &'static str| {
+        args[key]
+            .as_str()
+            .filter(|t| t.len() <= 24000)
+            .map(|t| t.trim_matches(js_trim))
+            .filter(|t| !t.is_empty())
+            .ok_or(WorkerError::Reject(422, message))
+    };
+    let value = match command {
+        "answer" => {
+            if a.len() != 3
+                || !["seatId", "questionId", "answer"]
+                    .iter()
+                    .all(|k| a.contains_key(*k))
+            {
+                return bad(422, "Unsupported owner answer in this fixture");
+            }
+            let qid = field_id(&args["questionId"], "Invalid questionId")?;
+            let old: Option<String> = tx
+                .query_row(
+                    "SELECT payload FROM questions WHERE seat_id=?1 AND id=?2",
+                    params![seat, qid],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let mut q: Value = serde_json::from_str(&old.ok_or(WorkerError::Reject(
+                409,
+                "This question is no longer current",
+            ))?)?;
+            let answer = bounded("answer", "Invalid answer")?;
+            if q["status"] == "answered"
+                && q.get("typedAnswer").unwrap_or(&q["result"]["answer"]) == answer
+                && !some_files(&q["result"]["files"])
+            {
+                return Ok(json!({"answered":true,"duplicate":true,"canSteer":can_steer(&s)}));
+            }
+            if s["pending"]["id"] != qid || q["status"] != "waiting" || s["state"] == "closed" {
+                return bad(409, "This question is closed or no longer current");
+            }
+            room_for_message(&tx, seat, 500)?;
+            let message = json!({"id":new_id()?,"role":"user","kind":"answer","text":answer,"questionId":qid,"at":timestamp(now)?});
+            add_owner_message(&tx, seat, &message)?;
+            q["status"] = "answered".into();
+            q["result"] = json!({"ok":true,"action":"dot.ask-questions","seatId":seat,"questionId":qid,
+                "requestId":q["requestId"],"status":"answered","answer":answer,"openedAt":q["openedAt"],
+                "settledAt":now,"waitedMs":now.saturating_sub(q["openedAt"].as_i64().unwrap_or(now))});
+            persist_current_question(&tx, seat, &mut s, q)?;
+            json!({"answered":true,"canSteer":can_steer(&s)})
+        }
+        "steer" => {
+            let needed = ["seatId", "slot", "generation", "requestId", "text"];
+            if a.len() != needed.len()
+                || !needed.iter().all(|k| a.contains_key(*k))
+                || !scoped(&s, args)
+            {
+                return bad(409, "Steering requires the current non-closing worker");
+            }
+            let rid = request_key(&args["requestId"])
+                .ok_or(WorkerError::Reject(422, "Invalid requestId"))?;
+            let text = bounded("text", "Invalid steering message")?;
+            let mut queued: Vec<Value> = Vec::new();
+            for row in crate::json_rows(
+                &tx,
+                "SELECT payload FROM directions WHERE seat_id=?1 ORDER BY ordinal",
+                Some(seat),
+            )? {
+                if row["requestId"] == rid {
+                    if !row["removedAt"].is_null() {
+                        use sha2::{Digest, Sha256};
+                        let digest = format!(
+                            "{:x}",
+                            Sha256::digest(serde_json::to_vec(&Value::from(text))?)
+                        );
+                        if row["fingerprint"] != digest {
+                            return bad(409, "Steering request already used for different content");
+                        }
+                        return Ok(
+                            json!({"ok":true,"steerId":row["id"],"duplicate":true,"removed":true}),
+                        );
+                    }
+                    if row["text"] != text {
+                        return bad(409, "Steering request already used for different content");
+                    }
+                    return Ok(json!({"ok":true,"steerId":row["id"],"duplicate":true}));
+                }
+                if row["ack"].is_null() && row["removedAt"].is_null() {
+                    queued.push(
+                        row.get("workerText")
+                            .filter(|x| !x.is_null())
+                            .unwrap_or(&row["text"])
+                            .clone(),
+                    );
+                }
+            }
+            room_for_message(
+                &tx,
+                seat,
+                if s["pending"]["status"] == "waiting" {
+                    499
+                } else {
+                    500
+                },
+            )?;
+            queued.push(text.into());
+            if serde_json::to_vec(&queued)?.len() > 24000 {
+                return bad(
+                    409,
+                    "Pending directions are full; wait for the worker to pick them up",
+                );
+            }
+            let steer = new_id()?;
+            let row = json!({"id":steer,"requestId":rid,"text":text,"recordedAt":now});
+            let message = json!({"id":new_id()?,"role":"user","kind":"steer","text":text,"steerId":steer,"at":timestamp(now)?});
+            add_owner_message(&tx, seat, &message)?;
+            tx.execute("INSERT INTO directions SELECT ?1,COALESCE(MAX(ordinal)+1,0),?2,?3 FROM directions WHERE seat_id=?1",
+                params![seat,steer,serde_json::to_string(&row)?])?;
+            tx.execute(
+                "UPDATE seats SET array_flags=array_flags | 5 WHERE seat_id=?1",
+                [seat],
+            )?;
+            json!({"ok":true,"steerId":steer,"duplicate":false})
+        }
+        _ => return bad(404, "Unknown owner operation"),
+    };
+    tx.commit()?;
+    Ok(value)
+}

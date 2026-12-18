@@ -65,3 +65,8 @@ This compares valid operations, replay, out-of-order acknowledgment, and stale
 run rejection against the existing Node worker protocol. Independent random
 receipt IDs are canonicalized before comparison and each backend must return
 the same original receipt when retried.
+
+The same fixture now exercises the text-only legacy owner answer and steer
+mutations against a freshly opened question, including duplicate and stale
+generation cases. Composer uploads, the owner gateway, and the complete
+worker lifecycle and API-mode operations are not switched to Rust.

@@ -28,6 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some("open") => worker::open_question(&mut db, a, at),
             Some("poll" | "ack") => worker::poll_question(&mut db, a, at),
             Some("report") => worker::report(&mut db, a, at),
+            Some(operation @ ("answer" | "steer")) => worker::owner_text(&mut db, operation, a, at),
             _ => return Err("unknown fixture operation".into()),
         };
         let output = match result {
