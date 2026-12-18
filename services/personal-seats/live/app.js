@@ -140,12 +140,20 @@ function render(){
  drawComposer(s);
  by('pending-steers').hidden=!s.steerQueue?.length||['archived','closing','replacing'].includes(s.state);
  by('steer-list').replaceChildren(...(s.steerQueue??[]).map(row=>{
-  const li=make('li'),remove=make('button',row.inFlight?'Delivered':'Delete');
-  remove.type='button';remove.className='secondary';remove.disabled=row.inFlight;
-  remove.setAttribute('aria-label',row.inFlight?'Already delivered':'Delete pending direction');
+  const li=make('li'),text=make('span',[row.text,...(row.files??[]).map(f=>f.name)].filter(Boolean).join(' · '));
+  li.append(text);
+  if(row.inFlight){
+   const sent=make('small','Sent');sent.title='Already committed or delivered';li.append(sent);return li;
+  }
+  const remove=make('button');remove.type='button';remove.className='secondary steer-delete';
+  remove.setAttribute('aria-label','Delete pending direction');remove.title='Delete pending direction';
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
+  for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'16',height:'16',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,v);
+  shape.setAttribute('d','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 4v6m6-6v6');svg.append(shape);remove.append(svg);
   remove.onclick=()=>perform(()=>request('delete-steer',{seatId:s.id,slot:s.slot,generation:s.generation,steerId:row.id}));
-  li.append(make('span',[row.text,...(row.files??[]).map(f=>f.name)].filter(Boolean).join(' · ')),remove);return li;
+  li.append(remove);return li;
  }));
+ by('continue-directions').hidden=!(s.pending&&s.canContinueDirections&&s.steerQueue?.some(v=>!v.inFlight));
  renderedSeat=s.id;transcript.scrollTop=jump||nearEnd?transcript.scrollHeight:oldScroll;
 }
 async function refresh(){
@@ -179,6 +187,8 @@ function drawComposer(s){
  by('send-button').setAttribute('aria-label',sendLabel);by('send-button').title=sendLabel;
  by('send-button').disabled=!mode||mismatch||!content;
  by('attach').disabled=!mode;
+ by('queue-direction').hidden=!(answer&&s?.canContinueDirections);
+ by('queue-direction').disabled=!content||mismatch;
  by('attachment-list').replaceChildren(...d.files.map((f,i)=>{
   const row=make('li',f.name),remove=make('button','Remove');
   remove.type='button';remove.className='secondary';remove.onclick=()=>{d.files.splice(i,1);d.rid=crypto.randomUUID();drawComposer(s);};
@@ -202,8 +212,17 @@ async function encodeFile(f){
  for(let i=0;i<bytes.length;i+=8192)raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
  return {name:f.name,data:btoa(raw)};
 }
-by('send').onsubmit=e=>{
- e.preventDefault();const s=sel(),mode=modeOf(s);
+by('continue-directions').onclick=()=>{
+ const s=sel(), pending=s?.pending, steerIds=s?.steerQueue?.filter(v=>!v.inFlight).map(v=>v.id);
+ if(!s?.canContinueDirections||!pending||!steerIds?.length)return;
+ perform(async()=>{try{await request('answer',{seatId:s.id,slot:s.slot,generation:s.generation,questionId:pending.id,steerIds});}
+  catch(e){await refresh().catch(()=>{});throw e;}});
+};
+by('queue-direction').onclick=()=>submitDraft(true);
+by('send').onsubmit=e=>{e.preventDefault();submitDraft(false);};
+function submitDraft(queue){
+ const s=sel(),mode=modeOf(s);
+ if(queue&&(!s?.canContinueDirections||!mode?.startsWith('answer:')))return;
  if(!s||!mode||by('send-button').disabled||busy)return;
  const d=draftOf(s),{text,rid}=d,picked=[...d.files];
  if(d.mode!==mode)return;
@@ -214,7 +233,7 @@ by('send').onsubmit=e=>{
   if(sel()?.id!==s.id||modeOf(sel())!==mode||d.rid!==rid)throw Error('Draft changed. Review it before sending.');
   const common={composer:1,seatId:s.id,slot:s.slot,generation:s.generation,attachments};
   try{
-   if(mode==='steer')await request('steer',{...common,requestId:rid,text});
+   if(mode==='steer'||queue)await request('steer',{...common,requestId:rid,text,...(queue?{forQuestionId:mode.slice(7)}:{})});
    else {
     const questionId=mode.slice(7),result=await request('answer',{...common,questionId,answer:text});
     const current=sel();
@@ -228,7 +247,7 @@ by('send').onsubmit=e=>{
   if(d.rid===rid){drafts.delete(s.id);if(sel()?.id===s.id)drawComposer(sel());}
   }catch(err){sendFeedback.set(s.id,'uncertain');paintProgress(sel());throw err;}
  });
-};
+}
 {
  const box=by('prompt'),form=by('send');
  let composing=false,keepBreak=false;
