@@ -12,7 +12,11 @@ use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 #[cfg(unix)]
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
-use std::{fs, io::Read, path::Path};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::Path,
+};
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
@@ -416,6 +420,76 @@ pub fn import(snapshot: &Snapshot, dest: &Path) -> Result<Value> {
     #[cfg(unix)]
     fs::File::open(parent)?.sync_all()?;
     Ok(report)
+}
+/// Write a verified legacy snapshot into an unused owner-private destination.
+/// Both services must be stopped before a rollback cutover. The read transaction
+/// makes the export internally consistent; it does not coordinate writer shutdown.
+pub fn export_legacy(source: &Path, dest: &Path) -> Result<Value> {
+    #[cfg(not(unix))]
+    {
+        let _ = (source, dest);
+        bail!("legacy export requires owner-private Unix file permissions");
+    }
+    #[cfg(unix)]
+    {
+        const LEGACY_MAX: usize = 16 * 1024 * 1024;
+        fn parent(path: &Path) -> Result<std::path::PathBuf> {
+            let root = path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or_else(|| Path::new("."))
+                .canonicalize()?;
+            let meta = root.metadata()?;
+            ensure!(
+                meta.is_dir()
+                    && meta.mode() & 0o077 == 0
+                    && meta.uid() == unsafe { libc::geteuid() },
+                "rollback directories must be owner-private"
+            );
+            Ok(root)
+        }
+        let source = parent(source)?.join(source.file_name().context("source needs a filename")?);
+        let out = parent(dest)?;
+        let dest = out.join(dest.file_name().context("destination needs a filename")?);
+        let meta = fs::symlink_metadata(&source)?;
+        ensure!(
+            meta.is_file() && meta.mode() & 0o077 == 0 && meta.uid() == unsafe { libc::geteuid() },
+            "source database must be an owner-private regular file"
+        );
+        let mut conn = Connection::open_with_flags(
+            source,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        conn.execute_batch("PRAGMA query_only=ON; PRAGMA trusted_schema=OFF;")?;
+        let tx = conn.transaction()?;
+        ensure!(
+            tx.pragma_query_value(None, "application_id", |r| r.get::<_, i64>(0))? == APP_ID
+                && tx.pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))? == 1,
+            "unsupported Neos database"
+        );
+        ensure!(
+            tx.pragma_query_value(None, "quick_check", |r| r.get::<_, String>(0))? == "ok"
+                && !tx.prepare("PRAGMA foreign_key_check")?.exists([])?,
+            "SQLite integrity check failed"
+        );
+        let candidate = serde_json::to_vec(&restore(&tx)?)?;
+        ensure!(
+            candidate.len() <= LEGACY_MAX,
+            "rollback exceeds the legacy 16 MiB reader limit; no file written"
+        );
+        let expected = Snapshot::from_bytes(&candidate)?;
+        tx.commit()?;
+        let mut temp = tempfile::NamedTempFile::new_in(&out)?;
+        temp.as_file_mut().write_all(&candidate)?;
+        temp.as_file().sync_all()?;
+        let verified = Snapshot::from_file(temp.path())?;
+        ensure!(expected.sha == verified.sha, "rollback verification failed");
+        if temp.persist_noclobber(dest).is_err() {
+            bail!("could not publish rollback snapshot without overwriting an existing file");
+        }
+        fs::File::open(out)?.sync_all()?;
+        Ok(serde_json::json!({"status":"exported","schemaVersion":2,"bytes":candidate.len()}))
+    }
 }
 #[cfg(test)]
 mod tests {

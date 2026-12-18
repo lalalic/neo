@@ -11,6 +11,7 @@ cargo build -p neo-neos-store --locked
 node services/neos-store/tests/legacy-snapshot.mjs "$PWD/target/debug/neos-store"
 target/debug/neos-store check SOURCE.json
 target/debug/neos-store import SOURCE.json PRIVATE_DIRECTORY/neos.db
+target/debug/neos-store export PRIVATE_DIRECTORY/neos.db PRIVATE_DIRECTORY/rollback.json
 ```
 
 The source must be a version 2 snapshot. Import validates and inserts the
@@ -45,6 +46,24 @@ holding new owner and API operations, privately backing up the snapshot,
 checking import and health, and swapping one backend only. After accepting
 SQLite writes, never restore an earlier JSON snapshot over newer state:
 require an exercised export/replay or forward repair before restoration.
+
+For rollback, stop ingress and both potential writers before export. The
+offline export opens SQLite read-only, checks integrity and foreign keys,
+restores a consistent version 2 snapshot, and refuses to overwrite existing
+state or exceed the old Node reader's 16 MiB limit. Keep uploads and their
+private storage paths intact; this command does not read, copy, or move
+attachment bytes or install credentials. Do not restore an old backup if
+this export fails. The isolated rollback test boots a Node instance only with
+fictional state, replays a Rust-written report and verifies that Node can
+consume and ACK a Rust-written answer:
+
+\`\`\`sh
+node services/neos-store/tests/rollback-replay.mjs \
+  "$PWD/target/debug/neos-store" "$PWD/target/debug/examples/chat-parity" \
+  /path/to/a/verified/legacy/server.mjs
+\`\`\`
+
+The optional third argument selects the exact legacy release to test.
 
 ## Native worker parity slice
 
