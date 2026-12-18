@@ -215,6 +215,13 @@ try{
  const q=await ask('open',{requestId:'q',question:'Fixture question?'});
  await until(()=>js("document.querySelector('#seats button.seat').dataset.state==='waiting'"));
  assert.equal(await js("(()=>{const b=document.querySelector('#seats button.seat');return b.innerText.trim()==='Verify Dots'&&b.getAttribute('aria-label').includes('Waiting for your answer')&&!!b.querySelector('.seat-status-icon')&&document.querySelector('#transcript > li:last-child').dataset.role==='assistant';})()"),true);
+ assert.equal(await js("document.title==='Neo agents' && document.querySelector('#workspace .heading h1').textContent==='Neo agents' && document.querySelector('#prompt').placeholder==='Answer neo' && !document.querySelector('#send').classList.contains('agent-running')"),true);
+ assert.equal(await js("document.querySelector('.compose-heading').getBoundingClientRect().height===1 && document.querySelector('#compose-mode').textContent==='Answer neo'"),true);
+ await js("document.querySelector('#workspace [data-language=zh]').click()");
+ await until(()=>js("document.documentElement.lang==='zh-CN'&&location.hash==='#lang=zh'&&document.querySelector('#prompt').placeholder==='回复 Neo'&&document.querySelector('#lock').textContent==='退出登录'"));
+ assert.equal(await js("document.querySelector('#transcript').textContent.includes('Fixture question?') && document.querySelector('#prompt').value==='Line one\\nLine two'"),true);
+ await js("document.querySelector('#workspace [data-language=en]').click()");
+ await until(()=>js("document.documentElement.lang==='en'&&document.querySelector('#prompt').placeholder==='Answer neo'"));
  await until(()=>js("!document.querySelector('#compose-changed').hidden"));
  assert.equal((await ownerPost('steer',{...scope,requestId:'wrong-mode',text:'Do not send',attachments:bundle},login.session))[0],409);
  assert.equal((await ownerPost('answer',{...scope,generation:2,questionId:q.questionId,answer:'Stale worker',attachments:bundle},login.session))[0],409);
@@ -268,6 +275,10 @@ try{
  const after=await ask('steer-poll',{requestId:'after-snapshot'});assert.equal(after.steer.text,'After answer snapshot');
  await ask('steer-ack',{requestId:'after-ack',steerId:after.steer.id});
  await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='working'"));
+ assert.equal(await js("document.querySelector('#prompt').placeholder==='Steer neo' && getComputedStyle(document.querySelector('.compose-pill')).animationName==='neo-running-border'"),true);
+ await cdp('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});
+ assert.equal(await js("getComputedStyle(document.querySelector('.compose-pill')).animationName==='none'"),true);
+ await cdp('Emulation.setEmulatedMedia',{features:[]});
  const next=await ask('open',{requestId:'continuation-q',question:'Which part should I review next?'});
  await until(()=>js("!document.querySelector('#queue-direction').hidden"));
  const queueDirection=async text=>{
