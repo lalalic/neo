@@ -144,3 +144,15 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 .seat[data-state="working"] .seat-status-icon{background:#218657}
 .seat[data-state="waiting"] .seat-status-icon{background:#ad6906}
 .seat:is([data-state="closing"],[data-state="replacing"],[data-state="resuming"],[data-state="starting"]) .seat-status-icon{background:#456fba}
+
+.dots-live-workspace .sidebar .heading{gap:.35rem}
+.dots-live-workspace .sidebar .sidebar-lock{margin:0 0 0 auto;white-space:nowrap}
+.dots-live-workspace .seat .seat-name{display:block;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:.81rem}
+.dots-live-workspace .seat-status-icon{flex:none}
+.dots-live-workspace #transcript .message-time{display:block;font-size:.68rem;color:var(--muted);text-align:end;margin-block-start:.35rem;white-space:normal}
+.compose-heading{display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap}
+#owner-progress{font-size:.74rem;color:var(--muted);padding-inline:.55rem}
+#owner-progress[data-progress="working"]{color:#17613b;font-weight:650}
+#confirm-delete{margin-block-start:.65rem;border:1px solid var(--line);padding:.55rem;border-radius:.65rem}
+#confirm-delete p{margin:.15rem 0 .55rem;font-size:.82rem}
+#confirm-delete .danger{background:#9e2e36;color:white}

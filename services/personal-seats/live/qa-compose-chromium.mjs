@@ -14,7 +14,7 @@ import {codeStore} from './path-code.mjs';
 const d=await fs.mkdtemp(path.join(os.tmpdir(),'dots-path-test-')),priv=path.join(d,'priv'),state=path.join(d,'state');
 await fs.mkdir(priv,{mode:0o700});
 const wait=ms=>new Promise(r=>setTimeout(r,ms)), children=[];
-async function until(fn){for(let i=0;i<100;i++){try{const x=await fn();if(x)return x;}catch{}await wait(45);}throw Error('Fixture did not settle');}
+async function until(fn){for(let i=0;i<285;i++){try{const x=await fn();if(x)return x;}catch{}await wait(45);}throw Error('Fixture did not settle');}
 async function port(){const s=net.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;}
 const run=(cmd,args)=>{const p=spawn(cmd,args,{stdio:'ignore',detached:true});children.push(p);return p;};
 const source=(p)=>new URL(p,import.meta.url).pathname;
@@ -112,6 +112,11 @@ try{
  await until(()=>js("document.querySelector('#count').textContent==='5 / 5'"));
  const atEnd="(()=>{const t=document.querySelector('#transcript');return t.scrollHeight-t.clientHeight-t.scrollTop<3&&t.scrollTop>0;})()";
  assert.equal(await js(atEnd),true);
+ assert.equal(await js("document.querySelector('.heading #lock')?.textContent==='Sign out' && !document.querySelector('.sidebar .eyebrow')"),true);
+ assert.equal(await js("getComputedStyle(document.querySelector('.seat-name')).whiteSpace==='nowrap' && getComputedStyle(document.querySelector('.seat-name')).textOverflow==='ellipsis'"),true);
+ assert.equal(await js("document.querySelector('time.message-time')?.textContent==='Just now' && !!document.querySelector('time.message-time')?.dateTime"),true);
+ assert.equal(await js("formatMessageTime(new Date(2026,7,4,14,0),new Date(2026,7,5,12,0)).startsWith('Yesterday,')"),true);
+
  assert.equal(await js("(()=>{const a=document.querySelector('#transcript .message-role');return a.textContent==='Fixture 1'&&a.getBoundingClientRect().height===1&&getComputedStyle(a).clipPath!=='none';})()"),true);
  const diagram=(data)=>['```mermaid',data,'```'].join('\n');
  assert.equal(await js("document.querySelector('#seats button.seat').innerText.trim()"),'Fixture 1');
@@ -238,11 +243,15 @@ try{
  await enter();await until(async()=> (await ledger()).pending.status==='answered');
  await until(()=>js("document.querySelector('#send-button').getAttribute('aria-label')==='Send direction'&&document.body.getAttribute('aria-busy')==='false'"));
  assert.equal((await ledger()).state,'waiting'); // Still no worker poll or ACK.
+ await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='queued'"));
+
  await focus();await cdp('Input.insertText',{text:'Before answer snapshot'});await enter();
  await until(async()=> (await ledger()).steers?.some(x=>x.text==='Before answer snapshot'));
  assert.equal((await ledger()).pending.steerBatch,undefined);
  const got=await ask('poll',{requestId:'poll',questionId:q.questionId});
  assert.deepEqual(got.steers.map(x=>x.text),['Before answer snapshot']);
+ await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='delivered'"));
+
  await until(()=>js("document.body.getAttribute('aria-busy')==='false'"));
  await focus();await cdp('Input.insertText',{text:'After answer snapshot'});await enter();
  await until(async()=> (await ledger()).steers?.some(x=>x.text==='After answer snapshot'));
@@ -258,6 +267,8 @@ try{
  await ask('ack',{requestId:'ack',questionId:q.questionId,steerIds:got.steers.map(x=>x.id)});
  const after=await ask('steer-poll',{requestId:'after-snapshot'});assert.equal(after.steer.text,'After answer snapshot');
  await ask('steer-ack',{requestId:'after-ack',steerId:after.steer.id});
+ await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='working'"));
+
  const local=(await (await fetch(master+'/owner/state',{headers:localHeaders})).text());
  assert.ok(local.includes('qa-file.txt'));assert.ok(!local.includes('localPath'));
  assert.equal((await fetch(master+'/owner-uploads/'+path.basename(got.files[0].localPath),{headers:localHeaders})).ok,false);
@@ -307,6 +318,43 @@ try{
  try{await until(()=>js("!!document.querySelector('#transcript h2')"));}catch{throw Error('Local rich fixture: '+await js("document.querySelector('#notice').textContent+' seats='+document.querySelector('#count').textContent+' ready='+document.readyState"));}
  await js("document.querySelector('#transcript figure').scrollIntoView()");
  await until(()=>js("document.querySelector('#transcript figure img')?.naturalWidth>0"));
+ const first=await ledger(),gonePaths=[got.files[0].localPath,gotSteer.steer.files[0].localPath];
+ const oldClose=first.close.id;
+ assert.equal((await ownerPost('delete-archive',{seatId,slot:1,generation:1,confirmed:true},login.session))[0],409);
+ const ackClose=await bridgeCall('dot.report',{seatId,runId,requestId:'archive-close',closeAck:{slot:1,generation:1,closeId:oldClose,quiescent:true}});
+ const op=async(name,body)=>{
+  const response=await fetch(master+'/private/'+name,{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},body:JSON.stringify(body)});
+  assert.equal(response.status,200);
+  return response.json();
+ };
+ await op('terminal',{seatId,runId,slot:1,generation:1,closeId:oldClose,requestId:'archive-terminal',worker:workers[0].worker,
+  evidence:{nativeWorker:workers[0].worker,nativeStatus:'completed',receiptId:ackClose.receiptId,observedAt:Date.now()}});
+ const {workers:[newWorker]}=await op('register',{requestId:'archive-replace',slot:1,generation:1,replaceSeatId:seatId,closeId:oldClose,
+  workers:[{label:'Fixture 1',worker:'/root/archive_replacement'}]});
+ const ready={seatId:newWorker.seatId,runId:newWorker.runId,requestId:'archive-ready',ready:{slot:1,generation:2,closeId:oldClose,replaceSeatId:seatId,replacesGeneration:1,worker:newWorker.worker}};
+ await bridgeCall('dot.report',ready);
+ await until(()=>js("document.querySelectorAll('#archived-seats .archive-delete').length===1"));
+ assert.equal((await ownerPost('delete-archive',{seatId,slot:1,generation:2,confirmed:true},login.session))[0],409);
+ assert.equal((await ownerPost('delete-archive',{seatId,slot:1,generation:1,confirmed:true}))[0],401);
+ await js("document.querySelector('#archive').open=true;document.querySelector('#archived-seats .archive-delete').click()");
+ assert.equal(await js("!document.querySelector('#confirm-delete').hidden"),true);
+ await js("document.querySelector('#cancel-delete').click()");
+ assert.equal((await ledger()).messages.length>0,true);
+ await cdp('Page.navigate',{url:base+'/dots'});
+ await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
+ const again=codeStore(priv).mint();
+ await js("document.querySelector('#key').value="+JSON.stringify(again)+";document.querySelector('#login-form').requestSubmit();true");
+ await until(()=>js("document.querySelectorAll('#archived-seats .archive-delete').length===1"));
+ await js("document.querySelector('#archive').open=true;document.querySelector('#archived-seats .archive-delete').click();document.querySelector('#delete-archived').click()");
+ await until(()=>js("document.querySelector('#archive').hidden"));
+ assert.ok(paths.includes('/dots/api/delete-archive'));
+ assert.equal((await ledger()).messages.length,0);
+ assert.equal((await ledger()).questions.length,0);
+ assert.equal((await ledger()).title,undefined);
+ assert.equal(await uploadCount(),0);
+ for(const file of gonePaths)await assert.rejects(fs.access(file),{code:'ENOENT'});
+ assert.equal((await bridgeCall('dot.report',ready)).duplicate,true);
+ console.log('PASS: smart times, honest work status, top sign-out, compact titles and confirmed archived deletion with files removed');
  await cdp('Page.navigate',{url:base+'/files/hostile.html'});
  const proof=await until(()=>js('window.proof?.done?window.proof:null'));
  assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});

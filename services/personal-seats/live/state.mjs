@@ -31,13 +31,35 @@ function reportTitle(value){
 const helpers={bad,id,settle,str,expired,digest,runMs};
 const canSteer=x=>!x.close&&x.pending?.status!=='waiting'&&
  (x.state==='working'||(x.state==='waiting'&&x.pending?.status==='answered'));
+const archivable=x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state);
+function ownerProgress(x){
+ const lastUser=x.messages.findLastIndex(m=>m.role==='user');
+ if(lastUser<0)return null;
+ const m=x.messages[lastUser];
+ const q=m.questionId&&x.questions?.find(v=>v.id===m.questionId);
+ const steer=m.steerId&&x.steers?.find(v=>v.id===m.steerId);
+ if(!q&&!steer)return null;
+ const received=!!(steer?.ack||q?.pollAck||(!q?.polling&&q?.deliveredAt));
+ const delivered=!!(q?.steerBatch||steer?.deliveredAt||q?.deliveredAt);
+ if(received&&x.messages.slice(lastUser+1).some(v=>v.role==='assistant'))return null;
+ if(['starting','resuming','disconnected','stopped','timed-out'].includes(x.state))return 'offline';
+ if(received&&x.state==='working')return 'working';
+ if(received||delivered)return 'delivered';
+ return 'queued';
+}
+export function archivedFiles(x){
+ if(!x||!archivable(x))return [];
+ const entries=[...(x.messages??[]),...(x.steers??[]),...(x.questions??[]).map(q=>q.result??{}),...(x.pending?.result?[x.pending.result]:[])];
+ const batches=(x.questions??[]).flatMap(q=>q.steerBatch??[]);
+ return [...new Map([...entries,...batches].flatMap(e=>e.files??[]).filter(f=>typeof f.localPath==='string').map(f=>[f.localPath,f])).values()];
+}
 const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
  steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt,files:publicFiles(v.files)})),
 
- canSteer:canSteer(x),
+ canSteer:canSteer(x),ownerProgress:ownerProgress(x),
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
 export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(visible),
- archive:s.seats.filter(x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state)).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false}))});
+ archive:s.seats.filter(x=>archivable(x)&&!x.archiveDeletedAt).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false,ownerProgress:null}))});
 export function upgrade(old){
  if(old.version===2)return addSlots(old);
  if(old.version!==1||!Array.isArray(old.seats))bad(422,'Invalid transcript schema');
@@ -90,6 +112,17 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
  const at=Date.now();
  if(command==='create')bad(405,'Only Dot can start worker seats');
  const x=seat(s,a.seatId);
+ if(command==='delete-archive'){
+  if(Object.keys(a).sort().join(',')!=='confirmed,generation,seatId,slot'||a.confirmed!==true||
+     a.slot!==(x.slot??null)||a.generation!==(x.generation??null)||!archivable(x))
+   bad(409,'Confirm deletion of the exact archived chat');
+  if(x.archiveDeletedAt)return {ok:true,deleted:true,duplicate:true};
+  if(x.pending?.status==='waiting')bad(409,'Only a settled archived chat may be deleted');
+  // Retain only roster linkage/receipts for generation fencing, never the chat.
+  x.messages=[];x.questions=[];x.reports=[];x.steers=[];x.pending=null;
+  delete x.title;x.archiveDeletedAt=at;
+  return {ok:true,deleted:true,duplicate:false};
+ }
  if(x.source!=='dot-worker')bad(409,'Archived transcript is read-only');
  if(command==='close')return closeIntent(x,a,at,helpers);
  if(command==='delete-steer'){
@@ -173,7 +206,7 @@ export function register(s,input,at=Date.now()){
  }else if(list.length!==cap||s.seats.some(x=>x.source==='dot-worker')){
   bad(409,'The initial roster requires exactly five new native workers');
  }
- if(s.seats.length+list.length>100)bad(507,'Archived seat limit reached');
+ if(s.seats.filter(x=>!x.archiveDeletedAt).length+list.length>100)bad(507,'Archived seat limit reached');
  const names=new Set(),identities=new Set();
  const workers=list.map((row,i)=>{
   if(!row||Object.keys(row).sort().join(',')!=='label,worker')bad(422,'Invalid Dot worker entry');

@@ -3,7 +3,7 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
-import {AppError,disconnect,expire,fresh,id,intents,owner,publicState,reconnect,recover,register,stop,terminal,tool,upgrade} from './state.mjs';
+import {AppError,archivedFiles,disconnect,expire,fresh,id,intents,owner,publicState,reconnect,recover,register,stop,terminal,tool,upgrade} from './state.mjs';
 
 const [root,portString='8982',...dupe]=process.argv.slice(2),port=Number(portString);
 if(!path.isAbsolute(root??'')||!Number.isInteger(port)||port<1024||port>65535||dupe.length)
@@ -168,10 +168,16 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
   if(isComposed)guard(Object.keys(a).sort().join(',')===expected,422,'Invalid composer fields');
   else guard(!Object.hasOwn(a,'attachments')&&!Object.hasOwn(a,'composer'),422,'Unexpected composer fields');
   const prior=command==='delete-steer'?ledger.seats.find(s=>s.id===a.seatId)?.steers?.find(s=>s.id===a.steerId)?.files:[];
+ const purge=command==='delete-archive'?archivedFiles(ledger.seats.find(s=>s.id===a.seatId)):[];
+
   let stored=[],result;
   try{
    if(isComposed)stored=uploads.save(a.attachments);
-   result=commit(s=>owner(s,command,a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;},stored));
+   result=commit(s=>{
+    const result=owner(s,command,a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;},stored);
+    if(command==='delete-archive'&&result.deleted)uploads.remove(purge);
+    return result;
+   });
   }catch(e){uploads.remove(stored);throw e;}
   if(result.duplicate)uploads.remove(stored);
   if(command==='delete-steer'&&result.removed&&prior?.length)uploads.remove(prior);
