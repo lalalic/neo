@@ -123,8 +123,9 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
    if(p==='/health')return send(res,200,{ok:true,node:'master-live',loopback:true});
    guard(['/owner/state','/owner/mobile-agents'].includes(p)&&eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
    if(p==='/owner/mobile-agents'){refresh();return send(res,200,mobileAgents(ledger));}
-   const skills=await skillCatalog.list();
-   refresh();return send(res,200,{...publicState(ledger),skills});
+   const catalog=await skillCatalog.catalog();
+   const skills=catalog.map(x=>x.name),skillDescriptions=Object.fromEntries(catalog.filter(x=>x.description).map(x=>[x.name,x.description]));
+   refresh();return send(res,200,{...publicState(ledger),skills,skillDescriptions});
   }
   guard(m==='POST'&&!u.search,405,'Method not allowed');
   const local=p.startsWith('/private/');

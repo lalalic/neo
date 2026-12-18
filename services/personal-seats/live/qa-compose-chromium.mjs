@@ -26,7 +26,7 @@ try{
  const testSkill=path.join(d,'catalog','SKILL.md'),skillCLI=path.join(d,'neo-skill-fixture');
  await fs.mkdir(path.dirname(testSkill),{mode:0o700});
  await fs.writeFile(testSkill,'# Fixture skill\n',{mode:0o600});
- await fs.writeFile(skillCLI,`#!${process.execPath}\nif(process.argv.slice(2).join(' ')!=='skill list')process.exit(1);\nconsole.log(${JSON.stringify(JSON.stringify([{name:'design-fixture',path:testSkill}]))});\n`,{mode:0o700});
+ await fs.writeFile(skillCLI,`#!${process.execPath}\nif(process.argv.slice(2).join(' ')!=='skill list')process.exit(1);\nconsole.log(${JSON.stringify(JSON.stringify([{name:'design-fixture',path:testSkill,description:'Review the demo storyboard. This detail is not needed in the picker.'}]))});\n`,{mode:0o700});
  run(process.execPath,[source('./server.mjs'),state,String(p)],{...process.env,NEO_DOTS_SKILL_CLI:skillCLI});
  await until(async()=> (await fetch(master+'/health')).ok);
  const code=codeStore(priv).mint();
@@ -329,7 +329,7 @@ try{
  console.log('PASS: right-edge delete, pending-question direction queue, confirmed continuation, frozen steer order and exact acknowledgement');
  await until(()=>js("document.body.getAttribute('aria-busy')==='false' && document.querySelector('#send-button').getAttribute('aria-label')==='Send direction'"));
  await focus();await cdp('Input.insertText',{text:'/'});
- await until(()=>js("!document.querySelector('#skill-menu').hidden && document.querySelector('#skill-menu [role=option]').textContent==='/design-fixture'"));
+ await until(()=>js("!document.querySelector('#skill-menu').hidden && document.querySelector('#skill-menu [role=option] strong')?.textContent==='/design-fixture' && document.querySelector('#skill-menu [role=option] .skill-summary')?.textContent==='Review the demo storyboard.'"));
  await enter();await until(()=>js("document.querySelector('#prompt').value==='/design-fixture ' && document.querySelector('#skill-menu').hidden"));
  await cdp('Input.insertText',{text:'review only'});await enter();
  await until(async()=>(await ledger()).steers.some(v=>v.text==='/design-fixture review only'));

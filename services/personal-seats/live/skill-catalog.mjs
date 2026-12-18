@@ -14,6 +14,15 @@ export function slashSkill(text){
 const fullSkillPath=p=>typeof p==='string'&&p.length<=2048&&path.isAbsolute(p)&&path.basename(p)==='SKILL.md'&&
  !/[()【】\x00-\x1f\x7f]/.test(p);
 const isFile=p=>{try{return fs.statSync(p).isFile();}catch{return false;}};
+function shortDescription(value){
+ if(typeof value!=='string')return '';
+ const plain=value.slice(0,4096).replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/g,' ').replace(/\s+/g,' ').trim();
+ const first=plain.split(/(?<=[.!?])\s+|(?<=[。！？])\s*/u,1)[0];
+ const runes=[...first];
+ if(runes.length<=96)return first;
+ const cut=runes.slice(0,95).join(''),breakAt=cut.lastIndexOf(' ');
+ return (breakAt>=64?cut.slice(0,breakAt):cut).trimEnd()+'…';
+}
 async function installed(){
  // This service runs on Neo Master; no client-controlled executable, cwd, project or args.
  const fromPath=(process.env.PATH??'').split(path.delimiter).filter(p=>path.isAbsolute(p)).map(p=>path.join(p,'neo'));
@@ -35,7 +44,7 @@ export function makeSkillCatalog({load=installed,now=Date.now,exists=isFile}={})
   if(!pending)pending=Promise.resolve().then(load).then(value=>{
    if(!Array.isArray(value)||value.length>1024)throw Error('Malformed skill catalog');
    const rows=value.filter(v=>typeof v?.name==='string'&&validName.test(v.name)&&fullSkillPath(v.path))
-    .map(v=>({name:v.name.toLowerCase(),path:v.path}));
+    .map(v=>({name:v.name.toLowerCase(),path:v.path,description:shortDescription(v.description)}));
    cached={at:t,rows};return rows;
   }).catch(()=>{cached={at:t-37_000,rows:[]};return [];}).finally(()=>{pending=null;});
   return pending;
@@ -43,17 +52,29 @@ export function makeSkillCatalog({load=installed,now=Date.now,exists=isFile}={})
  const index=async()=>{
   const map=new Map();
   for(const row of await rows()){
-   const values=map.get(row.name)??new Set();values.add(row.path);map.set(row.name,values);
+   const values=map.get(row.name)??new Map();
+   if(!values.get(row.path))values.set(row.path,row.description);
+   map.set(row.name,values);
   }
   return map;
  };
+ async function catalog(){
+  const entries=[];
+  for(const [name,paths] of await index()){
+   if(paths.size!==1)continue;
+   const [[skillPath,description]]=paths;
+   if(exists(skillPath))entries.push({name,description});
+  }
+  return entries.sort((a,b)=>a.name.localeCompare(b.name)).slice(0,256);
+ }
  return {
-  async list(){return [...await index()].filter(([,paths])=>paths.size===1&&exists([...paths][0])).map(([n])=>n).sort().slice(0,256);},
+  catalog,
+  async list(){return (await catalog()).map(skill=>skill.name);},
   async expand(text){
    const command=slashSkill(text);if(!command)return null;
    const paths=(await index()).get(command.name);
    if(paths?.size!==1)return null;
-   const [skillPath]=paths;
+   const [skillPath]=paths.keys();
    if(!exists(skillPath))return null;
    return `【user require use skill (${skillPath})】${command.task?'\n'+command.task:''}`;
   },
