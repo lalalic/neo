@@ -51,7 +51,7 @@ function approved(token){
 const baseHtml=fs.readFileSync(new URL('./index.html',import.meta.url),'utf8')
  .replace('<link rel="stylesheet" href="/app.css">','')
  .replace('THIS MAC ONLY','PRIVATE · SHORT SESSION')
- .replace('Owner access key','Six-digit Dots code')
+ .replace('Owner access key','Six-digit Neo code')
  .replace('type="password" autocomplete="off"','type="text" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="one-time-code"')
  .replace(/<script src="\/app\.js"(?: defer)?><\/script>/,'');
 const baseApp=fs.readFileSync(new URL('./app.js',import.meta.url),'utf8')
@@ -71,7 +71,9 @@ const app=centralKey?baseApp
 const css=fs.readFileSync(new URL('../web/app.css',import.meta.url),'utf8');
 const rich=fs.readFileSync(new URL('./rich.bundle.js',import.meta.url),'utf8');
 if(/<\/script/i.test(rich))throw Error('Unsafe classically bundled Dots renderer');
-const script=rich+'\n'+app;
+const locale=fs.readFileSync(new URL('./locale.js',import.meta.url),'utf8');
+if(/<\/script/i.test(locale))throw Error('Unsafe locale bundle');
+const script=rich+'\n'+locale+'\n'+app;
 if(/sessionStorage|<script[^>]*src=|\/app\.css/.test(html+app)||!app.includes("credentials:'omit'"))throw Error('Unsafe Dots page bundle');
 const hash=s=>createHash('sha256').update(s).digest('base64');
 const page=html.replace('</head>',()=>'<style>'+css+'</style></head>').replace('</body>',()=>'<script>'+script+'</script></body>');

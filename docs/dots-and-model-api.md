@@ -13,6 +13,11 @@ The [unified sign-in design](neo-personal-sign-in.md) owns the edge trust rules.
 | Personal Model API | `POST /neo-model/v1/responses`, model `neo/dots` | Queue a text request; an eligible API worker claims it. The normal Codex aliases still take their original route. |
 | Native workers | Federated `dot.ask-questions` and `dot.report` | Carry the same private grant through the wait/work loop; no extra tool is required. |
 
+The workspace is branded **Neo agents**; `/dots`, the agent/tool names and the
+`neo/dots` model alias remain stable. The workspace interface has English and
+Simplified Chinese copy; a locale switch uses only a harmless page fragment,
+not shared auth state or browser storage. User and agent content is unchanged.
+
 ## The seat is durable; a connection or turn is not
 
 Bind a worker to its seat ID, numbered slot, generation and exact run grant. Repeated registration, answer, report and lifecycle operations use stable request IDs where specified; never accept a stale grant or silently substitute a different seat. A Chat worker's same turn can remain in a tool-call loop, but transport deadlines, restarts and runtime limits can still end it.

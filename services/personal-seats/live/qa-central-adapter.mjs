@@ -191,9 +191,14 @@ try{
  await until(()=>js(modeButton+"?.textContent==='API' && document.querySelector('#transcript').textContent.includes('Waiting for API worker') && document.querySelector('#prompt').disabled"));
  await js(modeButton+".click()");
  await until(()=>js(modeButton+"?.textContent==='Chat'"));
+ await js("document.querySelector('#workspace [data-language=zh]').click()");
+ await until(()=>js("location.hash==='#lang=zh'&&document.documentElement.lang==='zh-CN'"));
  const initialReads=ownerStateReads;
  await call('Page.reload');
  await until(()=>ownerStateReads>initialReads&&js("document.querySelector('#count')?.textContent==='5 / 5'"));
+ await until(()=>js("document.documentElement.lang==='zh-CN'&&document.querySelector('#lock').textContent==='退出登录'"));
+ await js("document.querySelector('#workspace [data-language=en]').click()");
+ await until(()=>js("location.hash==='#lang=en'&&document.documentElement.lang==='en'"));
  const beforeReopen=ownerStateReads;
  const exited=once(browser,'exit');
  ws.send(JSON.stringify({id:++id,method:'Browser.close'}));await exited;

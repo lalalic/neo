@@ -104,7 +104,7 @@ async function data(req,max=128*1024){
 const asset=(p)=>fs.readFileSync(new URL(p,import.meta.url));
 const files=new Map([
  ['/',[asset('./index.html'),'text/html; charset=utf-8']],
- ['/app.js',[Buffer.concat([asset('./rich.bundle.js'),Buffer.from('\n'),asset('./app.js')]),'text/javascript; charset=utf-8']],
+ ['/app.js',[Buffer.concat([asset('./rich.bundle.js'),Buffer.from('\n'),asset('./locale.js'),Buffer.from('\n'),asset('./app.js')]),'text/javascript; charset=utf-8']],
  ['/app.css',[asset('../web/app.css'),'text/css; charset=utf-8']],
 ]);
 let receivingBundles=0;

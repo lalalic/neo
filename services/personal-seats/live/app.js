@@ -21,7 +21,7 @@ async function request(route,body){
   body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(['answer','steer'].includes(route)?90000:5000)});
  const value=await f.json();
  if(f.status===401&&route!=='login')clear();
- if(!f.ok)throw Error(value.error);
+ if(!f.ok)throw Error(words(value.error));
  return value;
 }
 const make=(name,text)=>{const e=document.createElement(name);if(text!==undefined)e.textContent=text;return e;};
@@ -30,20 +30,21 @@ const progressLabels={sending:'Sending…',saved:'Saved · waiting for the agent
  uncertain:'Couldn’t confirm delivery'};
 function paintProgress(s){
  const progress=s&&s.state!=='archived'?(sendFeedback.get(s.id)||s.ownerProgress):null;
- const e=by('owner-progress'),value=progressLabels[progress]??(s&&s.state!=='archived'?label[s.state]:'');
+ const e=by('owner-progress'),value=words(progressLabels[progress]??(s&&s.state!=='archived'?label[s.state]??'':''));
+ by('send').classList.toggle('agent-running',!!s&&!s.pending&&s.mode!=='api'&&s.state==='working');
  if(e.textContent!==value)e.textContent=value;
  e.dataset.progress=progress??'';
 }
 const localDay=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
 function formatMessageTime(date,now=new Date()){
  const mins=Math.floor((now-date)/60000);
- if(mins>=0&&mins<1)return 'Just now';
- if(mins>=1&&mins<60)return new Intl.RelativeTimeFormat(undefined,{numeric:'always'}).format(-mins,'minute');
+ if(mins>=0&&mins<1)return words('Just now');
+ if(mins>=1&&mins<60)return new Intl.RelativeTimeFormat(document.documentElement.lang,{numeric:'always'}).format(-mins,'minute');
  const day=localDay(now)-localDay(date);
- const time=date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+ const time=date.toLocaleTimeString(document.documentElement.lang,{hour:'numeric',minute:'2-digit'});
  if(day===0)return time;
- if(day===1)return 'Yesterday, '+time;
- return date.toLocaleDateString(undefined,{month:'short',day:'numeric',...(now.getFullYear()!==date.getFullYear()?{year:'numeric'}:{})})+', '+time;
+ if(day===1)return words('Yesterday, {time}',{time});
+ return date.toLocaleDateString(document.documentElement.lang,{month:'short',day:'numeric',...(now.getFullYear()!==date.getFullYear()?{year:'numeric'}:{})})+', '+time;
 }
 function refreshMessageTimes(){
  const now=new Date();
@@ -68,39 +69,39 @@ function render(){
   const title=row.title||row.label,li=make('li'),b=make('button');b.className='seat';b.dataset.seat=row.id;b.dataset.state=row.state;
   const dot=make('span');dot.className='seat-status-icon';dot.setAttribute('aria-hidden','true');
   b.setAttribute('aria-current',String(row.id===active));
-  b.setAttribute('aria-label',title+' · '+label[row.state]);b.title=title+' · '+label[row.state];
+  b.setAttribute('aria-label',title+' · '+words(label[row.state]??row.state));b.title=title+' · '+words(label[row.state]??row.state);
   const name=make('span',title);name.className='seat-name';b.append(dot,name);
   if(row.mode==='api')name.textContent+=' · API';
   b.onclick=()=>{active=row.id;followSlot=row.state==='archived'?null:row.slot;render();};
   li.className='seat-row';li.append(b);
   if(!['archived','closing','replacing'].includes(row.state)){
-   const mode=make('button',row.draining?'Finishing':row.mode==='api'?'API':'Chat');
+   const mode=make('button',words(row.draining?'Finishing':row.mode==='api'?'API':'Chat'));
    mode.className='seat-mode secondary';mode.type='button';
-   mode.setAttribute('aria-label','Change '+title+' from '+(row.mode==='api'?'API to Chat':'Chat to API'));
-   mode.title=row.mode==='api'?'Switch to Chat; current API work finishes first':'Switch to API; chat history stays here';
+   mode.setAttribute('aria-label',words(row.mode==='api'?'Change {title} from API to Chat':'Change {title} from Chat to API',{title}));
+   mode.title=words(row.mode==='api'?'Switch to Chat; current API work finishes first':'Switch to API; chat history stays here');
    mode.disabled=!!row.draining;
    mode.onclick=()=>perform(()=>request('mode',{seatId:row.id,slot:row.slot,generation:row.generation,mode:row.mode==='api'?'chat':'api'}));
    li.append(mode);
    const close=make('button');close.type='button';close.className='seat-close secondary';
-   close.setAttribute('aria-label','Clear '+row.label);close.title='Clear '+title;
+   close.setAttribute('aria-label',words('Clear {title}',{title:row.label}));close.title=words('Clear {title}',{title});
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
    for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'17',height:'17',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true',focusable:'false'}))icon.setAttribute(key,value);
    shape.setAttribute('d','M6 20h14M9 20l-5-5a2 2 0 0 1 0-3l8-8a2 2 0 0 1 3 0l5 5a2 2 0 0 1 0 3l-8 8M8 8l8 8');
    icon.append(shape);close.append(icon);
    close.onclick=()=>{closeTarget={seatId:row.id,slot:row.slot,generation:row.generation};
-    by('confirm-copy').textContent='Clear '+title+'? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.';
+    by('confirm-copy').textContent=words('Clear {title}? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.',{title});
     by('confirm-close').hidden=false;by('confirm').focus();};
    li.append(close);
   }else if(row.state==='archived'){
    const remove=make('button');remove.type='button';remove.className='seat-close secondary archive-delete';
-   remove.setAttribute('aria-label','Delete archived chat '+title);remove.title='Delete archived chat';
+   remove.setAttribute('aria-label',words('Delete archived chat {title}',{title}));remove.title=words('Delete archived chat {title}',{title});
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
    for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'17',height:'17',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);
    shape.setAttribute('d','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6');icon.append(shape);remove.append(icon);
 
    remove.onclick=()=>{
     deleteTarget={seatId:row.id,slot:row.slot,generation:row.generation};
-    by('confirm-delete-copy').textContent='Permanently delete “'+title+'”? This removes the transcript and its stored attachments from Dots.';
+    by('confirm-delete-copy').textContent=words('Permanently delete “{title}”? This removes the transcript and its stored attachments from Neo agents.',{title});
     by('confirm-delete').hidden=false;by('cancel-delete').focus();
    };
    li.append(remove);
@@ -114,7 +115,7 @@ function render(){
  if(s.mode==='api'){
   clearBubbles();renderedSeat=s.id;
   const status={offline:'Waiting for API worker',idle:'Ready for API requests',working:'Processing API request',stopping:'Stopping API request'}[s.apiStatus]||'API worker';
-  const panel=make('li',status+(s.draining?' · switching to Chat after the request':''));
+  const panel=make('li',words(status)+(s.draining?words(' · switching to Chat after the request'):''));
   if(s.apiRequest)panel.append(make('small',s.apiRequest));
   transcript.replaceChildren(panel);by('pending-steers').hidden=true;drawComposer(null);return;
  }
@@ -123,14 +124,14 @@ function render(){
  const rows=s.messages.map(m=>{
   seen.add(m.id);
   if(bubbleNodes.has(m.id))return bubbleNodes.get(m.id);
-  const item=make('li'),who=make('span',m.role==='user'?'You':s.label);
+  const item=make('li'),who=make('span',m.role==='user'?words('You'):s.label);
   who.className='message-role';item.className=m.role==='user'?'owner':'agent';
-  item.dataset.role=m.role;item.dataset.kind=m.kind;if(m.kind==='steer')who.textContent='You · Direction';item.append(who,renderDotsMessage(m.text));
-  if(m.files?.length)item.append(make('small','Attachments: '+m.files.map(f=>f.name).join(', ')));
+  item.dataset.role=m.role;item.dataset.kind=m.kind;if(m.kind==='steer')who.textContent=words('You · Direction');item.append(who,renderDotsMessage(m.text));
+  if(m.files?.length)item.append(make('small',words('Attachments: {files}',{files:m.files.map(f=>f.name).join(', ')})));
   const date=new Date(m.at);
   if(m.at&&!Number.isNaN(date.getTime())){
    const time=make('time',formatMessageTime(date));time.className='message-time';
-   time.dateTime=date.toISOString();time.title=date.toLocaleString();time.setAttribute('aria-label',date.toLocaleString());
+   time.dateTime=date.toISOString();time.title=date.toLocaleString(document.documentElement.lang);time.setAttribute('aria-label',date.toLocaleString(document.documentElement.lang));
    item.append(time);
   }
   bubbleNodes.set(m.id,item);return item;
@@ -143,10 +144,10 @@ function render(){
   const li=make('li'),text=make('span',[row.text,...(row.files??[]).map(f=>f.name)].filter(Boolean).join(' · '));
   li.append(text);
   if(row.inFlight){
-   const sent=make('small','Sent');sent.title='Already committed or delivered';li.append(sent);return li;
+   const sent=make('small',words('Sent'));sent.title=words('Already committed or delivered');li.append(sent);return li;
   }
   const remove=make('button');remove.type='button';remove.className='secondary steer-delete';
-  remove.setAttribute('aria-label','Delete pending direction');remove.title='Delete pending direction';
+  remove.setAttribute('aria-label',words('Delete pending direction'));remove.title=words('Delete pending direction');
   const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
   for(const [k,v] of Object.entries({viewBox:'0 0 24 24',width:'16',height:'16',fill:'none',stroke:'currentColor','stroke-width':'1.8','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(k,v);
   shape.setAttribute('d','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m3 4v6m6-6v6');svg.append(shape);remove.append(svg);
@@ -178,19 +179,20 @@ function drawComposer(s){
  if(!content)d.mode=mode;
  const mismatch=!!content&&d.mode!==mode;
  by('send').hidden=false;
- by('compose-mode').textContent=answer?'Answer this question':mode?'Send direction':s?'Worker unavailable':'Choose a seat';
- by('prompt').placeholder=answer&&s.state!=='waiting'?'Save your answer for reconnect':answer?'Answer this question':mode?'Message this agent':s?'Messaging unavailable':'Choose an agent to message';
+ const hint=words(answer?'Answer neo':mode?'Steer neo':s?'Neo unavailable':'Choose an agent');
+ by('compose-mode').textContent=hint;
+ by('prompt').placeholder=hint;
  by('prompt').disabled=!mode;
  if(by('prompt').value!==d.text)by('prompt').value=d.text;
  by('compose-changed').hidden=!mode||!mismatch;
- const sendLabel=answer?'Send answer':'Send direction';
+ const sendLabel=words(answer?'Send answer':'Send direction');
  by('send-button').setAttribute('aria-label',sendLabel);by('send-button').title=sendLabel;
  by('send-button').disabled=!mode||mismatch||!content;
  by('attach').disabled=!mode;
  by('queue-direction').hidden=!(answer&&s?.canContinueDirections);
  by('queue-direction').disabled=!content||mismatch;
  by('attachment-list').replaceChildren(...d.files.map((f,i)=>{
-  const row=make('li',f.name),remove=make('button','Remove');
+  const row=make('li',f.name),remove=make('button',words('Remove'));
   remove.type='button';remove.className='secondary';remove.onclick=()=>{d.files.splice(i,1);d.rid=crypto.randomUUID();drawComposer(s);};
   row.append(remove);return row;
  }));
@@ -203,7 +205,7 @@ by('file-picker').onchange=e=>{
  if(!s||!modeOf(s)||busy||!files.length)return;
  const d=draftOf(s),batch=[...d.files,...files];
  if(batch.length>3||batch.some(f=>!f.size||f.size>5*1024*1024)||batch.reduce((n,f)=>n+f.size,0)>10*1024*1024){
-  by('notice').textContent='Choose up to 3 non-empty files, 5 MiB each and 10 MiB total.';return;
+  by('notice').textContent=words('Choose up to 3 non-empty files, 5 MiB each and 10 MiB total.');return;
  }
  d.files=batch;d.rid=crypto.randomUUID();drawComposer(s);
 };
@@ -230,7 +232,7 @@ function submitDraft(queue){
  perform(async()=>{
   try{
   const attachments=await Promise.all(picked.map(encodeFile));
-  if(sel()?.id!==s.id||modeOf(sel())!==mode||d.rid!==rid)throw Error('Draft changed. Review it before sending.');
+  if(sel()?.id!==s.id||modeOf(sel())!==mode||d.rid!==rid)throw Error(words('Draft changed. Review it before sending.'));
   const common={composer:1,seatId:s.id,slot:s.slot,generation:s.generation,attachments};
   try{
    if(mode==='steer'||queue)await request('steer',{...common,requestId:rid,text,...(queue?{forQuestionId:mode.slice(7)}:{})});
@@ -276,7 +278,7 @@ by('cancel-close').onclick=()=>{closeTarget=null;by('confirm-close').hidden=true
 by('confirm').onclick=()=>{
  const target=closeTarget,row=snapshot?.seats.find(s=>s.id===target?.seatId&&s.slot===target.slot&&s.generation===target.generation);
  if(!row||['closing','replacing'].includes(row.state)){
-  closeTarget=null;by('confirm-close').hidden=true;by('notice').textContent='This agent changed; choose its current row.';return;
+  closeTarget=null;by('confirm-close').hidden=true;by('notice').textContent=words('This agent changed; choose its current row.');return;
  }
  perform(async()=>{await request('close',{...target,confirmed:true});if(closeTarget===target){closeTarget=null;by('confirm-close').hidden=true;}});
 };
@@ -294,3 +296,20 @@ setInterval(refreshMessageTimes,30000);
 by('lock').onclick=()=>{if(!busy)clear();};
 if(session)refresh().catch(()=>{});
 setInterval(()=>{if(session&&!busy)refresh().catch(()=>{});},1000);
+
+function chooseLanguage(lang){
+ if(lang===neoAgentsLang&&document.documentElement.lang===(lang==='zh'?'zh-CN':'en'))return;
+ paintLocale(lang);last='';clearBubbles();render();
+ if(closeTarget)by('confirm-copy').textContent=words('Clear this agent? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.');
+ if(deleteTarget){
+  const row=snapshot?.archive.find(x=>x.id===deleteTarget.seatId);
+  if(row)by('confirm-delete-copy').textContent=words('Permanently delete “{title}”? This removes the transcript and its stored attachments from Neo agents.',{title:row.title||row.label});
+ }
+}
+document.querySelectorAll('[data-language]').forEach(b=>b.onclick=()=>{
+ const lang=b.dataset.language;
+ chooseLanguage(lang);
+ if(localeFragment()!==lang)location.hash='lang='+lang;
+});
+addEventListener('hashchange',()=>{const lang=localeFragment();if(lang)chooseLanguage(lang);});
+paintLocale(neoAgentsLang);
