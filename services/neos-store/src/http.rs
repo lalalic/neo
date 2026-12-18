@@ -9,6 +9,7 @@ use crate::{
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
+    collections::HashMap,
     io::Read,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
@@ -239,8 +240,20 @@ impl Backend {
                     }
                 }
                 let res = match (body["name"].as_str(), a["action"].as_str()) {
-                    (Some("dot.ask-questions"), Some("open")) => {
-                        worker::open_question(&mut self.db, a, now)
+                    (Some("dot.ask-questions"), Some("open") | None) => {
+                        let opened = worker::open_question(&mut self.db, a, now);
+                        if a.get("action").is_none() {
+                            if let Ok(ref value) = opened {
+                                if value["pending"] == true {
+                                    return (
+                                        200,
+                                        json!({"pending":true,"seatId":value["seatId"],
+                                        "questionId":value["questionId"],"runId":a["runId"]}),
+                                    );
+                                }
+                            }
+                        }
+                        opened
                     }
                     (Some("dot.ask-questions"), Some("poll" | "ack")) => {
                         worker::poll_question(&mut self.db, a, now)
@@ -354,10 +367,51 @@ pub fn run_native() -> Result<(), Error> {
     run_loop(server, &mut backend, true)
 }
 
+struct Waiter {
+    request: Request,
+    seat: String,
+    run: String,
+}
+fn respond(request: Request, status: u16, value: &Value) {
+    let reply = Response::from_string(value.to_string())
+        .with_status_code(StatusCode(status))
+        .with_header(Header::from_bytes("Content-Type", "application/json").expect("fixed type"))
+        .with_header(Header::from_bytes("Cache-Control", "no-store").expect("fixed header"))
+        .with_header(
+            Header::from_bytes("X-Content-Type-Options", "nosniff").expect("fixed header"),
+        );
+    let _ = request.respond(reply);
+}
+fn flush_legacy(backend: &mut Backend, waiters: &mut HashMap<String, Waiter>) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64;
+    let resolved:Vec<_>=waiters.iter().filter_map(|(id,wait)|
+        match worker::legacy_delivery(&mut backend.db,&wait.seat,&wait.run,id,now) {
+            Ok(None)=>None,
+            Ok(Some(value))=>Some((id.clone(),200,value)),
+            Err(_)=>Some((id.clone(),503,json!({"error":"Could not deliver saved answer; retry with the same request ID"}))),
+        }
+    ).collect();
+    for (id, code, value) in resolved {
+        if let Some(wait) = waiters.remove(&id) {
+            respond(wait.request, code, &value);
+        }
+    }
+}
 fn run_loop(server: Server, backend: &mut Backend, native: bool) -> Result<(), Error> {
+    let mut waiters: HashMap<String, Waiter> = HashMap::new();
     loop {
         #[cfg(unix)]
         if native && crate::startup::stopping() {
+            for (id, wait) in waiters {
+                respond(
+                    wait.request,
+                    200,
+                    &json!({"ok":true,"action":"dot.ask-questions","status":"disconnected","questionId":id,"persisted":true}),
+                );
+            }
             return Ok(());
         }
         let Some(mut request) = server.recv_timeout(std::time::Duration::from_millis(250))? else {
@@ -374,12 +428,42 @@ fn run_loop(server: Server, backend: &mut Backend, native: bool) -> Result<(), E
         }
 
         let (status, body) = backend.serve(&mut request, native);
-        let reply = Response::from_string(body.to_string())
-            .with_status_code(StatusCode(status))
-            .with_header(
-                Header::from_bytes("Content-Type", "application/json").expect("fixed header"),
-            )
-            .with_header(Header::from_bytes("Cache-Control", "no-store").expect("fixed header"));
-        let _ = request.respond(reply);
+        let prior = if request.url() == "/private/tool" && status == 200 && body["pending"] == true
+        {
+            match (
+                body["seatId"].as_str(),
+                body["runId"].as_str(),
+                body["questionId"].as_str(),
+            ) {
+                (Some(seat), Some(run), Some(id)) => {
+                    if waiters.contains_key(id) {
+                        respond(
+                            request,
+                            409,
+                            &json!({"error":"Original question call is still waiting"}),
+                        );
+                    } else {
+                        waiters.insert(
+                            id.into(),
+                            Waiter {
+                                request,
+                                seat: seat.into(),
+                                run: run.into(),
+                            },
+                        );
+                    }
+                    None
+                }
+                _ => Some((request, status, body)),
+            }
+        } else {
+            Some((request, status, body))
+        };
+        if !waiters.is_empty() {
+            flush_legacy(backend, &mut waiters);
+        }
+        if let Some((request, status, body)) = prior {
+            respond(request, status, &body);
+        }
     }
 }

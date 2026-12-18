@@ -55,12 +55,26 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         Some(a) => a,
         None => return bad(422, "Invalid question fields"),
     };
-    let require = ["action", "seatId", "runId", "requestId", "question"];
-    if a.len() != require.len()
-        || !require.iter().all(|key| a.contains_key(*key))
-        || a["action"] != "open"
+    let polling = a.get("action").is_some();
+    let required = ["seatId", "runId", "requestId", "question"];
+    if !required.iter().all(|key| a.contains_key(*key))
+        || a.keys().any(|key| {
+            !required.contains(&key.as_str())
+                && !matches!(
+                    (polling, key.as_str()),
+                    (true, "action") | (false, "waitMs")
+                )
+        })
+        || (polling && a["action"] != "open")
     {
         return bad(422, "Invalid question fields");
+    }
+    if a.get("waitMs").is_some()
+        && !a["waitMs"]
+            .as_i64()
+            .is_some_and(|ms| (1000..=120000).contains(&ms))
+    {
+        return bad(422, "Invalid legacy waitMs");
     }
     let seat = a["seatId"]
         .as_str()
@@ -106,6 +120,9 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         return bad(409, "Run is outside the native question-open slice");
     }
     let response = |q: &Value| {
+        if !polling {
+            return json!({"pending":true,"seatId":seat,"questionId":q["id"]});
+        }
         json!({
             "ok":true,"action":"dot.ask-questions","seatId":seat,"slot":s["slot"],
             "generation":s["generation"],"questionId":q["id"],
@@ -116,15 +133,37 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         "SELECT payload FROM questions WHERE seat_id=?1 AND json_extract(payload,'$.requestId')=?2",
         params![seat,rid],|r|r.get(0)).optional()?;
     if let Some(old) = old {
-        let q: Value = serde_json::from_str(&old)?;
+        let mut q: Value = serde_json::from_str(&old)?;
         if q["question"] != text {
             return bad(409, "Question ID already used for different content");
         }
+        if !polling {
+            if q["polling"] == true {
+                return bad(409, "Use nonblocking poll for this question");
+            }
+            if !q["result"].is_null() {
+                let mut result = q["result"].clone();
+                result["replayed"] = true.into();
+                tx.commit()?;
+                return Ok(result);
+            }
+            if s["state"] == "stopped" {
+                return bad(
+                    409,
+                    "The worker stopped; the question remains answerable by the owner",
+                );
+            }
+            if s["pending"]["id"] != q["id"] {
+                return bad(409, "Question is no longer current");
+            }
+            let receipt = response(&q);
+            s["state"] = "waiting".into();
+            persist_current_question(&tx, seat, &mut s, q)?;
+            tx.commit()?;
+            return Ok(receipt);
+        }
         if s["pending"]["id"] != q["id"] {
             return bad(409, "Question is no longer current");
-        }
-        if !q["polling"].as_bool().unwrap_or(false) {
-            return bad(409, "Legacy waiter requires the compatibility path");
         }
         if !matches!(state.as_str(), "waiting" | "working") {
             return bad(409, "Worker is not active");
@@ -132,6 +171,10 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         let mut receipt = response(&q);
         if q["status"] == "waiting" {
             receipt["pollAfterMs"] = 3000.into();
+        }
+        if q["polling"] != true {
+            q["polling"] = true.into();
+            persist_current_question(&tx, seat, &mut s, q)?;
         }
         tx.commit()?;
         return Ok(receipt);
@@ -165,10 +208,15 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         return bad(507, "Transcript limit reached");
     }
     let qid = new_id()?;
-    let question = json!({"id":qid,"requestId":rid,"question":text,"openedAt":now,"status":"waiting","result":null,"polling":true});
+    let mut question = json!({"id":qid,"requestId":rid,"question":text,"openedAt":now,"status":"waiting","result":null});
+    if polling {
+        question["polling"] = true.into();
+    }
     let msg = json!({"id":new_id()?,"role":"assistant","kind":"question","text":text,"at":timestamp(now)?,"questionId":qid});
     let mut receipt = response(&question);
-    receipt["pollAfterMs"] = 3000.into();
+    if polling {
+        receipt["pollAfterMs"] = 3000.into();
+    }
     s["pending"] = question.clone();
     s["state"] = "waiting".into();
     s["run"]["durable"] = true.into();
@@ -182,6 +230,47 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
     )?;
     tx.commit()?;
     Ok(receipt)
+}
+
+// Called only for an authenticated outstanding legacy transport. Result and
+// receipt remain stored even if the client vanished before the response.
+pub fn legacy_delivery(
+    conn: &mut Connection,
+    seat: &str,
+    run: &str,
+    question: &str,
+    now: i64,
+) -> WorkerResult<Option<Value>> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let row:Option<(Option<String>,String,String)>=tx.query_row(
+        "SELECT s.run_id,s.payload,q.payload FROM seats s JOIN questions q ON q.seat_id=s.seat_id WHERE s.seat_id=?1 AND q.id=?2",
+        params![seat,question],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?)),
+    ).optional()?;
+    let disconnected = || json!({"ok":true,"action":"dot.ask-questions","status":"disconnected","questionId":question,"persisted":true});
+    let Some((id, seat_raw, q_raw)) = row else {
+        return Ok(Some(disconnected()));
+    };
+    if id.as_deref() != Some(run) {
+        return Ok(Some(disconnected()));
+    }
+    let mut s: Value = serde_json::from_str(&seat_raw)?;
+    let mut q: Value = serde_json::from_str(&q_raw)?;
+    if !q["result"].is_null() {
+        let answer = q["result"].clone();
+        if q["status"] == "answered" && s["state"] == "waiting" && s["pending"]["id"] == q["id"] {
+            s["state"] = "working".into();
+            if q["deliveredAt"].is_null() {
+                q["deliveredAt"] = now.into();
+            }
+            persist_current_question(&tx, seat, &mut s, q)?;
+        }
+        tx.commit()?;
+        return Ok(Some(answer));
+    }
+    if q["polling"] == true || s["state"] != "waiting" || s["pending"]["id"] != q["id"] {
+        return Ok(Some(disconnected()));
+    }
+    Ok(None)
 }
 
 fn active_worker(tx: &rusqlite::Transaction<'_>, seat: &str, run: &str) -> WorkerResult<Value> {

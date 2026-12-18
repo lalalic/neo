@@ -166,3 +166,29 @@ an abrupt termination. Pending release gates include legacy blocking waits,
 restart normalization and runtime sweeps, production catalog and Studio
 parity, and the exact gateway integration. Do not reuse this command on the
 production directory as a deployment.
+
+## Older worker question calls
+
+The isolated service now accepts the legacy request shape with no \`action\`.
+A validated historical \`waitMs\` is a transport hint, not a data deadline.
+The active HTTP request is parked while the listener continues serving
+other workers and the owner. Exact replays recover a saved result without
+appending a second question. Clean process shutdown sends a disconnected
+receipt and the same worker can retry the same saved question after restart.
+
+The installed Node differential fixture checks two overlapping legacy
+questions, reverse answer order, rejection of a simultaneous duplicate,
+no expiry from \`waitMs\`, and exact replay. It also checks a Rust-only
+clean restart during an unanswered legacy request.
+
+\`\`\`sh
+node services/neos-store/tests/legacy-waiter.mjs \
+  "$PWD/target/debug/neos-store" "$PWD/target/debug/neos-service" \
+  /path/to/a/verified/legacy/server.mjs
+\`\`\`
+
+Remaining compatibility issue: the synchronous HTTP listener does not
+observe a silent peer disconnect while a response is parked. The question
+remains durable, but an identical call can receive a duplicate-active
+response until answer, detach/recovery, or restart. Do not activate this
+candidate until disconnect behavior is verified with the actual transport.
