@@ -265,10 +265,18 @@ try{
 
  await focus();await cdp('Input.insertText',{text:'Before answer snapshot'});await enter();
  await until(async()=> (await ledger()).steers?.some(x=>x.text==='Before answer snapshot'));
+ await until(()=>js("document.querySelector('#steer-list').textContent.includes('Before answer snapshot')"));
+ assert.equal(await js("!document.querySelector('#transcript').textContent.includes('Before answer snapshot')"),true);
+ const queuedMob=await ownerPost('mobile-thread',{seatId,slot:1,generation:1},login.session);
+ assert.equal(queuedMob[0],200);
+ assert.ok(!queuedMob[1].messages.some(x=>x.text==='Before answer snapshot'));
+
  assert.equal((await ledger()).pending.steerBatch,undefined);
  const got=await ask('poll',{requestId:'poll',questionId:q.questionId});
  assert.deepEqual(got.steers.map(x=>x.text),['Before answer snapshot']);
  await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='delivered'"));
+ assert.equal(await js("!document.querySelector('#transcript').textContent.includes('Before answer snapshot') && document.querySelector('#steer-list').textContent.includes('Before answer snapshot')"),true);
+
 
  await until(()=>js("document.body.getAttribute('aria-busy')==='false'"));
  await focus();await cdp('Input.insertText',{text:'After answer snapshot'});await enter();
@@ -283,6 +291,10 @@ try{
  assert.equal(await js(atEnd),true);
  await bridgeCall('dot.ask-questions',{seatId:workers[1].seatId,runId,action:'poll',requestId:'bad',questionId:q.questionId},403);
  await ask('ack',{requestId:'ack',questionId:q.questionId,steerIds:got.steers.map(x=>x.id)});
+ await until(()=>js("document.querySelector('#transcript').textContent.includes('Before answer snapshot')&&!document.querySelector('#steer-list').textContent.includes('Before answer snapshot')"));
+ const receivedMob=await ownerPost('mobile-thread',{seatId,slot:1,generation:1},login.session);
+ assert.equal(receivedMob[1].messages.filter(x=>x.text==='Before answer snapshot').length,1);
+
  const after=await ask('steer-poll',{requestId:'after-snapshot'});assert.equal(after.steer.text,'After answer snapshot');
  await ask('steer-ack',{requestId:'after-ack',steerId:after.steer.id});
  await until(()=>js("document.querySelector('#owner-progress').dataset.progress==='working'"));
