@@ -30,6 +30,21 @@ export function apiBadge(s,x,at=Date.now()){
   apiStatus:x.mode!=='api'?null:j?(terminal.has(j.status)?'stopping':'working'):ready(x,at)?'idle':'offline',
   apiRequest:j?.id??null};
 }
+// Owner-browser projection only. Do not expose API context, leasing or receipt metadata.
+export function apiSeatHistory(s,x,at=Date.now()){
+ const run=x.run?.id,matches=j=>j.viewSeatId===x.id||
+  (!j.viewSeatId&&(j.lease?.seatId===x.id||!!run&&j.receipt?.runId===run));
+ const view=[];let bytes=2;
+ for(const j of (s.apiResponses??[]).filter(matches).slice(-15).reverse()){
+  if(j.finishedAt&&at-j.finishedAt>=expireAfter)continue;
+  const row={id:j.id,input:j.input,status:j.status,at:j.at,
+   ...(['completed','requires_action'].includes(j.status)?{output:j.result,finishedAt:j.finishedAt}:{})};
+  const size=Buffer.byteLength(JSON.stringify(row))+1;
+  if(bytes+size>56_000)break;
+  bytes+=size;view.push(row);
+ }
+ return view.reverse();
+}
 export function switchMode(s,x,a,at){
  if(Object.keys(a).sort().join(',')!=='generation,mode,seatId,slot'||a.slot!==x.slot||a.generation!==x.generation||
     !['api','chat'].includes(a.mode)||x.close||!['waiting','working','starting','disconnected'].includes(x.state))err(409,'Seat changed or mode not available');
@@ -114,7 +129,7 @@ export function workerPoll(s,x,a,at){
  }
  const j=prior||(!x.apiDrain&&all(s).find(j=>j.status==='queued'));
  if(!j)return {ok:true,status:'api-idle',pollAfterMs:3000};
- if(!j.lease){j.status='in_progress';j.lease={id:rid(),at,seatId:x.id,runId:x.run.id,generation:x.generation};}
+ if(!j.lease){j.status='in_progress';j.viewSeatId=x.id;j.lease={id:rid(),at,seatId:x.id,runId:x.run.id,generation:x.generation};}
  return {ok:true,status:'api-job',job:{responseId:j.id,leaseId:j.lease.id,input:j.input,context:j.context}};
 }
 export function reportAPI(s,x,a,at){

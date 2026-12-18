@@ -30,7 +30,7 @@ Bind a worker to its seat ID, numbered slot, generation and exact run grant. Rep
 
 ## Chat and API in the same pool
 
-The owner opts a seat in from the Dots sidebar. Existing seats default to Chat. An API seat leaves the chat composer and mobile list, but its personal history and unanswered question are preserved. An API worker becomes eligible only after its own poll, not from a successful toggle alone. Leaving API mode drains the current lease before restoring Chat. An explicit Close takes precedence. Switching modes is **not** a model-context reset: this is an owner-only service, not a multitenant isolation boundary.
+The owner opts a seat in from the Dots sidebar. Existing seats default to Chat. An API seat leaves the chat composer and mobile list, but its personal history and unanswered question are preserved. An API worker becomes eligible only after its own poll, not from a successful toggle alone. Leaving API mode drains the current lease before restoring Chat. An explicit Close takes precedence. The API seat view shows a bounded, owner-only history of requests assigned to that seat and their replies, separate from the personal chat and unavailable to Mobile chat clients. Switching modes is **not** a model-context reset: this is an owner-only service, not a multitenant isolation boundary.
 
 The NeoX HTTPS gateway selects the exact alias and Dots response IDs; it passes only that operation over a protected loopback hop. Node owns admission and results. There is no public model registry change, extra tunnel, shared filesystem upload endpoint, or route from the generic public Model Service to Dots. For machine credentials and route isolation, see [Neo Personal sign-in](neo-personal-sign-in.md).
 
