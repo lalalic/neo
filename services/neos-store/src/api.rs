@@ -537,3 +537,67 @@ pub fn worker_report(conn: &mut Connection, a: &Value, at: i64) -> Result<Value>
     tx.commit()?;
     Ok(json!({"ok":true,"status":j["status"],"duplicate":false}))
 }
+
+/// Match the current owner Chat/API switch, including finishing an outstanding
+/// API lease before returning that seat to chat. Gateway auth is separate.
+pub fn switch_mode(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
+    if !fields(a, &["seatId", "slot", "generation", "mode"])
+        || !matches!(a["mode"].as_str(), Some("chat" | "api"))
+    {
+        return fail(409, "Seat changed or mode not available");
+    }
+    if !a["seatId"].as_str().is_some_and(hex) {
+        return fail(422, "Invalid seatId");
+    }
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let seats = native_seats(&tx)?;
+    sweep(&tx, &seats, at)?;
+    let Some(mut x) = seats.into_iter().find(|x| x["id"] == a["seatId"]) else {
+        return fail(404, "Seat not found");
+    };
+    if a["slot"] != x["slot"]
+        || a["generation"] != x["generation"]
+        || !x["close"].is_null()
+        || !matches!(
+            x["state"].as_str(),
+            Some("waiting" | "working" | "starting" | "disconnected")
+        )
+    {
+        return fail(409, "Seat changed or mode not available");
+    }
+    let old = x["mode"].as_str().unwrap_or("chat");
+    let next = a["mode"].as_str().unwrap_or_default();
+    let result = if old == next {
+        if let Some(o) = x.as_object_mut() {
+            o.remove("apiDrain");
+        }
+        json!({"ok":true,"mode":next})
+    } else if next == "chat" && api_rows(&tx)?.iter().any(|j| lease_match(j, &x)) {
+        x["apiDrain"] = true.into();
+        json!({"ok":true,"mode":"api","draining":true})
+    } else {
+        if next == "api" {
+            let pending:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM directions WHERE seat_id=?1
+                AND json_extract(payload,'$.removedAt') IS NULL AND json_extract(payload,'$.ack') IS NULL)",
+                [x["id"].as_str()],|r|r.get(0))?;
+            if x["state"] == "working"
+                || (x["pending"]["status"] == "answered" && x["pending"]["pollAck"].is_null())
+                || pending
+            {
+                return fail(
+                    409,
+                    "Finish the current chat before assigning this seat to the API",
+                );
+            }
+        }
+        x["mode"] = next.into();
+        if let Some(o) = x.as_object_mut() {
+            o.remove("apiDrain");
+            o.remove("api");
+        }
+        json!({"ok":true,"mode":next})
+    };
+    save_seat(&tx, &x)?;
+    tx.commit()?;
+    Ok(result)
+}

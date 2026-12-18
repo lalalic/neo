@@ -41,6 +41,8 @@ try{
    if(operation==='model'){
     const r=modelRequest(copy,legacyArgs,time);
     legacy={status:r.code,value:r.value};
+   }else if(operation==='mode'){
+    legacy={status:200,value:owner(copy,'mode',legacyArgs)};
    }else{
     const r=tool(copy,operation==='api-poll'?'dot.ask-questions':'dot.report',legacyArgs,time);
     legacy={status:200,value:r};
@@ -87,6 +89,11 @@ try{
  const [nr,lr]=both('api-poll',poll('fourth'),poll('fourth'),{assign:saveLease});
  both('model',{action:'get',id:l4.id},{action:'get',id:n4.id},{at:time+300_001});
  both('api-poll',poll('timed-out'));
+ const change={seatId:w.seatId,slot:w.slot,generation:w.generation,mode:'chat'};
+ assert.equal(both('mode',change)[0].draining,true);
  both('api-report',report(lr.job,'stopped-expired','stopped'),report(nr.job,'stopped-expired','stopped'));
+ assert.equal(both('api-poll',poll('back-to-chat'))[0].status,'chat-mode');
+ both('mode',{...change,generation:w.generation+1,mode:'api'});
+ assert.equal(both('mode',{...change,mode:'api'})[0].mode,'api');
  console.log('Responses parity: idle, admission, retry, question, continuation, cancel, late output, completion and timeout.');
 }finally{fs.rmSync(root,{recursive:true,force:true});}

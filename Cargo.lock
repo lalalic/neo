@@ -645,8 +645,10 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "sha2",
+ "subtle",
  "tempfile",
  "thiserror",
+ "tiny_http",
 ]
 
 [[package]]

@@ -38,6 +38,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             continue;
         }
         let result = match operation {
+            Some("mode") => api::switch_mode(&mut db, a, at),
             Some("api-poll") => api::worker_poll(&mut db, a, at),
             Some("api-report") => api::worker_report(&mut db, a, at),
             Some("open") => worker::open_question(&mut db, a, at),

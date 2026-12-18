@@ -1,6 +1,7 @@
 //! Compatibility storage seam for Neos. No network or live write path.
 
 pub mod api;
+pub mod views;
 pub mod worker;
 
 use rusqlite::{params, Connection, OpenFlags, Transaction};

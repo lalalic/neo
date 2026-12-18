@@ -78,3 +78,14 @@ Run `tests/api-parity.mjs` with the same two test-binary arguments as
 `tests/chat-parity.mjs`. Studio photo jobs fail closed in this candidate
 until the dedicated media lifecycle is ported and tested; this module
 does not wire production credentials or the published API gateway.
+
+The synthetic-only HTTP example binds an ephemeral private loopback port with
+disposable owner/worker keys. It exercises the scoped mobile list/thread,
+text owner and worker operations, and text API admission and leasing. It is
+not the production gateway, has no browser UI/assets, and cannot use the
+installed service configuration. No live traffic should be routed to it.
+
+```sh
+node services/neos-store/tests/http-smoke.mjs \
+  "$PWD/target/debug/neos-store" "$PWD/target/debug/examples/neos-http"
+```
