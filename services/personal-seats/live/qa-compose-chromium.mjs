@@ -16,14 +16,18 @@ await fs.mkdir(priv,{mode:0o700});
 const wait=ms=>new Promise(r=>setTimeout(r,ms)), children=[];
 async function until(fn){for(let i=0;i<285;i++){try{const x=await fn();if(x)return x;}catch{}await wait(45);}throw Error('Fixture did not settle');}
 async function port(){const s=net.createServer();s.listen(0,'127.0.0.1');await once(s,'listening');const p=s.address().port;await new Promise(r=>s.close(r));return p;}
-const run=(cmd,args)=>{const p=spawn(cmd,args,{stdio:'ignore',detached:true});children.push(p);return p;};
+const run=(cmd,args,env=process.env)=>{const p=spawn(cmd,args,{stdio:'ignore',detached:true,env});children.push(p);return p;};
 const source=(p)=>new URL(p,import.meta.url).pathname;
 const hostname='my.neo.qili2.com',key=path.join(d,'ssl.key'),cert=path.join(d,'ssl.crt');
 let front,ws;
 try{
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN='+hostname],{stdio:'ignore'});
  const p=await port(),n=await port(),master='http://127.0.0.1:'+p;
- run(process.execPath,[source('./server.mjs'),state,String(p)]);
+ const testSkill=path.join(d,'catalog','SKILL.md'),skillCLI=path.join(d,'neo-skill-fixture');
+ await fs.mkdir(path.dirname(testSkill),{mode:0o700});
+ await fs.writeFile(testSkill,'# Fixture skill\n',{mode:0o600});
+ await fs.writeFile(skillCLI,`#!${process.execPath}\nif(process.argv.slice(2).join(' ')!=='skill list')process.exit(1);\nconsole.log(${JSON.stringify(JSON.stringify([{name:'design-fixture',path:testSkill}]))});\n`,{mode:0o700});
+ run(process.execPath,[source('./server.mjs'),state,String(p)],{...process.env,NEO_DOTS_SKILL_CLI:skillCLI});
  await until(async()=> (await fetch(master+'/health')).ok);
  const code=codeStore(priv).mint();
  run(process.execPath,[source('./path-server.mjs'),priv,state,String(n),String(p)]);
@@ -323,6 +327,31 @@ try{
  assert.equal(later.steer.text,'Later correction');
  await ask('steer-ack',{requestId:'continue-later-ack',steerId:later.steer.id});
  console.log('PASS: right-edge delete, pending-question direction queue, confirmed continuation, frozen steer order and exact acknowledgement');
+ await until(()=>js("document.body.getAttribute('aria-busy')==='false' && document.querySelector('#send-button').getAttribute('aria-label')==='Send direction'"));
+ await focus();await cdp('Input.insertText',{text:'/'});
+ await until(()=>js("!document.querySelector('#skill-menu').hidden && document.querySelector('#skill-menu [role=option]').textContent==='/design-fixture'"));
+ await enter();await until(()=>js("document.querySelector('#prompt').value==='/design-fixture ' && document.querySelector('#skill-menu').hidden"));
+ await cdp('Input.insertText',{text:'review only'});await enter();
+ await until(async()=>(await ledger()).steers.some(v=>v.text==='/design-fixture review only'));
+ const resolved=await ask('steer-poll',{requestId:'resolved-slash'});
+ assert.equal(resolved.steer.text,`【user require use skill (${testSkill})】\nreview only`);
+ await ask('steer-ack',{requestId:'resolved-slash-ack',steerId:resolved.steer.id});
+ await until(()=>js("document.body.getAttribute('aria-busy')==='false' && document.querySelector('#prompt').value===''"));
+ await focus();await cdp('Input.insertText',{text:'/not-installed keep this verbatim'});await enter();
+ await until(async()=>(await ledger()).steers.some(v=>v.text==='/not-installed keep this verbatim'));
+ const unresolved=await ask('steer-poll',{requestId:'unresolved-slash'});
+ assert.equal(unresolved.steer.text,'/not-installed keep this verbatim');
+ await ask('steer-ack',{requestId:'unresolved-slash-ack',steerId:unresolved.steer.id});
+ const slashQ=await ask('open',{requestId:'slash-answer-q',question:'What skill should I use?'});
+ const slashAnswer={...scope,questionId:slashQ.questionId,answer:'/design-fixture answer task',attachments:[]};
+ assert.equal((await ownerPost('answer',slashAnswer,login.session))[0],200);
+ assert.equal((await ownerPost('answer',slashAnswer,login.session))[1].duplicate,true);
+ const workerAnswer=await ask('poll',{requestId:'slash-answer-poll',questionId:slashQ.questionId});
+ assert.equal(workerAnswer.answer,`【user require use skill (${testSkill})】\nanswer task`);
+ assert.equal((await ledger()).messages.at(-1).text,'/design-fixture answer task');
+ await ask('ack',{requestId:'slash-answer-ack',questionId:slashQ.questionId,steerIds:[]});
+ console.log('PASS: Slash picker, keyboard selection, verified path expansion, unchanged transcript, and unknown-command fallback');
+
 
  const local=(await (await fetch(master+'/owner/state',{headers:localHeaders})).text());
  assert.ok(local.includes('qa-file.txt'));assert.ok(!local.includes('localPath'));

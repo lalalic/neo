@@ -200,3 +200,9 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 .dots-live-workspace #transcript { overflow-anchor:none; }
 .dots-live-workspace #transcript .history-pages { max-width:100%;background:transparent;text-align:center;border:none;margin-inline:auto;padding:.2rem; }
 .history-pages button { padding:.25rem .55rem;font-size:.76rem; }
+
+#send{position:relative}
+.skill-menu{position:absolute;z-index:3;inset-inline:.15rem;bottom:calc(100% + .3rem);max-height:min(32dvh,14rem);overflow:auto;
+ background:#fff;border:1px solid #bfd5c9;border-radius:.65rem;box-shadow:0 5px 24px #1627211a;padding:.25rem}
+.skill-menu button{display:block;width:100%;border:0;background:transparent;color:var(--ink);text-align:start;padding:.32rem .6rem;font-size:.82rem}
+.skill-menu button[aria-selected="true"],.skill-menu button:hover{background:#e8f4ee;color:#123c2b}

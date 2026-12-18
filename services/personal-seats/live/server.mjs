@@ -1,3 +1,4 @@
+import {makeSkillCatalog} from './skill-catalog.mjs';
 import {modelRequest,sweepResponses} from './responses.mjs';
 import {bundleMax,makeUploads} from './attachments.mjs';
 import http from 'node:http';
@@ -50,6 +51,7 @@ const migrated=reconnect(upgrade(structuredClone(ledger)));
 if(JSON.stringify(migrated)!==JSON.stringify(ledger))replace(file,JSON.stringify(migrated));
 ledger=migrated;
 const waiters=new Map(),uploads=makeUploads(root);
+const skillCatalog=makeSkillCatalog();
 uploads.sweep();
 setInterval(()=>{try{uploads.sweep();}catch{console.error('Attachment cleanup failed');}},60000).unref();
 const headers={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer',
@@ -120,7 +122,9 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
    if(f)return send(res,200,f[0],f[1]);
    if(p==='/health')return send(res,200,{ok:true,node:'master-live',loopback:true});
    guard(['/owner/state','/owner/mobile-agents'].includes(p)&&eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
-   refresh();return send(res,200,p==='/owner/mobile-agents'?mobileAgents(ledger):publicState(ledger));
+   if(p==='/owner/mobile-agents'){refresh();return send(res,200,mobileAgents(ledger));}
+   const skills=await skillCatalog.list();
+   refresh();return send(res,200,{...publicState(ledger),skills});
   }
   guard(m==='POST'&&!u.search,405,'Method not allowed');
   const local=p.startsWith('/private/');
@@ -175,11 +179,13 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
   const prior=command==='delete-steer'?ledger.seats.find(s=>s.id===a.seatId)?.steers?.find(s=>s.id===a.steerId)?.files:[];
  const purge=command==='delete-archive'?archivedFiles(ledger.seats.find(s=>s.id===a.seatId)):[];
 
+  // A registry failure or unrecognized slash prefix never blocks the owner's message.
+  const directive=await skillCatalog.expand(command==='answer'?a.answer:command==='steer'?a.text:null);
   let stored=[],result;
   try{
    if(isComposed)stored=uploads.save(a.attachments);
    result=commit(s=>{
-    const result=owner(s,command,a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;},stored);
+    const result=owner(s,command,a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;},stored,directive);
     if(command==='delete-archive'&&result.deleted)uploads.remove(purge);
     return result;
    });
