@@ -54,7 +54,11 @@ export function archivedFiles(x){
  const batches=(x.questions??[]).flatMap(q=>q.steerBatch??[]);
  return [...new Map([...entries,...batches].flatMap(e=>e.files??[]).filter(f=>typeof f.localPath==='string').map(f=>[f.localPath,f])).values()];
 }
-const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
+function transcript(x){
+ const notReceived=new Set((x.steers??[]).filter(v=>!v.ack).map(v=>v.id));
+ return x.messages.filter(m=>!m.steerId||!notReceived.has(m.steerId));
+}
+const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:transcript(x).map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
  steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt||!!x.pending?.continueSteerIds?.includes(v.id),files:publicFiles(v.files)})),
 
  canSteer:canSteer(x),canContinueDirections:x.mode!=='api'&&!x.close&&x.pending?.polling===true&&x.pending.status==='waiting',ownerProgress:ownerProgress(x),
@@ -71,9 +75,9 @@ export function mobileThread(s,a){
  const x=seat(s,a.seatId);
  if(!active(x)||x.mode==='api'||x.slot!==a.slot||x.generation!==a.generation)bad(409,'Dots seat changed; choose it again');
  const pending=x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null;
- const messages=[];let bytes=0;
- for(let i=x.messages.length-1;i>=0&&messages.length<60;i--){
-  const {id,role,kind,text,at}=x.messages[i];
+ const history=transcript(x),messages=[];let bytes=0;
+ for(let i=history.length-1;i>=0&&messages.length<60;i--){
+  const {id,role,kind,text,at}=history[i];
   const message={id,role,kind,text,at},n=Buffer.byteLength(JSON.stringify(message))+1;
   if(bytes+n>52_000){
    if(!messages.length)messages.push({...message,text:Array.from(text).slice(0,6500).join('')+'…'});
@@ -82,7 +86,7 @@ export function mobileThread(s,a){
   messages.push(message);bytes+=n;
  }
  return {agent:mobileSeat(x),pending,canSteer:canSteer(x),ownerProgress:ownerProgress(x),
-  hasOlder:messages.length<x.messages.length,messages:messages.reverse()};
+  hasOlder:messages.length<history.length,messages:messages.reverse()};
 }
 export function upgrade(old){
  if(old.version===2)return addSlots(old);
