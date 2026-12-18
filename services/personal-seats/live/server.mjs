@@ -169,7 +169,7 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
  if(command==='mobile-thread'){refresh();return send(res,200,mobileThread(ledger,a));}
 
   const isComposed=bundle&&a.composer===1;
-  const expected=command==='answer'?'answer,attachments,composer,generation,questionId,seatId,slot':'attachments,composer,generation,requestId,seatId,slot,text';
+  const expected=command==='answer'?'answer,attachments,composer,generation,questionId,seatId,slot':Object.hasOwn(a,'forQuestionId')?'attachments,composer,forQuestionId,generation,requestId,seatId,slot,text':'attachments,composer,generation,requestId,seatId,slot,text';
   if(isComposed)guard(Object.keys(a).sort().join(',')===expected,422,'Invalid composer fields');
   else guard(!Object.hasOwn(a,'attachments')&&!Object.hasOwn(a,'composer'),422,'Unexpected composer fields');
   const prior=command==='delete-steer'?ledger.seats.find(s=>s.id===a.seatId)?.steers?.find(s=>s.id===a.steerId)?.files:[];

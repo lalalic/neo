@@ -55,9 +55,9 @@ export function archivedFiles(x){
  return [...new Map([...entries,...batches].flatMap(e=>e.files??[]).filter(f=>typeof f.localPath==='string').map(f=>[f.localPath,f])).values()];
 }
 const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
- steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt,files:publicFiles(v.files)})),
+ steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt||!!x.pending?.continueSteerIds?.includes(v.id),files:publicFiles(v.files)})),
 
- canSteer:canSteer(x),ownerProgress:ownerProgress(x),
+ canSteer:canSteer(x),canContinueDirections:x.mode!=='api'&&!x.close&&x.pending?.polling===true&&x.pending.status==='waiting',ownerProgress:ownerProgress(x),
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
 export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(x=>({...visible(x),...apiBadge(s,x)})),
  archive:s.seats.filter(x=>archivable(x)&&!x.archiveDeletedAt).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false,ownerProgress:null}))});
@@ -156,7 +156,7 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
   const row=x.steers?.find(v=>v.id===validId(a.steerId,'steerId'));
   if(!row)bad(404,'Pending direction not found');
   if(row.removedAt)return {ok:true,removed:true,duplicate:true};
-  if(row.deliveredAt||row.ack)bad(409,'Direction already delivered; send a correction instead');
+  if(row.deliveredAt||row.ack||x.pending?.continueSteerIds?.includes(row.id))bad(409,'Direction already committed; send a correction instead');
   row.fingerprint??=digest(row.text);row.removedAt=at;delete row.text;delete row.files;
   x.messages=x.messages.filter(m=>m.steerId!==row.id);
   return {ok:true,removed:true,duplicate:false};
@@ -184,7 +184,10 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
    if(old.text!==text)bad(409,'Steering request already used for different content');
    return {ok:true,steerId:old.id,duplicate:true};
   }
-  if(composed&&!canSteer(x))bad(409,'Composer changed; review the current question before sending');
+  const queueForQuestion=composed&&Object.hasOwn(a,'forQuestionId')&&x.pending?.polling===true&&
+   x.pending.status==='waiting'&&x.pending.id===a.forQuestionId;
+  if(composed&&(Object.hasOwn(a,'forQuestionId')?!queueForQuestion:!canSteer(x)))
+   bad(409,'Composer changed; review the current question before sending');
   // Leave room for a pending owner answer.
   if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
   if(Buffer.byteLength(JSON.stringify([...(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>v.text),text]))>24000)bad(409,'Pending directions are full; wait for the worker to pick them up');
@@ -197,6 +200,21 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
   const q=x.questions.find(q=>q.id===validId(a.questionId,'questionId'));
   if(!q)bad(409,'This question is no longer current');
   if(composed&&!scope)bad(409,'Answer requires the current worker generation');
+  if(Object.hasOwn(a,'steerIds')){
+   if(Object.keys(a).sort().join(',')!=='generation,questionId,seatId,slot,steerIds'||
+      a.slot!==x.slot||a.generation!==x.generation||x.close||!active(x)||x.pending?.id!==q.id||!q.polling||
+      !Array.isArray(a.steerIds)||a.steerIds.length<1||a.steerIds.length>maxEntries)
+    bad(409,'Continue requires the current question and queued directions');
+   if(q.status==='answered'&&JSON.stringify(q.continueSteerIds)===JSON.stringify(a.steerIds))
+    return {answered:true,duplicate:true,canSteer:canSteer(x)};
+   const pending=(x.steers??[]).filter(v=>!v.deliveredAt&&!v.ack&&!v.removedAt).map(v=>v.id);
+   if(q.status!=='waiting'||JSON.stringify(a.steerIds)!==JSON.stringify(pending))
+    bad(409,'Directions or question changed; refresh before continuing');
+   const answer='Continue with my queued directions. If they do not answer your question, ask again. This is not consent or approval for any action.';
+   note(x,'user','answer',answer,{questionId:q.id});
+   q.continueSteerIds=[...a.steerIds];
+   return {answered:!!settle(x,'answered',answer,at),canSteer:canSteer(x)};
+  }
   const answer=textOrFiles(a.answer,'answer');
   if(q.status==='answered'&&q.result.answer===answer&&(composed?q.answerFingerprint===bundleFingerprint(answer):!q.result.files?.length))return {answered:true,duplicate:true,canSteer:canSteer(x)};
   if(q.id!==x.pending?.id||q.status!=='waiting'||x.state==='closed')bad(409,'This question is closed or no longer current');
@@ -341,7 +359,7 @@ export function tool(s,name,a,at=Date.now()){
    }
    if(q.status!=='answered')bad(409,'Question is not answerable');
    if(a.action==='poll'){
-    q.steerBatch??=(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>{v.deliveredAt??=at;return {id:v.id,text:v.text,...(v.files?.length?{files:v.files}:{})};});
+    q.steerBatch??=(x.steers??[]).filter(v=>!v.ack&&!v.removedAt&&(!q.continueSteerIds||q.continueSteerIds.includes(v.id))).map(v=>{v.deliveredAt??=at;return {id:v.id,text:v.text,...(v.files?.length?{files:v.files}:{})};});
     return {...reply,status:'answered',steers:q.steerBatch,answer:q.result.answer,...(q.result.files?.length?{files:q.result.files}:{}),acknowledged:!!q.pollAck};
    }
    if(!q.steerBatch)bad(409,'Read the answer batch before acknowledging');
