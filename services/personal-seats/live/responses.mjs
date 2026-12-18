@@ -15,6 +15,10 @@ export function sweepResponses(s,at){
  if(!s.apiResponses)return;
  s.apiResponses=s.apiResponses.filter(j=>!j.finishedAt||at-j.finishedAt<expireAfter||j.lease);
  for(const j of s.apiResponses){
+  if(!j.viewSeatId){
+   const known=j.lease?.seatId||(j.receipt?.runId&&s.seats.find(x=>x.run?.id===j.receipt.runId)?.id);
+   if(known)j.viewSeatId=known;
+  }
   if(j.status==='queued'&&at-j.at>maxWait)finish(j,'failed',at,{failure:'queue_timeout'});
   const lease=j.lease;if(!lease)continue;
   const owner=s.seats.find(x=>x.id===lease.seatId&&x.run?.id===lease.runId&&x.generation===lease.generation&&['working','waiting','starting','closing'].includes(x.state));
