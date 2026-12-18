@@ -273,6 +273,39 @@ pub fn legacy_delivery(
     Ok(None)
 }
 
+// Cancel only the transport. The owner may answer this same durable
+// question while disconnected, and the same run can replay it later.
+pub(crate) fn legacy_disconnected(
+    conn: &mut Connection,
+    seat: &str,
+    run: &str,
+    question: &str,
+) -> WorkerResult<()> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let row: Option<String> = tx
+        .query_row(
+            "SELECT payload FROM seats WHERE seat_id=?1 AND run_id=?2 AND state='waiting'",
+            params![seat, run],
+            |r| r.get(0),
+        )
+        .optional()?;
+    if let Some(raw) = row {
+        let mut x: Value = serde_json::from_str(&raw)?;
+        if x["pending"]["id"] == question
+            && x["pending"]["status"] == "waiting"
+            && x["pending"]["polling"] != true
+        {
+            x["state"] = "disconnected".into();
+            tx.execute(
+                "UPDATE seats SET state='disconnected',payload=?1 WHERE seat_id=?2",
+                params![serde_json::to_string(&x)?, seat],
+            )?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 fn active_worker(tx: &rusqlite::Transaction<'_>, seat: &str, run: &str) -> WorkerResult<Value> {
     let row: Option<(String, Option<String>, String)> = tx
         .query_row(

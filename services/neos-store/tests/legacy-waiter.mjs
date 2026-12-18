@@ -57,6 +57,15 @@ async function isolated(mode, suffix='', prepare=()=>{}) {
   method:'POST',signal,headers:{'content-type':'application/json',...(auth?.startsWith('Dot ')?{authorization:auth}:{origin,...(auth?{authorization:auth}:{})})},
   body:JSON.stringify(body)
  });
+ const rawWait=async(args)=>{
+  const socket=net.createConnection({port,host:'127.0.0.1'});
+  await once(socket,'connect');
+  const bytes=JSON.stringify({name:'dot.ask-questions',arguments:args});
+  socket.write('POST /private/tool HTTP/1.1\r\nHost: 127.0.0.1:'+port+
+   '\r\nContent-Type: application/json\r\nContent-Length: '+Buffer.byteLength(bytes)+
+   '\r\nAuthorization: Dot '+bridge+'\r\n\r\n'+bytes);
+  return socket;
+ };
  const tool=(args)=>post('/private/tool',{name:'dot.ask-questions',arguments:args},'Dot '+bridge);
  const login=async()=>{
   const r=await post('/owner/login',{key});
@@ -75,7 +84,7 @@ async function isolated(mode, suffix='', prepare=()=>{}) {
   }
   assert.fail('open question not visible');
  };
- return {workers,start,post,tool,login,body,waitVisible,ownerState,snapshot};
+ return {workers,start,post,tool,rawWait,login,body,waitVisible,ownerState,snapshot};
 }
 async function scenario(mode){
  const s=await isolated(mode);
@@ -167,6 +176,39 @@ async function compareRestartView(mode){
  await stop(child);
  return result;
 }
+async function silentAbort(mode){
+ const s=await isolated(mode,'-socket-drop');
+ const child=await s.start();
+ const auth=await s.login();
+ const w=s.workers[0];
+ const args={seatId:w.seatId,runId:w.runId,question:'A pending question should survive a lost transport',requestId:'raw-disconnect'};
+ let socket;
+ try{
+  socket=await s.rawWait(args);
+  const id=await s.waitVisible(auth,w.seatId);
+  assert.equal((await s.ownerState(auth,w.seatId)).state,'waiting');
+  socket.destroy();
+  for(let i=0;i<50;i++){
+   if((await s.ownerState(auth,w.seatId)).state==='disconnected')break;
+   await setTimeout(20);
+  }
+  const detached=await s.ownerState(auth,w.seatId);
+  assert.equal(detached.state,'disconnected');
+  assert.equal(detached.pending.id??detached.pending.questionId,id);
+  await s.body(await s.post('/owner/answer',{seatId:w.seatId,questionId:id,answer:'Saved during transport loss'},auth));
+  const result=await s.body(await s.tool(args));
+  assert.equal(result.replayed,true);
+  assert.equal(result.questionId,id);
+  assert.equal(result.answer,'Saved during transport loss');
+  const view=await s.ownerState(auth,w.seatId);
+  assert.equal(view.messages.filter(m=>m.text===args.question).length,1);
+  assert.equal(view.messages.filter(m=>m.text===result.answer).length,1);
+ }finally{
+  socket?.destroy();
+  await stop(child);
+ }
+}
+
 try{
  const before=await scenario('node');
  const after=await scenario('rust');
@@ -175,7 +217,9 @@ try{
  const states=await compareRestartView('node');
  assert.deepEqual(states,['stopped','stopped','disconnected','disconnected']);
  assert.deepEqual(await compareRestartView('rust'),states);
- console.log('Legacy waiter parity verified against installed Node: concurrent waits, preserved wait hint, duplicate rejection, reverse answers and replay.');
+ await silentAbort('node');
+ await silentAbort('rust');
+ console.log('Legacy waiter parity verified against installed Node: concurrent waits, preserved wait hint, duplicate rejection, reverse answers, real socket disconnect, and replay.');
 }finally{
  for(const child of kids)await stop(child);
  fs.rmSync(tmp,{force:true,recursive:true});

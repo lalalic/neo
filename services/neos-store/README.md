@@ -166,8 +166,8 @@ an abrupt termination. Startup restores pending identities and marks lost
 transports disconnected. An authenticated read or operation expires stale
 startup grants, reconciles API leases, and never expires a durable question.
 Restart and expired-grant handling are compared against the installed Node
-release. Pending release gates include silent client disconnect behavior,
-Studio parity and the exact gateway integration. Do not reuse this command on the
+release. Remaining cutover gates include Studio parity and the exact NeoX
+gateway integration. Do not reuse this command on the
 production directory as a deployment.
 
 ## Older worker question calls
@@ -190,11 +190,15 @@ node services/neos-store/tests/legacy-waiter.mjs \
   /path/to/a/verified/legacy/server.mjs
 \`\`\`
 
-Remaining compatibility issue: the synchronous HTTP listener does not
-observe a silent peer disconnect while a response is parked. The question
-remains durable, but an identical call can receive a duplicate-active
-response until answer, detach/recovery, or restart. Do not activate this
-candidate until disconnect behavior is verified with the actual transport.
+The native listener uses cancellation-aware HTTP/1 on loopback. Opening
+a request parks a bounded response channel, not a database transaction.
+Silent client loss detaches only that connection, and the exact current
+seat/run/question becomes disconnected without invalidating the saved
+question. The installed Node differential test drops an actual TCP client,
+then saves and replays an answer against the same question. The independent
+tiny_http parity example is still fixture-only and is not the native
+transport. Native request reads have a bounded body size, concurrency and
+transport deadline; these do not set a deadline on questions.
 
 Native slash Skill resolution uses a trusted local \`neo skill list\`
 command from the service environment, fixed arguments, bounded output and

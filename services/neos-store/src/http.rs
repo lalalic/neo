@@ -15,21 +15,58 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 use subtle::ConstantTimeEq;
-use tiny_http::{Header, Method, Request, Response, Server, StatusCode};
+use tiny_http::{Header, Request, Response, Server, StatusCode};
+#[cfg(unix)]
+mod native;
+
+trait WireRequest {
+    fn method_name(&self) -> &str;
+    fn route(&self) -> &str;
+    fn peer(&self) -> Option<std::net::SocketAddr>;
+    fn one_header(&self, key: &'static str) -> Option<&str>;
+    fn has_header(&self, key: &'static str) -> bool;
+    fn length(&self) -> Option<usize>;
+    fn reader(&mut self) -> &mut dyn Read;
+}
+impl WireRequest for Request {
+    fn method_name(&self) -> &str {
+        self.method().as_str()
+    }
+    fn route(&self) -> &str {
+        self.url()
+    }
+    fn peer(&self) -> Option<std::net::SocketAddr> {
+        self.remote_addr().copied()
+    }
+    fn one_header(&self, key: &'static str) -> Option<&str> {
+        let mut values = self.headers().iter().filter(|h| h.field.equiv(key));
+        let first = values.next()?;
+        values.next().is_none().then_some(first.value.as_str())
+    }
+    fn has_header(&self, key: &'static str) -> bool {
+        self.headers().iter().any(|h| h.field.equiv(key))
+    }
+    fn length(&self) -> Option<usize> {
+        self.body_length()
+    }
+    fn reader(&mut self) -> &mut dyn Read {
+        self.as_reader()
+    }
+}
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+fn body_cap(route: &str) -> usize {
+    if matches!(route, "/owner/answer" | "/owner/steer") {
+        14_050_000
+    } else {
+        131072
+    }
+}
 
 fn reject(code: u16, text: &'static str) -> (u16, Value) {
     (code, json!({"error":text}))
 }
 fn constant(a: &str, b: &str) -> bool {
     a.len() == b.len() && bool::from(a.as_bytes().ct_eq(b.as_bytes()))
-}
-fn header<'a>(request: &'a Request, key: &'static str) -> Option<&'a str> {
-    let mut values = request.headers().iter().filter(|h| h.field.equiv(key));
-    let first = values.next()?;
-    if values.next().is_some() {
-        return None;
-    }
-    Some(first.value.as_str())
 }
 fn random() -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     let mut bytes = [0u8; 24];
@@ -48,10 +85,10 @@ struct Backend {
     catalog: Catalog,
 }
 impl Backend {
-    fn asset(&self, r: &Request) -> Option<(&'static str, &'static str)> {
-        if r.method() != &Method::Get
-            || header(r, "Host") != Some(&self.host)
-            || !r.remote_addr().is_some_and(|addr| addr.ip().is_loopback())
+    fn asset(&self, r: &impl WireRequest) -> Option<(&'static str, &'static str)> {
+        if r.method_name() != "GET"
+            || r.one_header("Host") != Some(&self.host)
+            || !r.peer().is_some_and(|addr| addr.ip().is_loopback())
         {
             return None;
         }
@@ -64,7 +101,7 @@ impl Backend {
             include_str!("../../personal-seats/live/app.js")
         );
         let css = include_str!("../../personal-seats/web/app.css");
-        match r.url() {
+        match r.route() {
             "/" | "/?node=master-live" => Some(("text/html; charset=utf-8", html)),
             "/app.js" => Some(("text/javascript; charset=utf-8", js)),
             "/app.css" => Some(("text/css; charset=utf-8", css)),
@@ -72,18 +109,17 @@ impl Backend {
         }
     }
 
-    fn serve(&mut self, r: &mut Request, native: bool) -> (u16, Value) {
-        if !r
-            .remote_addr()
-            .is_some_and(|x| x.ip().to_string() == "127.0.0.1")
-            || header(r, "Host") != Some(&self.host)
+    fn serve(&mut self, r: &mut impl WireRequest, native: bool) -> (u16, Value) {
+        if !r.peer().is_some_and(|x| x.ip().to_string() == "127.0.0.1")
+            || r.one_header("Host") != Some(&self.host)
         {
             return reject(421, "Wrong loopback host");
         }
-        let route = r.url().to_string();
-        let seat_auth = header(r, "Authorization")
+        let route = r.route().to_string();
+        let seat_auth = r
+            .one_header("Authorization")
             .is_some_and(|value| constant(value, &format!("Seat {}", self.session)));
-        if r.method() == &Method::Get {
+        if r.method_name() == "GET" {
             return match route.as_str() {
                 "/health" => (
                     200,
@@ -122,37 +158,34 @@ impl Backend {
                 _ => reject(404, "Unknown route"),
             };
         }
-        if r.method() != &Method::Post || route.contains('?') {
+        if r.method_name() != "POST" || route.contains('?') {
             return reject(405, "Method not allowed");
         }
         if route.starts_with("/private/") {
-            if r.headers().iter().any(|h| h.field.equiv("Origin"))
-                || !header(r, "Authorization")
+            if r.has_header("Origin")
+                || !r
+                    .one_header("Authorization")
                     .is_some_and(|value| constant(value, &format!("Dot {}", self.bridge)))
             {
                 return reject(401, "Private Neo MCP bridge required");
             }
         } else {
-            if header(r, "Origin") != Some(&self.origin) {
+            if r.one_header("Origin") != Some(&self.origin) {
                 return reject(403, "Same-origin owner action required");
             }
             if route != "/owner/login" && !seat_auth {
                 return reject(401, "Owner sign-in required");
             }
         }
-        if header(r, "Content-Type") != Some("application/json") {
+        if r.one_header("Content-Type") != Some("application/json") {
             return reject(422, "Expected JSON");
         }
-        let max = if matches!(route.as_str(), "/owner/answer" | "/owner/steer") {
-            14_050_000
-        } else {
-            131072
-        };
-        if r.body_length().is_none_or(|len| len > max) {
-            return reject(413, "Fixture body too large");
+        let max = body_cap(&route);
+        if r.length().is_none_or(|len| len > max) {
+            return reject(413, "Request body too large");
         }
         let mut bytes = vec![];
-        if r.as_reader()
+        if r.reader()
             .take(max as u64 + 1)
             .read_to_end(&mut bytes)
             .is_err()
@@ -160,7 +193,7 @@ impl Backend {
             return reject(422, "Invalid request body");
         }
         if bytes.len() > max {
-            return reject(413, "Fixture body too large");
+            return reject(413, "Request body too large");
         }
         let body: Value = match serde_json::from_slice::<Value>(&bytes) {
             Ok(value) if value.is_object() => value,
@@ -383,7 +416,7 @@ pub fn run_synthetic() -> Result<(), Error> {
         "{}",
         json!({"origin":fixture.origin,"owner":fixture.owner,"bridge":fixture.bridge})
     );
-    run_loop(server, &mut fixture, false)
+    run_loop(server, &mut fixture)
 }
 
 #[cfg(unix)]
@@ -400,8 +433,9 @@ pub fn run_native() -> Result<(), Error> {
         .ok_or("expected an unprivileged loopback port")?;
     crate::startup::install_shutdown()?;
     let state = NativeState::open(Path::new(dir))?;
-    let server = Server::http(("127.0.0.1", port))?;
-    let host = server.server_addr().to_string();
+    let socket = std::net::TcpListener::bind(("127.0.0.1", port))?;
+    socket.set_nonblocking(true)?;
+    let host = socket.local_addr()?.to_string();
     let mut backend = Backend {
         uploads: Uploads::new(&state.uploads)?,
         catalog: Catalog::default(),
@@ -415,7 +449,7 @@ pub fn run_native() -> Result<(), Error> {
     crate::runtime::reconnect(&mut backend.db)?;
     backend.uploads.sweep(clock())?;
     // Never print credentials or session tokens in service mode.
-    run_loop(server, &mut backend, true)
+    native::run(socket, backend)
 }
 
 struct Waiter {
@@ -457,41 +491,27 @@ fn flush_legacy(backend: &mut Backend, waiters: &mut HashMap<String, Waiter>) {
         }
     }
 }
-fn run_loop(server: Server, backend: &mut Backend, native: bool) -> Result<(), Error> {
+fn run_loop(server: Server, backend: &mut Backend) -> Result<(), Error> {
     let mut waiters: HashMap<String, Waiter> = HashMap::new();
-    let mut last_upload_sweep = std::time::Instant::now();
     loop {
-        if native && last_upload_sweep.elapsed() >= std::time::Duration::from_secs(60) {
-            if backend.uploads.sweep(clock()).is_err() {
-                eprintln!("Neos attachment cleanup failed");
-            }
-            last_upload_sweep = std::time::Instant::now();
-        }
-        #[cfg(unix)]
-        if native && crate::startup::stopping() {
-            for (id, wait) in waiters {
-                respond(
-                    wait.request,
-                    200,
-                    &json!({"ok":true,"action":"dot.ask-questions","status":"disconnected","questionId":id,"persisted":true}),
-                );
-            }
-            return Ok(());
-        }
         let Some(mut request) = server.recv_timeout(std::time::Duration::from_millis(250))? else {
             continue;
         };
         if let Some((mime, body)) = backend.asset(&request) {
-            let reply=Response::from_string(body)
-                .with_header(Header::from_bytes("Content-Type",mime).expect("fixed type"))
-                .with_header(Header::from_bytes("Cache-Control","no-store").expect("fixed header"))
-                .with_header(Header::from_bytes("X-Content-Type-Options","nosniff").expect("fixed header"))
-                .with_header(Header::from_bytes("Content-Security-Policy","default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'").expect("fixed policy"));
+            let reply = Response::from_string(body)
+                .with_header(Header::from_bytes("Content-Type", mime).expect("fixed type"))
+                .with_header(Header::from_bytes("Cache-Control", "no-store").expect("fixed header"))
+                .with_header(
+                    Header::from_bytes("X-Content-Type-Options", "nosniff").expect("fixed header"),
+                )
+                .with_header(
+                    Header::from_bytes("Content-Security-Policy", CSP).expect("fixed policy"),
+                );
             let _ = request.respond(reply);
             continue;
         }
 
-        let (status, body) = backend.serve(&mut request, native);
+        let (status, body) = backend.serve(&mut request, false);
         let prior = if request.url() == "/private/tool" && status == 200 && body["pending"] == true
         {
             match (
