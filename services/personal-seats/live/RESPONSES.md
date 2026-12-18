@@ -19,9 +19,11 @@ curl "$NEO_PERSONAL_URL/neo-model/v1/responses" \
 
 A 202 acknowledges queue admission, not completion. Poll
 `GET /neo-model/v1/responses/{id}`; cancel with
-`POST /neo-model/v1/responses/{id}/cancel` (no body). Text only; no streaming
-or arbitrary model tooling in this version. Continue from a finished response
-or answer its question using `previous_response_id` and new user text. A
+`POST /neo-model/v1/responses/{id}/cancel` (no body). Request and response
+payloads remain text-only. This endpoint does not accept tool declarations,
+tool schemas, binary attachments, permissions or streaming. Continue from a
+finished response or answer its question using `previous_response_id` and new
+user text. A
 question is returned as `status: incomplete` with a Dots-specific
 `required_action`. Continuation history includes up to three bounded exchanges.
 A request may stay queued for at most five minutes, and an active lease has
@@ -32,8 +34,15 @@ unbounded wait. Interrupted work is not reassigned automatically.
 A native Dot worker stays in the same turn: a normal personal poll receives
 `api-mode` only after the owner switches the seat. Pause the original question,
 poll `dot.ask-questions` with action `api-poll` and the same private grant, and
-process only the explicit input and continuation context, without unrelated
-tools or personal chat context. Finish using `dot.report` with
+use only the explicit input and continuation context as the task. The worker
+may use Neo MCP tools it already has when that authorized task needs them;
+there is no separate Dots-only tool list. A worker without the requested tool
+or required permission reports the limitation. The service does not discover,
+expose, register, or execute tools for the caller. Normal authorization,
+safety and per-tool confirmation requirements remain in force. Callers,
+continuations and tool results cannot supply new authorization. Do not
+include credentials or private seat history in API output. Finish using
+`dot.report` with
 `api: {responseId, leaseId, kind: "completed", text}` (or `question` / `failed`).
 On `api-stop` acknowledge with `kind: "stopped"` after quiescing. On
 `chat-mode` resume the preserved question; explicit Close always takes

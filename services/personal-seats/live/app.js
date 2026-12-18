@@ -111,16 +111,15 @@ function render(){
  by('archived-seats').replaceChildren(...seatButtons(snapshot.archive));
  by('empty').hidden=!!s;by('chat').hidden=false;
  if(!s){clearBubbles();renderedSeat=null;transcript.replaceChildren();by('pending-steers').hidden=true;drawComposer(null);return;}
- if(s.mode==='api'){
-  clearBubbles();renderedSeat=s.id;
-  const status={offline:'Waiting for API worker',idle:'Ready for API requests',working:'Processing API request',stopping:'Stopping API request'}[s.apiStatus]||'API worker';
-  const panel=make('li',words(status)+(s.draining?words(' · switching to Chat after the request'):''));
-  if(s.apiRequest)panel.append(make('small',s.apiRequest));
-  transcript.replaceChildren(panel);by('pending-steers').hidden=true;drawComposer(null);return;
- }
+ const api=s.mode==='api';
  if(renderedSeat!==s.id)clearBubbles();
  const seen=new Set();
- const rows=s.messages.map(m=>{
+ const history=api?(s.apiHistory??[]).flatMap(j=>{
+  const output=j.status==='failed'?words('API request failed'):j.status==='cancelled'?words('API request cancelled'):j.output;
+  return [{id:j.id+':in',role:'user',kind:'api-request',text:j.input,at:j.at},
+   ...(typeof output==='string'?[{id:j.id+':out',role:'assistant',kind:j.status==='requires_action'?'api-question':'api-response',text:output,at:j.finishedAt}]:[])];
+ }):s.messages;
+ const rows=history.map(m=>{
   seen.add(m.id);
   if(bubbleNodes.has(m.id))return bubbleNodes.get(m.id);
   const item=make('li'),who=make('span',m.role==='user'?words('You'):s.label);
@@ -136,7 +135,18 @@ function render(){
   bubbleNodes.set(m.id,item);return item;
  });
  for(const [id,node] of bubbleNodes)if(!seen.has(id)){stopDotsMessage(node);bubbleNodes.delete(id);}
+ if(api){
+  const status={offline:'Waiting for API worker',idle:'Ready for API requests',working:'Processing API request',stopping:'Stopping API request'}[s.apiStatus]||'API worker';
+  const panel=make('li',words(status)+(s.draining?words(' · switching to Chat after the request'):''));
+  panel.className='api-seat-status';panel.setAttribute('role','status');
+  if(s.apiRequest)panel.append(make('small',s.apiRequest));
+  rows.push(panel);
+ }
  if(rows.length!==transcript.children.length||rows.some((node,i)=>node!==transcript.children[i]))transcript.replaceChildren(...rows);
+ if(api){
+  by('pending-steers').hidden=true;drawComposer(null);by('send').hidden=true;
+  renderedSeat=s.id;transcript.scrollTop=jump||nearEnd?transcript.scrollHeight:oldScroll;return;
+ }
  drawComposer(s);
  by('pending-steers').hidden=!s.steerQueue?.length||['archived','closing','replacing'].includes(s.state);
  by('steer-list').replaceChildren(...(s.steerQueue??[]).map(row=>{

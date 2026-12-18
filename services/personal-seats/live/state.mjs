@@ -1,4 +1,4 @@
-import {apiBadge,modeControl,reportAPI,switchMode,workerPoll} from './responses.mjs';
+import {apiBadge,apiSeatHistory,modeControl,reportAPI,switchMode,workerPoll} from './responses.mjs';
 import {publicFiles} from './attachments.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {acknowledge,activate,addSlots,closeFields,closeIntent,closingReply,confirmTerminal} from './lifecycle.mjs';
@@ -59,7 +59,8 @@ const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:
 
  canSteer:canSteer(x),canContinueDirections:x.mode!=='api'&&!x.close&&x.pending?.polling===true&&x.pending.status==='waiting',ownerProgress:ownerProgress(x),
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
-export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(x=>({...visible(x),...apiBadge(s,x)})),
+export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(x=>({...visible(x),...apiBadge(s,x),
+  ...(x.mode==='api'?{messages:[],pending:null,steerQueue:[],canSteer:false,ownerProgress:null,apiHistory:apiSeatHistory(s,x)}:{})})),
  archive:s.seats.filter(x=>archivable(x)&&!x.archiveDeletedAt).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false,ownerProgress:null}))});
 const mobileSeat=x=>({id:x.id,slot:x.slot,generation:x.generation,title:x.title??x.label,state:x.state});
 export function mobileAgents(s){

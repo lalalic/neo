@@ -183,3 +183,5 @@ body:has(.dots-live-workspace:not([hidden])){overflow:hidden}
 .compose-pill:has(#queue-direction:not([hidden])) { grid-template-columns:2.25rem minmax(0,1fr) 2.25rem 2.25rem; }
 #queue-direction[hidden] { display:none; }
 #queue-direction { border:0;background:#f4f6fa; }
+
+.dots-live-workspace #transcript .api-seat-status { text-align:center;font-size:.8rem;color:var(--muted);background:transparent;border:none;margin-inline:auto;max-width:100%;overflow-wrap:anywhere; }

@@ -23,7 +23,7 @@ const neoAgentsZh={
  'Clear this agent? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.':'清除该智能体？对话会归档而非删除；智能体安全停止后将释放席位。',
  'Delete archived chat {title}':'删除归档聊天 {title}',
  'Permanently delete “{title}”? This removes the transcript and its stored attachments from Neos.':'永久删除“{title}”？这会移除聊天记录和已保存的附件。',
- 'Waiting for API worker':'等待 API 智能体','Ready for API requests':'可以接收 API 请求','Processing API request':'正在处理 API 请求','Stopping API request':'正在停止 API 请求','API worker':'API 智能体',
+ 'Waiting for API worker':'等待 API 智能体','Ready for API requests':'可以接收 API 请求','Processing API request':'正在处理 API 请求','Stopping API request':'正在停止 API 请求','API worker':'API 智能体','API request failed':'API 请求失败','API request cancelled':'API 请求已取消',
  ' · switching to Chat after the request':' · 请求完成后切回聊天','You':'你','You · Direction':'你 · 指示','Attachments: {files}':'附件：{files}',
  'Sent':'已发送','Already committed or delivered':'已提交或送达','Delete pending direction':'删除待发送指示','Remove':'移除',
  'Choose up to 3 non-empty files, 5 MiB each and 10 MiB total.':'最多 3 个非空文件；单个不超过 5 MiB，总共不超过 10 MiB。',
