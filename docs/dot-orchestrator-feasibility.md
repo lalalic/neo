@@ -1,5 +1,7 @@
 # Minimal Dot Orchestrator migration — feasibility spike
 
+The source-grounded implementation decision and release gates are in [dot-orchestrator-solution.md](dot-orchestrator-solution.md) (2026-12-18).
+
 Status (2026-12-16): the owner verified the official terminal entry point on Neo Master. Neo’s headless adapter has not passed its release gate. No runtime change.
 
 ## Observed evidence
