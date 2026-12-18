@@ -78,8 +78,8 @@ const page=html.replace('</head>',()=>'<style>'+css+'</style></head>').replace('
 const safe={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Cross-Origin-Opener-Policy':'same-origin'};
 const csp="sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'sha256-"+hash(script)+"'; style-src 'sha256-"+hash(css)+"'; worker-src blob:; img-src blob:; connect-src https://"+host+"; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 const jsonCors={'Access-Control-Allow-Origin':'null','Vary':'Origin'};
-const api=new Set(['login','logout','state','answer','steer','delete-steer','close']);
-const postOnly=new Set(['login','logout','answer','steer','delete-steer','close']);
+const api=new Set(['login','logout','state','mobile-agents','mobile-thread','answer','steer','delete-steer','delete-archive','close','mode']);
+const postOnly=new Set(['login','logout','mobile-thread','answer','steer','delete-steer','delete-archive','close','mode']);
 const send=(res,n,body='',more={})=>{res.writeHead(n,{...safe,'Content-Type':'application/json; charset=utf-8',...more});res.end(body);};
 const deny=(res,n,msg,more)=>send(res,n,JSON.stringify({error:msg}),more);
 let innerSession='';
@@ -106,6 +106,18 @@ http.createServer({headersTimeout:5000,requestTimeout:90000,connectionsCheckingI
   if(centralKey&&!capOk(cap))return deny(res,401,'Neo owner sign-in required');
   const document=centralKey?page.replace('</head>',()=>'<meta name="neo-dots-capability" content="'+cap+'"></head>'):page;
   return send(res,200,req.method==='HEAD'?'':document,{'Content-Type':'text/html; charset=utf-8','Content-Security-Policy':csp,'X-Frame-Options':'DENY'});
+ }
+ const machine=centralKey&&p==='/dots/_machine/responses';
+ if(machine){
+  if(req.method!=='POST'||h.origin!==undefined)return deny(res,403,'Machine route only');
+  try{
+   const body=await bodyOf(req);
+   const forward=session=>fetch(local+'/owner/model',{method:'POST',body,
+    headers:{Authorization:'Seat '+session,Origin:local,'Content-Type':'application/json'},signal:AbortSignal.timeout(4000),redirect:'error'});
+   let r=await forward(innerSession||await innerLogin());
+   if(r.status===401){await r.body?.cancel();r=await forward(await innerLogin());}
+   return send(res,r.status,await r.text());
+  }catch{return deny(res,502,'Local Dots unavailable');}
  }
  const route=p.startsWith('/dots/api/')?p.slice(10):'';
  if(!api.has(route)||(centralKey&&['login','logout'].includes(route)))return deny(res,404,'Not found');

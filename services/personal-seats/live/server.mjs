@@ -1,9 +1,10 @@
+import {modelRequest,sweepResponses} from './responses.mjs';
 import {bundleMax,makeUploads} from './attachments.mjs';
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {timingSafeEqual} from 'node:crypto';
-import {AppError,disconnect,expire,fresh,id,intents,owner,publicState,reconnect,recover,register,stop,terminal,tool,upgrade} from './state.mjs';
+import {AppError,archivedFiles,disconnect,expire,fresh,id,intents,mobileAgents,mobileThread,owner,publicState,reconnect,recover,register,stop,terminal,tool,upgrade} from './state.mjs';
 
 const [root,portString='8982',...dupe]=process.argv.slice(2),port=Number(portString);
 if(!path.isAbsolute(root??'')||!Number.isInteger(port)||port<1024||port>65535||dupe.length)
@@ -66,6 +67,7 @@ function send(res,status,value,mime='application/json; charset=utf-8'){
 function commit(action){
  const next=structuredClone(ledger);
  expire(next);
+ sweepResponses(next,Date.now());
  const result=action(next);
  const value=JSON.stringify(next);
  if(value!==JSON.stringify(ledger)){
@@ -117,8 +119,8 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
    const f=files.get(p);
    if(f)return send(res,200,f[0],f[1]);
    if(p==='/health')return send(res,200,{ok:true,node:'master-live',loopback:true});
-   guard(p==='/owner/state'&&eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
-   refresh();return send(res,200,publicState(ledger));
+   guard(['/owner/state','/owner/mobile-agents'].includes(p)&&eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
+   refresh();return send(res,200,p==='/owner/mobile-agents'?mobileAgents(ledger):publicState(ledger));
   }
   guard(m==='POST'&&!u.search,405,'Method not allowed');
   const local=p.startsWith('/private/');
@@ -163,15 +165,24 @@ const server=http.createServer({headersTimeout:5000,requestTimeout:90000,keepAli
   guard(eq(req.headers.authorization,'Seat '+session),401,'Owner sign-in required');
   guard(p.startsWith('/owner/'),404,'Unknown owner route');
   const command=p.slice('/owner/'.length);
+  if(command==='model'){const answer=commit(s=>modelRequest(s,a,Date.now()));return send(res,answer.code,answer.value);}
+ if(command==='mobile-thread'){refresh();return send(res,200,mobileThread(ledger,a));}
+
   const isComposed=bundle&&a.composer===1;
   const expected=command==='answer'?'answer,attachments,composer,generation,questionId,seatId,slot':'attachments,composer,generation,requestId,seatId,slot,text';
   if(isComposed)guard(Object.keys(a).sort().join(',')===expected,422,'Invalid composer fields');
   else guard(!Object.hasOwn(a,'attachments')&&!Object.hasOwn(a,'composer'),422,'Unexpected composer fields');
   const prior=command==='delete-steer'?ledger.seats.find(s=>s.id===a.seatId)?.steers?.find(s=>s.id===a.steerId)?.files:[];
+ const purge=command==='delete-archive'?archivedFiles(ledger.seats.find(s=>s.id===a.seatId)):[];
+
   let stored=[],result;
   try{
    if(isComposed)stored=uploads.save(a.attachments);
-   result=commit(s=>owner(s,command,a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;},stored));
+   result=commit(s=>{
+    const result=owner(s,command,a,id=>{const w=waiters.get(id);return w&&!w.destroyed&&!w.writableEnded;},stored);
+    if(command==='delete-archive'&&result.deleted)uploads.remove(purge);
+    return result;
+   });
   }catch(e){uploads.remove(stored);throw e;}
   if(result.duplicate)uploads.remove(stored);
   if(command==='delete-steer'&&result.removed&&prior?.length)uploads.remove(prior);

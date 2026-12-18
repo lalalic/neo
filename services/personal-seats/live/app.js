@@ -1,15 +1,15 @@
 'use strict';
 const by=id=>document.getElementById(id);
 const label={starting:'Starting',working:'Working',resuming:'Reconnecting worker',waiting:'Waiting for your answer',disconnected:'Worker disconnected',closing:'Clearing · waiting for Dot',replacing:'Replacing worker','timed-out':'Timed out',stopped:'Stopped',archived:'Archived · read-only'};
-const drafts=new Map();
-let renderedSeat=null,jumpSeat=null,closeTarget=null;
+const drafts=new Map(), sendFeedback=new Map();
+let renderedSeat=null,jumpSeat=null,closeTarget=null,deleteTarget=null;
 const bubbleNodes=new Map();
 function clearBubbles(){for(const node of bubbleNodes.values())stopDotsMessage(node);bubbleNodes.clear();}
 let session=sessionStorage.getItem('neo-live-session')||'',snapshot=null,active=null,followSlot=null,busy=false,last='',latest=0;
 const sel=()=>snapshot&&[...snapshot.seats,...snapshot.archive].find(s=>s.id===active);
 function clear(){
  clearBubbles();clearDotsRich();
- ++latest;session='';sessionStorage.removeItem('neo-live-session');active=null;followSlot=null;snapshot=null;last='';renderedSeat=null;jumpSeat=null;closeTarget=null;by('confirm-close').hidden=true;
+ ++latest;session='';sessionStorage.removeItem('neo-live-session');active=null;followSlot=null;snapshot=null;last='';renderedSeat=null;jumpSeat=null;closeTarget=null;deleteTarget=null;by('confirm-close').hidden=true;by('confirm-delete').hidden=true;sendFeedback.clear();
  by('workspace').hidden=true;by('login').hidden=false;
  for(const id of ['seats','archived-seats','transcript','steer-list'])by(id).replaceChildren();
  by('prompt').value='';drafts.clear();by('attachment-list').replaceChildren();
@@ -25,12 +25,39 @@ async function request(route,body){
  return value;
 }
 const make=(name,text)=>{const e=document.createElement(name);if(text!==undefined)e.textContent=text;return e;};
+const progressLabels={sending:'Sending…',saved:'Saved · waiting for the agent',queued:'Saved · waiting for the agent',
+ delivered:'Delivered · waiting for the agent to start',working:'Agent is working',offline:'Saved · worker not connected',
+ uncertain:'Couldn’t confirm delivery'};
+function paintProgress(s){
+ const progress=s&&s.state!=='archived'?(sendFeedback.get(s.id)||s.ownerProgress):null;
+ const e=by('owner-progress'),value=progressLabels[progress]??(s&&s.state!=='archived'?label[s.state]:'');
+ if(e.textContent!==value)e.textContent=value;
+ e.dataset.progress=progress??'';
+}
+const localDay=d=>Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
+function formatMessageTime(date,now=new Date()){
+ const mins=Math.floor((now-date)/60000);
+ if(mins>=0&&mins<1)return 'Just now';
+ if(mins>=1&&mins<60)return new Intl.RelativeTimeFormat(undefined,{numeric:'always'}).format(-mins,'minute');
+ const day=localDay(now)-localDay(date);
+ const time=date.toLocaleTimeString(undefined,{hour:'numeric',minute:'2-digit'});
+ if(day===0)return time;
+ if(day===1)return 'Yesterday, '+time;
+ return date.toLocaleDateString(undefined,{month:'short',day:'numeric',...(now.getFullYear()!==date.getFullYear()?{year:'numeric'}:{})})+', '+time;
+}
+function refreshMessageTimes(){
+ const now=new Date();
+ for(const t of by('transcript').querySelectorAll('time.message-time')){
+  const date=new Date(t.dateTime);
+  if(!Number.isNaN(date.getTime()))t.textContent=formatMessageTime(date,now);
+ }
+}
 function render(){
  if(!snapshot)return;
  if(followSlot){const next=snapshot.seats.find(s=>s.slot===followSlot);if(next)active=next.id;}
  if(!sel()){active=snapshot.seats[0]?.id??null;followSlot=snapshot.seats[0]?.slot??null;}
  const s=sel(),hash=JSON.stringify([active,snapshot]);
- by('workspace').hidden=false;by('login').hidden=true;
+ by('workspace').hidden=false;by('login').hidden=true;paintProgress(s);
  const transcript=by('transcript'),jump=!!s&&(renderedSeat!==s.id||jumpSeat===s.id);
  const oldScroll=transcript.scrollTop,nearEnd=transcript.scrollHeight-oldScroll-transcript.clientHeight<=48;
  if(jumpSeat===s?.id)jumpSeat=null;
@@ -42,10 +69,18 @@ function render(){
   const dot=make('span');dot.className='seat-status-icon';dot.setAttribute('aria-hidden','true');
   b.setAttribute('aria-current',String(row.id===active));
   b.setAttribute('aria-label',title+' · '+label[row.state]);b.title=title+' · '+label[row.state];
-  b.append(dot,make('span',title));
+  const name=make('span',title);name.className='seat-name';b.append(dot,name);
+  if(row.mode==='api')name.textContent+=' · API';
   b.onclick=()=>{active=row.id;followSlot=row.state==='archived'?null:row.slot;render();};
   li.className='seat-row';li.append(b);
   if(!['archived','closing','replacing'].includes(row.state)){
+   const mode=make('button',row.draining?'Finishing':row.mode==='api'?'API':'Chat');
+   mode.className='seat-mode secondary';mode.type='button';
+   mode.setAttribute('aria-label','Change '+title+' from '+(row.mode==='api'?'API to Chat':'Chat to API'));
+   mode.title=row.mode==='api'?'Switch to Chat; current API work finishes first':'Switch to API; chat history stays here';
+   mode.disabled=!!row.draining;
+   mode.onclick=()=>perform(()=>request('mode',{seatId:row.id,slot:row.slot,generation:row.generation,mode:row.mode==='api'?'chat':'api'}));
+   li.append(mode);
    const close=make('button');close.type='button';close.className='seat-close secondary';
    close.setAttribute('aria-label','Clear '+row.label);close.title='Clear '+title;
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
@@ -56,6 +91,19 @@ function render(){
     by('confirm-copy').textContent='Clear '+title+'? The chat will be archived, not deleted, and the seat will be freed once the agent stops safely.';
     by('confirm-close').hidden=false;by('confirm').focus();};
    li.append(close);
+  }else if(row.state==='archived'){
+   const remove=make('button');remove.type='button';remove.className='seat-close secondary archive-delete';
+   remove.setAttribute('aria-label','Delete archived chat '+title);remove.title='Delete archived chat';
+   const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');
+   for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'17',height:'17',fill:'none',stroke:'currentColor','stroke-width':'1.7','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))icon.setAttribute(key,value);
+   shape.setAttribute('d','M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v6m4-6v6');icon.append(shape);remove.append(icon);
+
+   remove.onclick=()=>{
+    deleteTarget={seatId:row.id,slot:row.slot,generation:row.generation};
+    by('confirm-delete-copy').textContent='Permanently delete “'+title+'”? This removes the transcript and its stored attachments from Dots.';
+    by('confirm-delete').hidden=false;by('cancel-delete').focus();
+   };
+   li.append(remove);
   }
   return li;
  });
@@ -63,6 +111,13 @@ function render(){
  by('archived-seats').replaceChildren(...seatButtons(snapshot.archive));
  by('empty').hidden=!!s;by('chat').hidden=false;
  if(!s){clearBubbles();renderedSeat=null;transcript.replaceChildren();by('pending-steers').hidden=true;drawComposer(null);return;}
+ if(s.mode==='api'){
+  clearBubbles();renderedSeat=s.id;
+  const status={offline:'Waiting for API worker',idle:'Ready for API requests',working:'Processing API request',stopping:'Stopping API request'}[s.apiStatus]||'API worker';
+  const panel=make('li',status+(s.draining?' · switching to Chat after the request':''));
+  if(s.apiRequest)panel.append(make('small',s.apiRequest));
+  transcript.replaceChildren(panel);by('pending-steers').hidden=true;drawComposer(null);return;
+ }
  if(renderedSeat!==s.id)clearBubbles();
  const seen=new Set();
  const rows=s.messages.map(m=>{
@@ -72,6 +127,12 @@ function render(){
   who.className='message-role';item.className=m.role==='user'?'owner':'agent';
   item.dataset.role=m.role;item.dataset.kind=m.kind;if(m.kind==='steer')who.textContent='You · Direction';item.append(who,renderDotsMessage(m.text));
   if(m.files?.length)item.append(make('small','Attachments: '+m.files.map(f=>f.name).join(', ')));
+  const date=new Date(m.at);
+  if(m.at&&!Number.isNaN(date.getTime())){
+   const time=make('time',formatMessageTime(date));time.className='message-time';
+   time.dateTime=date.toISOString();time.title=date.toLocaleString();time.setAttribute('aria-label',date.toLocaleString());
+   item.append(time);
+  }
   bubbleNodes.set(m.id,item);return item;
  });
  for(const [id,node] of bubbleNodes)if(!seen.has(id)){stopDotsMessage(node);bubbleNodes.delete(id);}
@@ -89,7 +150,7 @@ function render(){
 }
 async function refresh(){
  const n=++latest,view=await request('state');
- if(n===latest){snapshot=view;render();}
+ if(n===latest){snapshot=view;for(const [key,v] of sendFeedback)if(v==='saved')sendFeedback.delete(key);render();}
 }
 function perform(fn){
  if(busy)return;
@@ -98,7 +159,7 @@ function perform(fn){
  fn().then(refresh).catch(e=>{by('notice').textContent=e.message;}).finally(()=>{busy=false;document.body.setAttribute('aria-busy','false');});
 }
 by('login-form').onsubmit=e=>{e.preventDefault();perform(async()=>{const v=await request('login',{key:by('key').value});session=v.session;sessionStorage.setItem('neo-live-session',session);by('key').value='';});};
-const modeOf=s=>!s||['archived','closing','replacing','starting','resuming'].includes(s.state)?null:
+const modeOf=s=>!s||s.mode==='api'||['archived','closing','replacing','starting','resuming'].includes(s.state)?null:
  s.pending?'answer:'+s.pending.id:s.canSteer?'steer':null;
 function draftOf(s){
  if(!drafts.has(s.id))drafts.set(s.id,{text:'',files:[],mode:modeOf(s),rid:crypto.randomUUID()});
@@ -124,7 +185,7 @@ function drawComposer(s){
   row.append(remove);return row;
  }));
 }
-by('prompt').oninput=()=>{const s=sel();if(!s)return;const d=draftOf(s);d.text=by('prompt').value;d.rid=crypto.randomUUID();drawComposer(s);};
+by('prompt').oninput=()=>{const s=sel();if(!s)return;const d=draftOf(s);d.text=by('prompt').value;d.rid=crypto.randomUUID();if(sendFeedback.get(s.id)==='uncertain')sendFeedback.delete(s.id);paintProgress(s);drawComposer(s);};
 by('confirm-mode').onclick=()=>{const s=sel();if(!s)return;const d=draftOf(s);d.mode=modeOf(s);d.rid=crypto.randomUUID();drawComposer(s);};
 by('attach').onclick=()=>{if(!busy)by('file-picker').click();};
 by('file-picker').onchange=e=>{
@@ -143,10 +204,12 @@ async function encodeFile(f){
 }
 by('send').onsubmit=e=>{
  e.preventDefault();const s=sel(),mode=modeOf(s);
- if(!s||!mode||by('send-button').disabled)return;
+ if(!s||!mode||by('send-button').disabled||busy)return;
  const d=draftOf(s),{text,rid}=d,picked=[...d.files];
  if(d.mode!==mode)return;
+ sendFeedback.set(s.id,'sending');paintProgress(s);
  perform(async()=>{
+  try{
   const attachments=await Promise.all(picked.map(encodeFile));
   if(sel()?.id!==s.id||modeOf(sel())!==mode||d.rid!==rid)throw Error('Draft changed. Review it before sending.');
   const common={composer:1,seatId:s.id,slot:s.slot,generation:s.generation,attachments};
@@ -160,8 +223,10 @@ by('send').onsubmit=e=>{
     }
    }
   }catch(err){await refresh().catch(()=>{});throw err;}
+  sendFeedback.set(s.id,'saved');paintProgress(sel());
   if(sel()?.id===s.id)jumpSeat=s.id;
   if(d.rid===rid){drafts.delete(s.id);if(sel()?.id===s.id)drawComposer(sel());}
+  }catch(err){sendFeedback.set(s.id,'uncertain');paintProgress(sel());throw err;}
  });
 };
 {
@@ -196,6 +261,17 @@ by('confirm').onclick=()=>{
  }
  perform(async()=>{await request('close',{...target,confirmed:true});if(closeTarget===target){closeTarget=null;by('confirm-close').hidden=true;}});
 };
+by('cancel-delete').onclick=()=>{deleteTarget=null;by('confirm-delete').hidden=true;};
+by('delete-archived').onclick=()=>{
+ const target=deleteTarget;
+ if(!target||!snapshot?.archive.some(x=>x.id===target.seatId&&x.slot===target.slot&&x.generation===target.generation))return;
+ perform(async()=>{
+  await request('delete-archive',{...target,confirmed:true});
+  drafts.delete(target.seatId);sendFeedback.delete(target.seatId);
+  if(deleteTarget===target){deleteTarget=null;by('confirm-delete').hidden=true;}
+ });
+};
+setInterval(refreshMessageTimes,30000);
 by('lock').onclick=()=>{if(!busy)clear();};
 if(session)refresh().catch(()=>{});
 setInterval(()=>{if(session&&!busy)refresh().catch(()=>{});},1000);

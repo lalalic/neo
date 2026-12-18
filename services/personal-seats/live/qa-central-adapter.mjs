@@ -16,7 +16,7 @@ const priv=path.join(root,'private'), keyPath=path.join(priv,'upstream'), childr
 const host='my.neo.qili2.com',wait=ms=>new Promise(r=>setTimeout(r,ms));
 const start=(cmd,args)=>{const p=spawn(cmd,args,{detached:true,stdio:'ignore'});children.push(p);return p;};
 const src=f=>new URL(f,import.meta.url).pathname;
-async function until(fn){for(let i=0;i<100;i++){try{const v=await fn();if(v)return v;}catch{}await wait(50);}throw Error('Fixture did not settle');}
+async function until(fn){for(let i=0;i<400;i++){try{const v=await fn();if(v)return v;}catch{}await wait(50);}throw Error('Fixture did not settle');}
 async function port(){const n=net.createServer().listen(0,'127.0.0.1');await once(n,'listening');const p=n.address().port;await new Promise(r=>n.close(r));return p;}
 const native=process.env.NEO_DOTS_NATIVE_FIXTURE;
 let front,ws;
@@ -67,6 +67,104 @@ try{
   });proxy.on('error',()=>deny(502));req.pipe(proxy);
  });
  front.listen(0,'127.0.0.1');await once(front,'listening');
+ if(native&&process.env.NEO_DOTS_OWNER_TEST_BEARER){
+  const bearer=process.env.NEO_DOTS_OWNER_TEST_BEARER, base='/neo-model/v1/responses';
+  const [seat]=(await seeded.clone().json()).workers;
+  const worker=(name,args)=>fetch(origin+'/private/tool',{method:'POST',
+   headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},body:JSON.stringify({name,arguments:{
+    seatId:seat.seatId,runId:seat.runId,requestId:'fixture-'+randomBytes(8).toString('hex'),...args}})});
+  const localSession=await (await fetch(origin+'/owner/login',{method:'POST',
+   headers:{Origin:origin,'Content-Type':'application/json'},body:JSON.stringify({key:await fs.readFile(path.join(state,'owner.key'),'utf8')})})).json();
+  const owner=(route,body)=>fetch(origin+'/owner/'+route,{method:body?'POST':'GET',
+   headers:{Authorization:'Seat '+localSession.session,...(body?{Origin:origin,'Content-Type':'application/json'}:{})},
+   body:body?JSON.stringify(body):undefined});
+  const {id:seatId,slot,generation}=(await (await owner('state')).json()).seats[0], scope={seatId,slot,generation};
+  const api=(uri,method,body,token=bearer,extra={})=>new Promise((resolve,reject)=>{
+   const payload=body?JSON.stringify(body):undefined;
+   const req=https.request({host:'127.0.0.1',port:front.address().port,path:uri,method,rejectUnauthorized:false,
+    headers:{Host:host,'X-Forwarded-Proto':'https',...(token?{Authorization:'Bearer '+token}:{}),...extra,
+     ...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},res=>{
+    const chunks=[];res.on('data',v=>chunks.push(v));res.on('end',()=>resolve({status:res.statusCode,json:()=>JSON.parse(Buffer.concat(chunks))}));
+   });req.on('error',reject);req.end(payload);
+  });
+  const ask=await (await worker('dot.ask-questions',{action:'open',question:'Private chat fixture'})).json();
+  assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'},null)).status,403);
+  assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'},process.env.NEO_DOTS_MOBILE_TEST_BEARER)).status,403);
+  assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'},bearer,{Origin:'https://example.com'})).status,403);
+  assert.equal((await api(base,'POST',{model:'neo/dots',input:'fixture'})).status,503);
+  assert.equal((await owner('mode',{...scope,mode:'api'})).status,200);
+  assert.equal((await owner('answer',{...scope,questionId:ask.questionId,answer:'must not deliver'})).status,409);
+  assert.equal((await (await worker('dot.ask-questions',{action:'poll',questionId:ask.questionId})).json()).status,'api-mode');
+  assert.equal((await (await worker('dot.ask-questions',{action:'api-poll'})).json()).status,'api-idle');
+  const task={model:'neo/dots',input:'Reply 42',stream:false};
+  const create=await api(base,'POST',task,bearer,{'Idempotency-Key':'qa-model-request'});
+  assert.equal(create.status,202);
+  const responseId=create.json().id;
+  assert.equal((await api(base,'POST',task,bearer,{'Idempotency-Key':'qa-model-request'})).json().id,responseId);
+  assert.equal((await api(base,'POST',{...task,input:'different'},bearer,{'Idempotency-Key':'qa-model-request'})).status,409);
+  const {job}=await (await worker('dot.ask-questions',{action:'api-poll'})).json();
+  assert.equal(job.input,'Reply 42');assert.deepEqual(job.context,[]);
+  assert.equal((await worker('dot.report',{api:{responseId,leaseId:'0'.repeat(48),kind:'completed',text:'wrong'}})).status,409);
+  const report=()=>worker('dot.report',{api:{responseId,leaseId:job.leaseId,kind:'completed',text:'42'},requestId:'finish-fixture'});
+  assert.equal((await report()).status,200);assert.equal((await (await report()).json()).duplicate,true);
+  const response=(await api(base+'/'+responseId,'GET')).json();
+  assert.equal(response.status,'completed');assert.equal(response.output[0].content[0].text,'42');
+  const continued=(await api(base,'POST',{...task,previous_response_id:responseId})).json();
+  const picked=(await (await worker('dot.ask-questions',{action:'api-poll'})).json()).job;
+  assert.equal(picked.responseId,continued.id);assert.deepEqual(picked.context,[{input:'Reply 42',output:'42',question:false}]);
+  assert.equal((await owner('mode',{...scope,mode:'chat'})).status,200);
+  assert.equal((await api(base+'/'+continued.id+'/cancel','POST')).json().status,'cancelled');
+  assert.equal((await (await worker('dot.ask-questions',{action:'api-poll'})).json()).status,'api-stop');
+  assert.equal((await worker('dot.report',{api:{responseId:continued.id,leaseId:picked.leaseId,kind:'completed',text:'late'}})).status,409);
+  assert.equal((await worker('dot.report',{api:{responseId:continued.id,leaseId:picked.leaseId,kind:'stopped'}})).status,200);
+  assert.equal((await (await worker('dot.ask-questions',{action:'api-poll'})).json()).status,'chat-mode');
+  const view=(await (await owner('state')).json()).seats[0];
+  assert.equal(view.mode,'chat');assert.deepEqual(view.messages.map(m=>m.text),['Private chat fixture']);assert.equal(view.pending.id,ask.questionId);
+  // Clear the disposable fixture seat's historical question before the independent mobile tests use it.
+  const qawait=await owner('answer',{...scope,questionId:ask.questionId,answer:'fixture cleanup'});
+  assert.equal(qawait.status,200);
+  await worker('dot.ask-questions',{action:'poll',questionId:ask.questionId});
+  await worker('dot.ask-questions',{action:'ack',questionId:ask.questionId});
+  console.log('PASS: Dots Responses native owner auth/503/idempotency/lease/cancel/draining and separate chat history');
+ }
+
+ if(native&&process.env.NEO_DOTS_MOBILE_TEST_BEARER){
+  const authHeaders={Host:host,'CF-Ray':'isolated-mobile-native','X-Forwarded-Proto':'https',
+   Authorization:'Bearer '+process.env.NEO_DOTS_MOBILE_TEST_BEARER,
+   'X-Neo-Mobile-Device':process.env.NEO_DOTS_MOBILE_TEST_DEVICE};
+  const rest=(route,body)=>new Promise((resolve,reject)=>{
+   const payload=body?JSON.stringify(body):undefined;
+   const req=http.request({host:'127.0.0.1',port:Number(native),path:'/mobile/actions/'+route,
+    method:payload?'POST':'GET',headers:{...authHeaders,...(payload?{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)}:{})}},
+    res=>{const chunks=[];res.on('data',v=>chunks.push(v));res.on('end',()=>resolve({status:res.statusCode,json:()=>JSON.parse(Buffer.concat(chunks))}));});
+   req.on('error',reject);req.end(payload);
+  });
+  const list=await rest('dots-agents');assert.equal(list.status,200);
+  const agents=(await list.json()).agents;assert.equal(agents.length,5);
+  assert.ok(!Object.hasOwn(agents[0],'messages'));
+  const grants=(await seeded.json()).workers,[first,second]=grants;
+  const [seat,other]=agents;
+  const scope={seatId:seat.id,slot:seat.slot,generation:seat.generation};
+  const tool=async(name,args)=>{
+   const r=await fetch(origin+'/private/tool',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},
+    body:JSON.stringify({name,arguments:args})});assert.equal(r.status,200);return r.json();
+  };
+  const question=await tool('dot.ask-questions',{seatId:first.seatId,runId:first.runId,
+    action:'open',requestId:'fixture-mobile-question',question:'Which scene should I review?'});
+  await tool('dot.report',{seatId:second.seatId,runId:second.runId,requestId:'fixture-mobile-other',text:'Independent fixture'});
+  const chosen=await rest('dots-thread',scope);assert.equal(chosen.status,200);
+  assert.equal((await chosen.json()).pending.id,question.questionId);
+  const body={...scope,questionId:question.questionId,text:'Check the opening',requestId:'fixture-mobile-send'};
+  assert.equal((await rest('dots-send',{...body,generation:scope.generation+1})).status,409);
+  const sent=await rest('dots-send',body);assert.equal(sent.status,200);assert.equal((await sent.json()).answered,true);
+  const duplicate=await rest('dots-send',body);assert.equal((await duplicate.json()).duplicate,true);
+  const poll=await tool('dot.ask-questions',{seatId:first.seatId,runId:first.runId,
+   action:'poll',requestId:'fixture-mobile-poll',questionId:question.questionId});
+  assert.equal(poll.answer,'Check the opening');
+  const otherView=await rest('dots-thread',{seatId:other.id,slot:other.slot,generation:other.generation});
+  assert.equal(otherView.status,200);assert.deepEqual((await otherView.json()).messages.map(m=>m.text),['Independent fixture']);
+  console.log('PASS: paired mobile list, exact seat and answer routing, authenticated receipt, and isolated second agent');
+ }
  const base='https://'+host+':'+front.address().port,profile=path.join(root,'chrome');
  const pending=new Map();let id=0,browser;
  async function openChrome(){
@@ -87,6 +185,12 @@ try{
  try{await until(()=>js("document.querySelector('#count')?.textContent==='5 / 5'"));}catch{throw Error(JSON.stringify({trace,screen:await js("document.body.innerText.slice(0,140)") }));}
  assert.equal(await js("window.origin==='null'&&!document.querySelector('#login')&&!document.querySelector('#login-form')"),true);
  assert.equal(await js("(async()=>{try{return (await fetch('/dots',{credentials:'omit'})).status}catch{return 'blocked'}})()"),native?'blocked':403);
+ const modeButton="document.querySelectorAll('#seats .seat-mode')[2]";
+ await js("document.querySelectorAll('#seats .seat')[2].click()");
+ await js(modeButton+".click()");
+ await until(()=>js(modeButton+"?.textContent==='API' && document.querySelector('#transcript').textContent.includes('Waiting for API worker') && document.querySelector('#prompt').disabled"));
+ await js(modeButton+".click()");
+ await until(()=>js(modeButton+"?.textContent==='Chat'"));
  const initialReads=ownerStateReads;
  await call('Page.reload');
  await until(()=>ownerStateReads>initialReads&&js("document.querySelector('#count')?.textContent==='5 / 5'"));

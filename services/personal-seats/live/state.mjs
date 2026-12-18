@@ -1,3 +1,4 @@
+import {apiBadge,modeControl,reportAPI,switchMode,workerPoll} from './responses.mjs';
 import {publicFiles} from './attachments.mjs';
 import {randomBytes,createHash} from 'node:crypto';
 import {acknowledge,activate,addSlots,closeFields,closeIntent,closingReply,confirmTerminal} from './lifecycle.mjs';
@@ -29,15 +30,59 @@ function reportTitle(value){
  return title;
 }
 const helpers={bad,id,settle,str,expired,digest,runMs};
-const canSteer=x=>!x.close&&x.pending?.status!=='waiting'&&
+const canSteer=x=>x.mode!=='api'&&!x.close&&x.pending?.status!=='waiting'&&
  (x.state==='working'||(x.state==='waiting'&&x.pending?.status==='answered'));
+const archivable=x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state);
+function ownerProgress(x){
+ const lastUser=x.messages.findLastIndex(m=>m.role==='user');
+ if(lastUser<0)return null;
+ const m=x.messages[lastUser];
+ const q=m.questionId&&x.questions?.find(v=>v.id===m.questionId);
+ const steer=m.steerId&&x.steers?.find(v=>v.id===m.steerId);
+ if(!q&&!steer)return null;
+ const received=!!(steer?.ack||q?.pollAck||(!q?.polling&&q?.deliveredAt));
+ const delivered=!!(q?.steerBatch||steer?.deliveredAt||q?.deliveredAt);
+ if(received&&x.messages.slice(lastUser+1).some(v=>v.role==='assistant'))return null;
+ if(['starting','resuming','disconnected','stopped','timed-out'].includes(x.state))return 'offline';
+ if(received&&x.state==='working')return 'working';
+ if(received||delivered)return 'delivered';
+ return 'queued';
+}
+export function archivedFiles(x){
+ if(!x||!archivable(x))return [];
+ const entries=[...(x.messages??[]),...(x.steers??[]),...(x.questions??[]).map(q=>q.result??{}),...(x.pending?.result?[x.pending.result]:[])];
+ const batches=(x.questions??[]).flatMap(q=>q.steerBatch??[]);
+ return [...new Map([...entries,...batches].flatMap(e=>e.files??[]).filter(f=>typeof f.localPath==='string').map(f=>[f.localPath,f])).values()];
+}
 const visible=x=>({id:x.id,label:x.label,title:x.title??null,state:x.state,slot:x.slot??null,generation:x.generation??null,messages:x.messages.map(m=>({...m,...(m.files?{files:publicFiles(m.files)}:{})})),
  steerQueue:(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>({id:v.id,text:v.text,inFlight:!!v.deliveredAt,files:publicFiles(v.files)})),
 
- canSteer:canSteer(x),
+ canSteer:canSteer(x),ownerProgress:ownerProgress(x),
  pending:x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null});
-export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(visible),
- archive:s.seats.filter(x=>!active(x)&&!['candidate','failed-candidate'].includes(x.state)).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false}))});
+export const publicState=s=>({capacity:cap,seats:s.seats.filter(active).sort((a,b)=>a.slot-b.slot).map(x=>({...visible(x),...apiBadge(s,x)})),
+ archive:s.seats.filter(x=>archivable(x)&&!x.archiveDeletedAt).map(x=>({...visible(x),state:'archived',pending:null,steerQueue:[],canSteer:false,ownerProgress:null}))});
+const mobileSeat=x=>({id:x.id,slot:x.slot,generation:x.generation,title:x.title??x.label,state:x.state});
+export function mobileAgents(s){
+ return {agents:s.seats.filter(x=>active(x)&&x.mode!=='api').sort((a,b)=>a.slot-b.slot).map(mobileSeat)};
+}
+export function mobileThread(s,a){
+ if(Object.keys(a).sort().join(',')!=='generation,seatId,slot')bad(422,'Expected exact Dots seat tuple');
+ const x=seat(s,a.seatId);
+ if(!active(x)||x.mode==='api'||x.slot!==a.slot||x.generation!==a.generation)bad(409,'Dots seat changed; choose it again');
+ const pending=x.pending?.status==='waiting'?{id:x.pending.id,question:x.pending.question}:null;
+ const messages=[];let bytes=0;
+ for(let i=x.messages.length-1;i>=0&&messages.length<60;i--){
+  const {id,role,kind,text,at}=x.messages[i];
+  const message={id,role,kind,text,at},n=Buffer.byteLength(JSON.stringify(message))+1;
+  if(bytes+n>52_000){
+   if(!messages.length)messages.push({...message,text:Array.from(text).slice(0,6500).join('')+'…'});
+   break;
+  }
+  messages.push(message);bytes+=n;
+ }
+ return {agent:mobileSeat(x),pending,canSteer:canSteer(x),ownerProgress:ownerProgress(x),
+  hasOlder:messages.length<x.messages.length,messages:messages.reverse()};
+}
 export function upgrade(old){
  if(old.version===2)return addSlots(old);
  if(old.version!==1||!Array.isArray(old.seats))bad(422,'Invalid transcript schema');
@@ -90,7 +135,20 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
  const at=Date.now();
  if(command==='create')bad(405,'Only Dot can start worker seats');
  const x=seat(s,a.seatId);
+ if(command==='delete-archive'){
+  if(Object.keys(a).sort().join(',')!=='confirmed,generation,seatId,slot'||a.confirmed!==true||
+     a.slot!==(x.slot??null)||a.generation!==(x.generation??null)||!archivable(x))
+   bad(409,'Confirm deletion of the exact archived chat');
+  if(x.archiveDeletedAt)return {ok:true,deleted:true,duplicate:true};
+  if(x.pending?.status==='waiting')bad(409,'Only a settled archived chat may be deleted');
+  // Retain only roster linkage/receipts for generation fencing, never the chat.
+  x.messages=[];x.questions=[];x.reports=[];x.steers=[];x.pending=null;
+  delete x.title;x.archiveDeletedAt=at;
+  return {ok:true,deleted:true,duplicate:false};
+ }
  if(x.source!=='dot-worker')bad(409,'Archived transcript is read-only');
+ if(command==='mode')return switchMode(s,x,a,at);
+ if(x.mode==='api'&&['answer','steer','delete-steer'].includes(command))bad(409,'API seat cannot receive chat messages');
  if(command==='close')return closeIntent(x,a,at,helpers);
  if(command==='delete-steer'){
   if(Object.keys(a).sort().join(',')!=='generation,seatId,slot,steerId'||a.slot!==x.slot||a.generation!==x.generation||x.close||!active(x))
@@ -173,7 +231,7 @@ export function register(s,input,at=Date.now()){
  }else if(list.length!==cap||s.seats.some(x=>x.source==='dot-worker')){
   bad(409,'The initial roster requires exactly five new native workers');
  }
- if(s.seats.length+list.length>100)bad(507,'Archived seat limit reached');
+ if(s.seats.filter(x=>!x.archiveDeletedAt).length+list.length>100)bad(507,'Archived seat limit reached');
  const names=new Set(),identities=new Set();
  const workers=list.map((row,i)=>{
   if(!row||Object.keys(row).sort().join(',')!=='label,worker')bad(422,'Invalid Dot worker entry');
@@ -229,6 +287,9 @@ export function tool(s,name,a,at=Date.now()){
  if(x.state==='closing'&&!x.close.ack&&['dot.report','dot.ask-questions'].includes(name))return closingReply(x,name);
  if(name==='dot.report'&&a.resumeAck)return ackResume(x,a,at,helpers);
  if(['closed','replacing','candidate','failed-candidate','resuming'].includes(x.state)||x.close?.ack)bad(409,'This worker generation cannot publish or receive answers');
+ if(name==='dot.ask-questions'&&a.action==='api-poll')return workerPoll(s,x,a,at);
+ if(name==='dot.report'&&Object.hasOwn(a,'api'))return reportAPI(s,x,a,at);
+ if(x.mode==='api')return modeControl();
  if(name==='dot.report'){
   const fields=Object.keys(a).sort().join(',');
   if(!['requestId,runId,seatId,text','requestId,runId,seatId,title','requestId,runId,seatId,text,title'].includes(fields))bad(422,'Invalid report fields');
