@@ -330,6 +330,7 @@ pub fn model_request(conn: &mut Connection, a: &Value, at: i64) -> Result<(u16, 
                 if !previous.is_null() {
                     let Some(p) = rows.iter().find(|j| {
                         j["id"] == *previous
+                            && j["spritePhoto"] != true
                             && matches!(j["status"].as_str(), Some("completed" | "requires_action"))
                     }) else {
                         return fail(409, "Previous Dots response is unavailable or unfinished");
@@ -368,6 +369,55 @@ pub fn model_request(conn: &mut Connection, a: &Value, at: i64) -> Result<(u16, 
     Ok(response)
 }
 
+/// Server-internal admission. Public model requests cannot set the flag or
+/// supply a source path. A separate owner-scoped broker must stage the file
+/// first, then retain the returned ID for the lifetime of its private stage.
+#[cfg(unix)]
+pub(crate) fn queue_studio(conn: &mut Connection, at: i64) -> Result<Value> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let seats = native_seats(&tx)?;
+    sweep(&tx, &seats, at)?;
+    if !seats.iter().any(|s| ready(s, at) && s["apiDrain"] != true) {
+        return fail(503, "No Dots API worker online");
+    }
+    let rows = api_rows(&tx)?;
+    if rows.len() >= 120 || rows.iter().filter(|j| !terminal(j)).count() >= 10 {
+        return fail(429, "Dots queue or daily history capacity reached");
+    }
+    let id = format!("resp_dots_{}", new_id()?);
+    let input = "Make a 2D full-body Q-style Sprite concept from the photo the owner selected for this request. Use only the private photo reference separately supplied by the server with this lease, if an authorized image-editing tool is available. Never substitute a different file or send to a provider not approved for this specific photo. Do not generate 3D or replace Sprite.";
+    let j = json!({"id":id,"input":input,"context":[],"previous":null,
+        "fp":fp(&json!([input,null]))?,"at":at,"status":"queued","spritePhoto":true});
+    tx.execute("INSERT INTO api_responses SELECT ?1,COALESCE(MAX(ordinal)+1,0),'queued',NULL,?2 FROM api_responses",
+        params![id,serde_json::to_string(&j)?])?;
+    tx.execute("UPDATE migration SET had_api_responses=1 WHERE id=1", [])?;
+    tx.commit()?;
+    Ok(wire(&j))
+}
+
+#[cfg(unix)]
+pub(crate) fn sweep_studio(
+    conn: &mut Connection,
+    at: i64,
+    has_source: impl Fn(&str) -> bool,
+) -> Result<Vec<Value>> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    sweep_runtime(&tx, at)?;
+    let mut studio = Vec::new();
+    for mut row in api_rows(&tx)?
+        .into_iter()
+        .filter(|v| v["spritePhoto"] == true)
+    {
+        if !terminal(&row) && !row["id"].as_str().is_some_and(&has_source) {
+            finish(&mut row, "cancelled", at);
+            save(&tx, &row)?;
+        }
+        studio.push(row);
+    }
+    tx.commit()?;
+    Ok(studio)
+}
+
 fn worker<'a>(seats: &'a [Value], a: &Value) -> Result<&'a Value> {
     let Some(id) = a["seatId"].as_str().filter(|s| hex(s)) else {
         return fail(422, "Invalid seatId");
@@ -401,6 +451,19 @@ fn worker<'a>(seats: &'a [Value], a: &Value) -> Result<&'a Value> {
 }
 
 pub fn worker_poll(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
+    worker_poll_scoped(conn, a, at, |_, _| {
+        fail(
+            409,
+            "Studio media requires the scoped media compatibility handler",
+        )
+    })
+}
+pub(crate) fn worker_poll_scoped(
+    conn: &mut Connection,
+    a: &Value,
+    at: i64,
+    studio: impl FnOnce(&Value, &mut Value) -> Result<()>,
+) -> Result<Value> {
     if !fields(a, &["action", "requestId", "runId", "seatId"]) || a["action"] != "api-poll" {
         return fail(422, "Invalid API polling fields");
     }
@@ -438,12 +501,6 @@ pub fn worker_poll(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
             .flatten()
     });
     let out = if let Some(selected) = chosen {
-        if selected["spritePhoto"] == true {
-            return fail(
-                409,
-                "Studio media requires the scoped media compatibility handler",
-            );
-        }
         if terminal(selected) {
             json!({"ok":true,"status":"api-stop","responseId":selected["id"],"leaseId":selected["lease"]["id"]})
         } else {
@@ -454,8 +511,12 @@ pub fn worker_poll(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
                 j["lease"] = json!({"id":new_id()?,"at":at,"seatId":x["id"],"runId":x["run"]["id"],"generation":x["generation"]});
                 save(&tx, &j)?;
             }
-            json!({"ok":true,"status":"api-job","guidance":GUIDANCE,
-                "job":{"responseId":j["id"],"leaseId":j["lease"]["id"],"input":j["input"],"context":j["context"]}})
+            let mut wire = json!({"ok":true,"status":"api-job","guidance":GUIDANCE,
+                "job":{"responseId":j["id"],"leaseId":j["lease"]["id"],"input":j["input"],"context":j["context"]}});
+            if j["spritePhoto"] == true {
+                studio(&j, &mut wire)?;
+            }
+            wire
         }
     } else {
         json!({"ok":true,"status":"api-idle","pollAfterMs":3000})
@@ -465,6 +526,19 @@ pub fn worker_poll(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
 }
 
 pub fn worker_report(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
+    worker_report_scoped(conn, a, at, |_, _| {
+        fail(
+            409,
+            "Studio media requires the scoped media compatibility handler",
+        )
+    })
+}
+pub(crate) fn worker_report_scoped(
+    conn: &mut Connection,
+    a: &Value,
+    at: i64,
+    studio_complete: impl FnOnce(&Value, &Value) -> Result<Value>,
+) -> Result<Value> {
     if !fields(a, &["api", "requestId", "runId", "seatId"]) {
         return fail(422, "Invalid API report");
     }
@@ -496,12 +570,6 @@ pub fn worker_report(conn: &mut Connection, a: &Value, at: i64) -> Result<Value>
     let Some(mut j) = next(&tx, &p["responseId"])? else {
         return fail(409, "Response lease is no longer active");
     };
-    if j["spritePhoto"] == true {
-        return fail(
-            409,
-            "Studio media requires the scoped media compatibility handler",
-        );
-    }
     let digest = fp(p)?;
     if j["receipt"]["requestId"] == a["requestId"]
         && j["receipt"]["leaseId"] == p["leaseId"]
@@ -527,9 +595,16 @@ pub fn worker_report(conn: &mut Connection, a: &Value, at: i64) -> Result<Value>
         match p["kind"].as_str() {
             Some("completed") => {
                 finish(&mut j, "completed", at);
-                j["result"] = p["text"].clone();
+                j["result"] = if j["spritePhoto"] == true {
+                    studio_complete(&j, p)?
+                } else {
+                    p["text"].clone()
+                };
             }
             Some("question") => {
+                if j["spritePhoto"] == true {
+                    return fail(409, "Studio reports require a verified private concept");
+                }
                 finish(&mut j, "requires_action", at);
                 j["result"] = p["text"].clone();
             }

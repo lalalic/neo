@@ -57,6 +57,8 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; work
 fn body_cap(route: &str) -> usize {
     if matches!(route, "/owner/answer" | "/owner/steer") {
         14_050_000
+    } else if route == "/owner/sprite-concepts" {
+        1_401_000
     } else {
         131072
     }
@@ -83,6 +85,8 @@ struct Backend {
     session: String,
     uploads: Uploads,
     catalog: Catalog,
+    #[cfg(unix)]
+    studio: Option<crate::studio::Studio>,
 }
 impl Backend {
     fn asset(&self, r: &impl WireRequest) -> Option<(&'static str, &'static str)> {
@@ -218,6 +222,7 @@ impl Backend {
                     | "/owner/mode"
                     | "/owner/mobile-thread"
                     | "/owner/model"
+                    | "/owner/sprite-concepts"
                     | "/private/tool"
             )
         {
@@ -303,6 +308,16 @@ impl Backend {
             "/private/recover" => convert(lifecycle::recover(&mut self.db, &body, now)),
             "/owner/mode" => convert(api::switch_mode(&mut self.db, &body, now)),
             "/owner/mobile-thread" => convert(views::mobile_thread(&self.db, &body)),
+            #[cfg(unix)]
+            "/owner/sprite-concepts" => {
+                let Some(studio) = &mut self.studio else {
+                    return reject(404, "Unknown route");
+                };
+                match studio.request(&mut self.db, &body, now) {
+                    Ok(pair) => pair,
+                    Err(error) => convert(Err(error)),
+                }
+            }
             "/owner/model" => match api::model_request(&mut self.db, &body, now) {
                 Ok(pair) => pair,
                 Err(error) => convert(Err(error)),
@@ -344,9 +359,17 @@ impl Backend {
                         worker::poll_steer(&mut self.db, a, now)
                     }
                     (Some("dot.ask-questions"), Some("api-poll")) => {
+                        #[cfg(unix)]
+                        if let Some(studio) = &mut self.studio {
+                            return convert(studio.poll(&mut self.db, a, now));
+                        }
                         api::worker_poll(&mut self.db, a, now)
                     }
                     (Some("dot.report"), _) if a.get("api").is_some() => {
+                        #[cfg(unix)]
+                        if let Some(studio) = &mut self.studio {
+                            return convert(studio.report(&mut self.db, a, now));
+                        }
                         api::worker_report(&mut self.db, a, now)
                     }
                     (Some("dot.report"), _) => worker::report(&mut self.db, a, now),
@@ -399,6 +422,8 @@ pub fn run_synthetic() -> Result<(), Error> {
         Err(e) => return Err(e.into()),
     }
     let mut fixture = Backend {
+        #[cfg(unix)]
+        studio: None,
         uploads: Uploads::new(&folder)?,
         catalog: match std::env::var_os("NEOS_SYNTHETIC_CATALOG") {
             Some(path) => Catalog::from_listing(&serde_json::from_slice(&std::fs::read(path)?)?),
@@ -437,6 +462,11 @@ pub fn run_native() -> Result<(), Error> {
     socket.set_nonblocking(true)?;
     let host = socket.local_addr()?.to_string();
     let mut backend = Backend {
+        studio: if std::env::var("NEOS_ENABLE_LOCAL_STUDIO").as_deref() == Ok("1") {
+            Some(crate::studio::Studio::new(&Path::new(dir).canonicalize()?)?)
+        } else {
+            None
+        },
         uploads: Uploads::new(&state.uploads)?,
         catalog: Catalog::default(),
         origin: format!("http://{host}"),
@@ -448,6 +478,9 @@ pub fn run_native() -> Result<(), Error> {
     };
     crate::runtime::reconnect(&mut backend.db)?;
     backend.uploads.sweep(clock())?;
+    if let Some(studio) = &mut backend.studio {
+        studio.reap(&mut backend.db, clock())?;
+    }
     // Never print credentials or session tokens in service mode.
     native::run(socket, backend)
 }

@@ -320,7 +320,13 @@ async fn serve(socket: std::net::TcpListener, backend: Backend) -> Result<(), Er
                 if startup::stopping(){break;}
             }
             _=clean.tick()=>{
-                if state.borrow().backend.uploads.sweep(clock()).is_err(){eprintln!("Neos attachment cleanup failed");}
+                let mut guard = state.borrow_mut();
+                let at = clock();
+                if guard.backend.uploads.sweep(at).is_err(){eprintln!("Neos attachment cleanup failed");}
+                let Backend {studio, db, ..} = &mut guard.backend;
+                if let Some(studio) = studio {
+                    if studio.reap(db, at).is_err(){eprintln!("Neos Studio cleanup failed");}
+                }
             }
             Some(_)=tasks.join_next(),if !tasks.is_empty()=>{}
             accepted=socket.accept()=>{

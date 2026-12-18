@@ -94,9 +94,8 @@ The isolated text Responses path also exercises admission, worker heartbeat
 and serialized claims, exact idempotency, questions and continuation,
 cancellation, terminal worker acknowledgments, and queue/lease expiration.
 Run `tests/api-parity.mjs` with the same two test-binary arguments as
-`tests/chat-parity.mjs`. Studio photo jobs fail closed in this candidate
-until the dedicated media lifecycle is ported and tested; this module
-does not wire production credentials or the published API gateway.
+`tests/chat-parity.mjs`. Studio photo jobs remain disabled in the legacy
+HTTP fixture. The opt-in native path and its separate tests are described below.
 
 The synthetic-only HTTP example binds an ephemeral private loopback port with
 disposable owner/worker keys. It exercises the scoped mobile list/thread,
@@ -130,11 +129,10 @@ NEO_DOTS_RUST_HTTP="$b/examples/neos-http" NEO_DOTS_RUST_STORE="$b/neos-store" \
 
 The public-file and production gateway policies are unchanged. The fixture
 intentionally refuses production DB names and has no production key
-configuration. Remaining hard cutover gates: port the scoped Studio broker,
-legacy blocking waiter coexistence and restart policy; build a separately
-reviewed native service entry and signed installation path; rehearse
-single-writer cutover with tested post-write rollback/export and full
-synthetic NeoX parity. Do not put the fixture in a launch agent.
+configuration. Before any cutover, review the native service installation,
+rehearse single-writer handoff and post-write rollback on disposable state,
+and verify the full current gateway contract. Do not put the fixture in a
+launch agent.
 
 ## Native startup candidate
 
@@ -167,8 +165,28 @@ transports disconnected. An authenticated read or operation expires stale
 startup grants, reconciles API leases, and never expires a durable question.
 Restart and expired-grant handling are compared against the installed Node
 release. The exact NeoX gateway and Chromium browser gates passed in isolation.
-Studio broker parity remains a cutover gate. Do not reuse this command on the
-production directory as a deployment.
+Do not reuse this command on the production directory as a deployment.
+
+## Private local Studio
+
+The native candidate includes an opt-in local Studio broker. It uses the
+same exact seat/run/generation and response lease for worker assignments.
+Its data file paths are neither public URLs nor ordinary text-model inputs
+or continuation context. Only the authenticated same-origin owner endpoint
+may enqueue a selected still, preview a verified staged result, cancel, or
+approve an exact artifact ID and checksum. Restart discards unavailable
+media scope and cancels orphaned work. Approval is scoped to 2D; this code
+does not transfer source files to any provider, generate an image, or
+start a 3D operation.
+
+```sh
+node services/neos-store/tests/local-studio-service.mjs \
+  "$PWD/target/debug/neos-store" "$PWD/target/debug/neos-service"
+```
+
+The harness uses disposable keys, fabricated image data and a temporary
+directory. It toggles `NEOS_ENABLE_LOCAL_STUDIO=1` only for its isolated
+listener. This is not an instruction to activate the broker in production.
 
 ## Older worker question calls
 
@@ -240,3 +258,33 @@ headers and the installed Node broker's six synthetic reference tests pass.
 This is file staging only. It is not yet wired into the SQLite queue,
 worker leases, owner approval routes or runtime cleanup. It performs no
 model call, hosted file handoff, or transfer and is not a deployment.
+
+## Cutover review checklist
+
+This is a review checklist, not a deploy command. Keep the installed Node
+release and the original snapshot until a separate cutover is approved and
+verified. Do not expose any debug binaries or unpublished file routes.
+
+1. Pin the exact installed Node and NeoX gateway versions. Verify that
+   the release build and launch configuration bind only the existing
+   private loopback address, run as the same dedicated account, and
+   preserve existing protected and public routes separately.
+2. In a maintenance window first quiesce both ingress paths, drain open API
+   leases and unapproved Studio jobs, and stop the sole writer cleanly.
+   Pending questions and acknowledged answers remain durable; they do not
+   need to be deleted. Do not start a second writer or clear a stale lock
+   based only on port availability.
+3. Check the stopped JSON snapshot, preserve an owner-private backup, import
+   to a new owner-private database, and compare exact logical export and
+   counts before admitting writes. Do not proceed if the installed Node
+   version cannot consume the post-write rollback format at the current
+   data size.
+4. Start Rust in the approved environment. Verify service identity and
+   browser, mobile and worker health before opening ingress. While ingress
+   is closed do not create duplicate seat waits to simulate continuity.
+   Verify that same-run workers resume their saved pending questions.
+5. If rollback is needed after any accepted writes, stop and quiesce Rust
+   first. Export its latest committed snapshot, check round-trip and private
+   permissions, then give the verified snapshot to the original Node release.
+   Never point Node at the pre-cutover JSON after Rust has accepted writes.
+   If the fresh export is not compatible, keep writes closed and investigate.

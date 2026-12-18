@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict';
+import {spawn, spawnSync} from 'node:child_process';
+import {once} from 'node:events';
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {fresh,register} from '../../personal-seats/live/state.mjs';
+
+const [store,native]=process.argv.slice(2);
+assert.ok(store&&native);
+const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neos-studio-fixture.')));
+const owner='1'.repeat(48),bridge='2'.repeat(48),endpoint='/owner/sprite-concepts';
+const listener=net.createServer().listen(0,'127.0.0.1');
+await once(listener,'listening');
+const port=listener.address().port,origin='http://127.0.0.1:'+port;
+await new Promise((ok,fail)=>listener.close(e=>e?fail(e):ok()));
+let service;
+const halt=async()=>{
+ if(service && service.exitCode===null && service.signalCode===null){
+  const done=once(service,'exit');
+  service.kill('SIGTERM'); await done;
+ }
+};
+const start=async enabled=>{
+ let err='';
+ service=spawn(native,[root,String(port)],{env:{...process.env,NEOS_ENABLE_LOCAL_STUDIO:enabled?'1':'0'}});
+ service.stderr.on('data',v=>{err+=v;});
+ for(let i=0;i<80;i++){
+  assert.equal(service.exitCode,null,err);
+  try { if((await fetch(origin+'/health',{signal:AbortSignal.timeout(100)})).ok)return; } catch{}
+  await delay(40);
+ }
+ assert.fail('No fixture service: '+err);
+};
+const post=async(route,body,headers={})=>{
+ const r=await fetch(origin+route,{method:'POST',headers:{'content-type':'application/json',...headers},
+  body:JSON.stringify(body),signal:AbortSignal.timeout(2000)});
+ return [r.status,await r.json()];
+};
+let session;
+const login=async()=>{const [code,r]=await post('/owner/login',{key:owner},{origin});assert.equal(code,200);session=r.session;};
+const ownerPost=(route,args)=>post(route,args,{origin,authorization:'Seat '+session});
+const tool=(name,args)=>post('/private/tool',{name,arguments:args},{authorization:'Dot '+bridge});
+const png=w=>{
+ const bytes=Buffer.alloc(45);
+ Buffer.from('89504e470d0a1a0a','hex').copy(bytes);
+ bytes.writeUInt32BE(13,8); bytes.write('IHDR',12);
+ bytes.writeUInt32BE(w,16); bytes.writeUInt32BE(w,20);
+ return bytes;
+};
+try{
+ fs.chmodSync(root,0o700); fs.mkdirSync(path.join(root,'uploads'),{mode:0o700});
+ const state=fresh();
+ const {workers}=register(state,{requestId:'fixture',workers:Array.from({length:5},(_,i)=>({
+   label:'Synthetic '+i,worker:'/root/synthetic_'+i
+ }))},Date.now());
+ const [w,other]=workers;
+ const scope={seatId:w.seatId,runId:w.runId};
+ const request={action:'generate',pngBase64:png(480).toString('base64')};
+ const status=responseId=>ownerPost(endpoint,{action:'status',responseId});
+ fs.writeFileSync(path.join(root,'history.json'),JSON.stringify(state),{mode:0o600});
+ fs.writeFileSync(path.join(root,'owner.key'),owner,{mode:0o600});
+ fs.writeFileSync(path.join(root,'bridge.key'),bridge,{mode:0o600});
+ const loaded=spawnSync(store,['import',path.join(root,'history.json'),path.join(root,'neos.db')],{encoding:'utf8'});
+ assert.equal(loaded.status,0,loaded.stderr);
+
+ await start(false); await login();
+ assert.equal((await ownerPost(endpoint,request))[0],404);
+ await halt(); await start(true); await login();
+ assert.equal((await post(endpoint,request,{origin}))[0],401);
+ assert.equal((await post(endpoint,request,{origin,authorization:'Dot '+bridge}))[0],401);
+ assert.equal((await post(endpoint,request,{origin:'https://example.test',authorization:'Seat '+session}))[0],403);
+ assert.equal((await ownerPost(endpoint,{...request,pngBase64:png(481).toString('base64')}))[0],422);
+ assert.equal((await ownerPost('/owner/model',{action:'create',body:{model:'neo/dots',input:'fixture',spritePhoto:true}}))[0],422);
+ assert.equal((await ownerPost('/owner/mode',{seatId:w.seatId,slot:w.slot,generation:w.generation,mode:'api'}))[0],200);
+ const poll=()=>tool('dot.ask-questions',{...scope,requestId:'fixture-poll',action:'api-poll'});
+ assert.equal((await poll())[1].status,'api-idle');
+
+ const [code,receipt]=await ownerPost(endpoint,request);
+ assert.equal(code,202);
+ assert.deepEqual(Object.keys(receipt).sort(),['id','status']);
+ const id=receipt.id;
+ const [pollCode,{job}]=await poll();
+ assert.equal(pollCode,200); assert.equal(job.responseId,id);
+ assert.equal(job.photo.size,45);
+ assert.equal(job.concept.completeText,'neo-sprite-openai-2d-staged-v1');
+ for(const p of [job.photo.localPath,job.concept.outputLocalPath])assert.ok(p.startsWith(root+'/'));
+ const args={...scope,requestId:'fixture-complete',api:{kind:'completed',leaseId:job.leaseId,responseId:id,text:job.concept.completeText}};
+ assert.equal((await tool('dot.report',args))[0],409);
+ const artifactBytes=png(128);
+ fs.writeFileSync(job.concept.outputLocalPath,artifactBytes,{mode:0o600,flag:'wx'});
+ assert.notEqual((await tool('dot.report',{...args,seatId:other.seatId,runId:other.runId}))[0],200);
+ assert.equal((await tool('dot.report',args))[1].status,'completed');
+ assert.equal((await tool('dot.report',args))[1].duplicate,true);
+ assert.equal(fs.existsSync(job.photo.localPath),false);
+ const [statusCode,preview]=await status(id);
+ assert.equal(statusCode,200);
+ assert.deepEqual(Buffer.from(preview.previewPNG,'base64'),artifactBytes);
+ assert.equal(preview.approved,false);
+ const approval={action:'approve',responseId:id,artifactId:preview.artifactId,sha256:preview.sha256};
+ assert.equal((await ownerPost(endpoint,{...approval,sha256:'7'.repeat(64)}))[0],409);
+ assert.equal((await ownerPost(endpoint,approval))[1].status,'owner-approved-2d');
+ assert.equal((await status(id))[1].approved,true);
+ const [,orphan]=await ownerPost(endpoint,request);
+ await halt(); await start(true); await login();
+ assert.equal((await status(orphan.id))[1].status,'cancelled');
+ assert.equal((await status(id))[0],404);
+ console.log('Studio HTTP fixture passed: opt-in, owner auth, exact lease, staged completion retry, private preview, exact approval, orphan cancellation.');
+}finally{
+ await halt(); fs.rmSync(root,{recursive:true,force:true});
+}

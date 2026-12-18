@@ -8,6 +8,8 @@ mod runtime;
 #[cfg(unix)]
 mod startup;
 #[cfg(unix)]
+pub mod studio;
+#[cfg(unix)]
 pub mod studio_files;
 pub mod uploads;
 pub mod views;
@@ -810,5 +812,112 @@ mod tests {
         assert!(uploads
             .stage(&json!([{"name":"bad","data":"QQ"}]), 1000)
             .is_err());
+    }
+}
+
+#[cfg(all(test, unix))]
+mod studio_tests {
+    use super::*;
+    use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn png(w: u32) -> Vec<u8> {
+        let mut p = vec![0; 45];
+        p[..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+        p[8..12].copy_from_slice(&13_u32.to_be_bytes());
+        p[12..16].copy_from_slice(b"IHDR");
+        p[16..20].copy_from_slice(&w.to_be_bytes());
+        p[20..24].copy_from_slice(&w.to_be_bytes());
+        p
+    }
+    #[test]
+    fn local_studio_leases_and_approval_are_exact_and_restart_loses_media_scope() {
+        let home = tempfile::tempdir().unwrap();
+        fs::set_permissions(home.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let folder = home.path().canonicalize().unwrap();
+        let id = "a".repeat(48);
+        let run = "b".repeat(48);
+        let other = "c".repeat(48);
+        let other_run = "d".repeat(48);
+        let at = 1_000_000;
+        let fixture = json!({"version":2,"seats":[
+            {"id":id,"source":"dot-worker","slot":1,"generation":1,"mode":"api","state":"waiting",
+             "api":{"runId":run,"heartbeat":at},"run":{"id":run,"worker":"/root/fixture1"}, "messages":[]},
+            {"id":other,"source":"dot-worker","slot":2,"generation":1,"mode":"api","state":"waiting",
+             "api":{"runId":other_run,"heartbeat":at},"run":{"id":other_run,"worker":"/root/fixture2"}, "messages":[]}
+        ]});
+        let file = folder.join("neos.db");
+        import(
+            &Snapshot::from_bytes(&serde_json::to_vec(&fixture).unwrap()).unwrap(),
+            &file,
+        )
+        .unwrap();
+        let mut db = Connection::open(file).unwrap();
+        let mut studio = studio::Studio::new(&folder).unwrap();
+        let queued = studio.queue(&mut db, &png(480), at).unwrap();
+        let response_id = queued["id"].as_str().unwrap();
+        let poll = json!({"requestId":"p","seatId":id,"runId":run,"action":"api-poll"});
+        assert!(api::worker_poll(&mut db, &poll, at).is_err());
+        let delivery = studio.poll(&mut db, &poll, at).unwrap();
+        let concept = &delivery["job"]["concept"];
+        let lease = &delivery["job"]["leaseId"];
+        assert_eq!(delivery["job"]["responseId"], response_id);
+        assert_eq!(
+            studio.poll(&mut db, &poll, at).unwrap()["job"]["leaseId"],
+            *lease
+        );
+        let output = concept["outputLocalPath"].as_str().unwrap();
+        let mut report = json!({"requestId":"r","seatId":id,"runId":run,"api":{
+            "kind":"completed","text":concept["completeText"],"leaseId":lease,"responseId":response_id}});
+        assert!(studio.report(&mut db, &report, at).is_err());
+        fs::write(output, png(120)).unwrap();
+        fs::set_permissions(output, fs::Permissions::from_mode(0o600)).unwrap();
+        let mut stolen = report.clone();
+        stolen["seatId"] = other.into();
+        stolen["runId"] = other_run.into();
+        assert!(studio.report(&mut db, &stolen, at).is_err());
+        assert!(!studio
+            .status(&mut db, response_id, at)
+            .unwrap()
+            .as_object()
+            .unwrap()
+            .contains_key("previewPNG"));
+        assert_eq!(
+            studio.report(&mut db, &report, at).unwrap()["status"],
+            "completed"
+        );
+        assert_eq!(
+            studio.report(&mut db, &report, at).unwrap()["duplicate"],
+            true
+        );
+        report["api"]["text"] = "altered marker".into();
+        assert!(studio.report(&mut db, &report, at).is_err());
+        let owner = studio.status(&mut db, response_id, at).unwrap();
+        let artifact = owner["artifactId"].as_str().unwrap();
+        let sha = owner["sha256"].as_str().unwrap();
+        assert!(studio
+            .approve(&mut db, response_id, artifact, "wrong", at)
+            .is_err());
+        assert_eq!(
+            studio
+                .approve(&mut db, response_id, artifact, sha, at)
+                .unwrap()["status"],
+            "owner-approved-2d"
+        );
+        assert_eq!(
+            studio.status(&mut db, response_id, at).unwrap()["approved"],
+            true
+        );
+        assert!(!Path::new(output).exists());
+        assert!(api::model_request(&mut db,&json!({"action":"create","body":{"model":"neo/dots","input":"do not inherit a private stage","previous_response_id":response_id}}),at).is_err());
+        let orphan = studio.queue(&mut db, &png(480), at).unwrap();
+        let mut restarted = studio::Studio::new(&folder).unwrap();
+        assert_eq!(
+            restarted
+                .status(&mut db, orphan["id"].as_str().unwrap(), at)
+                .unwrap()["status"],
+            "cancelled"
+        );
+        assert!(restarted.status(&mut db, response_id, at).is_err());
     }
 }
