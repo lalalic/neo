@@ -30,7 +30,8 @@ try{
  const bridge=await fs.readFile(path.join(state,'bridge.key'),'utf8');
  const seeded=await fetch(origin+'/private/register',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},body:JSON.stringify({requestId:'central-seed',workers:Array.from({length:5},(_,i)=>({label:'Fixture '+(i+1),worker:'/root/central_fixture_'+i}))})});
  assert.equal(seeded.status,200);
- const thirdWorker=(await seeded.clone().json()).workers[2];
+ const fixtureWorkers=(await seeded.clone().json()).workers;
+ const thirdWorker=fixtureWorkers[2];
  start(process.execPath,[src('./path-server.mjs'),priv,state,String(adapter),String(backend),keyPath]);
  const target='http://127.0.0.1:'+adapter;
  await until(async()=> (await fetch(target+'/dots')).status===401);
@@ -221,14 +222,39 @@ try{
  await until(()=>js(modeButton+"?.textContent==='Chat' && document.querySelector('#transcript').textContent.includes('Personal chat fixture')"));
  assert.equal(await js("!document.querySelector('#transcript').textContent.includes('API-only request fixture')"),true);
  console.log('PASS: per-seat API history rendered through Chrome; separate chat restored without API history');
+ // A different seat owns 45 messages; restore it by slot and page without scroll jumps.
+ const fourth=fixtureWorkers[3];
+ for(let i=1;i<=45;i++){
+  const r=await fetch(origin+'/private/tool',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},
+   body:JSON.stringify({name:'dot.report',arguments:{seatId:fourth.seatId,runId:fourth.runId,requestId:'pages-'+i,text:'History row '+String(i).padStart(2,'0')}})});
+  assert.equal(r.status,200);
+ }
+ const count="document.querySelectorAll('#transcript li[data-role]').length";
+ const seatFour="document.querySelectorAll('#seats .seat')[3]";
+ await js(seatFour+".click()");
+ await until(()=>js(count+"===20 && document.querySelector('#transcript').textContent.includes('History row 26') && !document.querySelector('#transcript').textContent.includes('History row 25')"));
+ await until(()=>js("new URLSearchParams(location.hash.slice(1)).get('seat')==='4'"));
+ assert.equal(await js("(()=>{const t=document.querySelector('#transcript');return t.scrollHeight-t.clientHeight-t.scrollTop<3&&!t.textContent.includes('History row 01');})()"),true);
+ await js("document.querySelector('#transcript').scrollTop=0");
+ await until(()=>js(count+"===40 && document.querySelector('#transcript').textContent.includes('History row 06')"));
+ assert.equal(await js("document.querySelector('#transcript').scrollTop>48"),true);
+ await js("document.querySelector('#transcript').scrollTop=0");
+ await until(()=>js(count+"===45 && document.querySelector('#transcript').textContent.includes('History row 01')"));
+ assert.equal(await js("document.querySelector('#transcript').scrollTop>0"),true);
+ console.log('PASS: latest 20, scroll-triggered +20, then +5, with the viewport anchored');
+
  await js("document.querySelector('#workspace [data-language-toggle]').click()");
- await until(()=>js("location.hash==='#lang=zh'&&document.documentElement.lang==='zh-CN'"));
+ await until(()=>js("new URLSearchParams(location.hash.slice(1)).get('lang')==='zh'&&document.documentElement.lang==='zh-CN'"));
  const initialReads=ownerStateReads;
  await call('Page.reload');
  await until(()=>ownerStateReads>initialReads&&js("document.querySelectorAll('#seats button.seat').length===5"));
  await until(()=>js("document.documentElement.lang==='zh-CN'&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"));
+ await until(()=>js(seatFour+".getAttribute('aria-current')==='true'&&"+count+"===20"));
+ assert.equal(await js("!document.querySelector('.sidebar').textContent.includes('注册后席位会显示在这里')"),true);
+ console.log('PASS: refresh restores selected seat and language, with the latest page at the bottom');
+
  await js("document.querySelector('#workspace [data-language-toggle]').click()");
- await until(()=>js("location.hash==='#lang=en'&&document.documentElement.lang==='en'"));
+ await until(()=>js("new URLSearchParams(location.hash.slice(1)).get('lang')==='en'&&document.documentElement.lang==='en'"));
  const beforeReopen=ownerStateReads;
  const exited=once(browser,'exit');
  ws.send(JSON.stringify({id:++id,method:'Browser.close'}));await exited;

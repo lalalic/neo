@@ -207,10 +207,10 @@ try{
  await bridgeCall('dot.report',{seatId,runId,requestId:'incoming-bottom',text:'Incoming report at bottom'});
  await until(()=>js("document.querySelector('#transcript').innerText.includes('Incoming report at bottom')"));
  assert.equal(await js(atEnd),true);
- await js("document.querySelector('#transcript').scrollTop=5");
+ await js("document.querySelector('#transcript').scrollTop=115");
  await bridgeCall('dot.report',{seatId,runId,requestId:'incoming-up',text:'Incoming report while reading'});
  await until(()=>js("document.querySelector('#transcript').innerText.includes('Incoming report while reading')"));
- assert.equal(await js("document.querySelector('#transcript').scrollTop"),5);
+ assert.equal(await js("document.querySelector('#transcript').scrollTop"),115);
  const ledger=async()=>JSON.parse(await fs.readFile(path.join(state,'history.json'),'utf8')).seats[0];
  const enter=async(modifiers=0)=>{const p={key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:36,modifiers};await cdp('Input.dispatchKeyEvent',{...p,type:'keyDown',text:'\r',unmodifiedText:'\r'});await cdp('Input.dispatchKeyEvent',{...p,type:'keyUp'});};
  const focus=()=>js("document.querySelector('#prompt').focus()");
@@ -223,7 +223,7 @@ try{
  assert.equal(await js("document.title==='Neos' && document.querySelector('#workspace .heading h1').textContent==='Neos' && document.querySelector('#prompt').placeholder==='Answer neo' && !document.querySelector('#send').classList.contains('agent-running')"),true);
  assert.equal(await js("document.querySelector('.compose-heading').getBoundingClientRect().height===1 && document.querySelector('#compose-mode').textContent==='Answer neo'"),true);
  await js("document.querySelector('#workspace [data-language-toggle]').click()");
- await until(()=>js("document.documentElement.lang==='zh-CN'&&location.hash==='#lang=zh'&&document.querySelector('#prompt').placeholder==='回复 Neo'&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"));
+ await until(()=>js("document.documentElement.lang==='zh-CN'&&new URLSearchParams(location.hash.slice(1)).get('lang')==='zh'&&document.querySelector('#prompt').placeholder==='回复 Neo'&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"));
  assert.equal(await js("document.querySelector('#transcript').textContent.includes('Fixture question?') && document.querySelector('#prompt').value==='Line one\\nLine two'"),true);
  await js("document.querySelector('#workspace [data-language-toggle]').click()");
  await until(()=>js("document.documentElement.lang==='en'&&document.querySelector('#prompt').placeholder==='Answer neo'"));
@@ -364,6 +364,9 @@ try{
  await cdp('Page.navigate',{url:master+'/'});
  await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')&&location.protocol==='http:'&&typeof renderDotsMessage==='function'"));
  await js("document.querySelector('#key').value="+JSON.stringify(localKey)+";document.querySelector('#login-form').requestSubmit();true");
+ await until(()=>js("!document.querySelector('#workspace').hidden"));
+ for(let n=0;n<5 && await js("!document.querySelector('#transcript h2')&&!!document.querySelector('.history-pages button')");n++)
+  await js("document.querySelector('.history-pages button').click()");
  try{await until(()=>js("!!document.querySelector('#transcript h2')"));}catch{throw Error('Local rich fixture: '+await js("document.querySelector('#notice').textContent+' seats='+String(document.querySelectorAll('#seats button.seat').length)+' ready='+document.readyState"));}
  await js("document.querySelector('#transcript figure').scrollIntoView()");
  await until(()=>js("document.querySelector('#transcript figure img')?.naturalWidth>0"));

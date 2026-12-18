@@ -3,7 +3,6 @@ const neoAgentsZh={
  'Sign in to Neos':'登录 Neos','THIS MAC ONLY':'仅限这台 Mac','PRIVATE · SHORT SESSION':'私密 · 短时会话',
  'Owner access key':'所有者访问密钥','Six-digit Neo code':'六位 Neo 验证码','Unlock workspace':'解锁工作区','Sign out':'退出登录',
  'Archived chats':'已归档聊天','Clear agent':'清除智能体','Cancel':'取消','Delete permanently':'永久删除',
- 'Dot starts and replaces agents from chat. Seats appear here after Dot registers their workers.':'Dot 会从聊天中启动和替换智能体，注册后席位会显示在这里。',
  'Conversation':'对话','Choose a seat':'选择一个席位','Reports, questions and your answers remain in this private transcript. The agent can ask another question until you close its seat or its live connection times out.':'报告、问题和回答保存在此私密对话中。你关闭席位或连接中断前，智能体可以继续提问。',
  'Transcript':'对话记录','Pending directions':'待发送指示','Continue with directions':'按指示继续',
  'Conversation changed. Review your draft before sending it in this mode.':'对话状态已变更。请检查草稿后再发送。',
@@ -33,10 +32,14 @@ const neoAgentsZh={
  'Directions or question changed; refresh before continuing':'指示或问题已变更，请刷新后继续。',
  'Composer changed; review the current question before sending':'对话状态已变更，请检查当前问题后再发送。',
  'Direction already committed; send a correction instead':'指示已提交，请发送一条更正。',
- 'Request failed':'请求失败。','Owner sign-in required':'请先以所有者身份登录。','Sign in again':'请重新登录。','Sign-in failed':'登录失败。'
+ 'Show 20 earlier messages':'显示前 20 条消息','Request failed':'请求失败。','Owner sign-in required':'请先以所有者身份登录。','Sign in again':'请重新登录。','Sign-in failed':'登录失败。'
 };
-const localeFragment=()=>/^#lang=(en|zh)$/.exec(location.hash)?.[1];
-let neoAgentsLang=localeFragment()||'zh';
+function pageFragment(){
+ const params=new URLSearchParams(location.hash.slice(1,64));
+ const lang=params.get('lang'),raw=params.get('seat')??'';
+ return {lang:['en','zh'].includes(lang)?lang:null,slot:/^[1-5]$/.test(raw)?Number(raw):null};
+}
+let neoAgentsLang=pageFragment().lang||'zh';
 function words(key,values={}){
  if(typeof key!=='string')key='Request failed';
  return (neoAgentsLang==='zh'?Object.hasOwn(neoAgentsZh,key)?neoAgentsZh[key]:key:key)
