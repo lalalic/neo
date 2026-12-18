@@ -13,13 +13,14 @@ test('only an existing unique installed path is expanded, failures are unchanged
  let calls=0;
  const c=makeSkillCatalog({exists:p=>hits.includes(p),load:async()=>{
   calls++;return [
-   {name:'fast',path:hits[0]},{name:'fast',path:hits[0]},
+   {name:'fast',path:hits[0],description:'Review a demo. This later sentence is longer.'},{name:'fast',path:hits[0]},
    {name:'ambiguous',path:hits[1]},{name:'ambiguous',path:hits[2]},
    {name:'missing',path:'/not/found/SKILL.md'},{name:'broken',path:'/private/other.txt'},
    {name:'inject',path:'/neo/(fake)/SKILL.md'}
   ];
  }});
  assert.deepEqual(await c.list(),['fast']);
+ assert.deepEqual(await c.catalog(),[{name:'fast',description:'Review a demo.'}]);
  assert.equal(await c.expand('/fast  something'),`【user require use skill (${hits[0]})】\nsomething`);
  for(const text of ['/ambiguous hello','/missing','/broken','/unknown','/inject'])assert.equal(await c.expand(text),null);
  assert.equal(calls,1);

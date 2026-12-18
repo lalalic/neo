@@ -231,9 +231,15 @@ function drawSkillMenu(s,mode){
  skillChoice=Math.min(skillChoice,Math.max(0,skillOptions.length-1));
  menu.hidden=skillOptions.length===0;
  if(menu.hidden){prompt.removeAttribute('aria-activedescendant');menu.replaceChildren();return;}
- if(menu.children.length!==skillOptions.length||skillOptions.some((s,i)=>menu.children[i]?.textContent!=='/'+s)){
+ const descriptions=snapshot.skillDescriptions??{};
+ const summary=name=>Object.hasOwn(descriptions,name)&&typeof descriptions[name]==='string'?descriptions[name]:'';
+ if(menu.children.length!==skillOptions.length||skillOptions.some((name,i)=>menu.children[i]?.dataset.skillName!==name||
+    (menu.children[i]?.querySelector('.skill-summary')?.textContent??'')!==summary(name))){
   menu.replaceChildren(...skillOptions.map((name,i)=>{
-   const option=make('button','/'+name);option.type='button';option.id='skill-choice-'+i;
+   const option=make('button');option.type='button';option.id='skill-choice-'+i;option.dataset.skillName=name;
+   option.append(make('strong','/'+name));
+   const description=summary(name);
+   if(description){const text=make('small',description);text.className='skill-summary';option.append(text);}
    option.setAttribute('role','option');option.tabIndex=-1;
    option.addEventListener('mousedown',e=>e.preventDefault());
    option.onclick=()=>pickSkill(name);return option;
