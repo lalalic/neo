@@ -613,4 +613,89 @@ mod tests {
         ));
         assert_eq!(restore(&c).unwrap(), updated);
     }
+
+    #[test]
+    fn polls_freezes_and_acknowledges_exact_batch() {
+        let seat = "a".repeat(48);
+        let run = "b".repeat(48);
+        let question = "c".repeat(48);
+        let first = "1".repeat(48);
+        let next = "2".repeat(48);
+        let q = json!({"id":question,"requestId":"open","openedAt":10,"status":"answered","polling":true,
+                "result":{"answer":"Fixture answer","files":[{"name":"fictional.png"}]}});
+        let v = json!({"version":2,"seats":[{"id":seat,"source":"dot-worker","slot":1,"generation":2,
+            "state":"waiting","pending":q,"questions":[q],"steers":[
+                {"id":first,"text":"raw","workerText":"expanded"},
+                {"id":next,"text":"second","files":[{"name":"fictional.txt"}]},
+                {"id":"third","text":"removed","removedAt":3}],
+            "run":{"id":run,"worker":"/root/fixture","durable":true}}]});
+        let mut conn = Connection::open_in_memory().unwrap();
+        build(&mut conn, &snapshot(&v)).unwrap();
+        let poll = json!({"action":"poll","seatId":seat,"runId":run,"requestId":"poll","questionId":question});
+        let mut ack = json!({"action":"ack","seatId":seat,"runId":run,"requestId":"ack","questionId":question,
+            "steerIds":[first,next]});
+        assert!(matches!(
+            worker::poll_question(&mut conn, &ack, 101),
+            Err(worker::WorkerError::Reject(409, _))
+        ));
+        let result = worker::poll_question(&mut conn, &poll, 102).unwrap();
+        assert_eq!(result["answer"], "Fixture answer");
+        assert_eq!(result["files"][0]["name"], "fictional.png");
+        assert_eq!(
+            result["steers"],
+            json!([{"id":first,"text":"expanded"},{"id":next,"text":"second","files":[{"name":"fictional.txt"}]}])
+        );
+        assert_eq!(
+            worker::poll_question(&mut conn, &poll, 105).unwrap(),
+            result
+        );
+        let mut wrong = ack.clone();
+        wrong["steerIds"] = json!([next, first]);
+        assert!(worker::poll_question(&mut conn, &wrong, 106).is_err());
+        let receipt = worker::poll_question(&mut conn, &ack, 107).unwrap();
+        assert_eq!(receipt["duplicate"], false);
+        let retry = worker::poll_question(&mut conn, &ack, 108).unwrap();
+        assert_eq!(retry["receiptId"], receipt["receiptId"]);
+        assert_eq!(retry["duplicate"], true);
+        ack["requestId"] = "other".into();
+        assert!(worker::poll_question(&mut conn, &ack, 109).is_err());
+        let state = restore(&conn).unwrap();
+        assert_eq!(
+            state["seats"][0]["questions"][0],
+            state["seats"][0]["pending"]
+        );
+        assert_eq!(state["seats"][0]["state"], "working");
+        assert_eq!(state["seats"][0]["steers"][0]["ack"]["at"], 107);
+        assert!(state["seats"][0]["steers"][2]["ack"].is_null());
+    }
+
+    #[test]
+    fn reports_reuse_receipt_and_titles_do_not_duplicate_bubbles() {
+        let seat = "a".repeat(48);
+        let run = "b".repeat(48);
+        let v = json!({"version":2,"seats":[{"id":seat,"source":"dot-worker","slot":1,"generation":3,
+            "state":"starting","questions":[],"messages":[],"reports":[],"pending":null,
+            "run":{"id":run,"worker":"/root/fixture","expiresAt":90000}}]});
+        let mut conn = Connection::open_in_memory().unwrap();
+        build(&mut conn, &snapshot(&v)).unwrap();
+        let input = json!({"seatId":seat,"runId":run,"requestId":"title","title":"  Cafe\u{301}  review  "});
+        let first = worker::report(&mut conn, &input, 1000).unwrap();
+        assert_eq!(first["title"], "Café review");
+        let result = worker::report(&mut conn, &input, 2000).unwrap();
+        assert_eq!(result["receiptId"], first["receiptId"]);
+        assert_eq!(result["duplicate"], true);
+        assert_eq!(restore(&conn).unwrap()["seats"][0]["messages"], json!([]));
+        let mut changed = input;
+        changed["title"] = "different".into();
+        assert!(matches!(
+            worker::report(&mut conn, &changed, 2000),
+            Err(worker::WorkerError::Reject(409, _))
+        ));
+        let text = json!({"seatId":seat,"runId":run,"requestId":"text","text":" done "});
+        worker::report(&mut conn, &text, 2000).unwrap();
+        let data = restore(&conn).unwrap();
+        assert_eq!(data["seats"][0]["messages"][0]["text"], "done");
+        assert_eq!(data["seats"][0]["reports"].as_array().unwrap().len(), 2);
+        assert_eq!(data["seats"][0]["state"], "working");
+    }
 }

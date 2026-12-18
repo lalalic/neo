@@ -45,3 +45,23 @@ holding new owner and API operations, privately backing up the snapshot,
 checking import and health, and swapping one backend only. After accepting
 SQLite writes, never restore an earlier JSON snapshot over newer state:
 require an exercised export/replay or forward repair before restoration.
+
+## Native worker parity slice
+
+The internal Rust `worker` module supports durable question open, poll, and
+acknowledgment, plus ordinary chat reports and title updates. SQLite commits
+the question, exact ordered directions, and receipt together. API-mode,
+Close/recovery and legacy blocking callers are outside this slice and have
+not been switched over. The test executable deliberately has no network
+listener and accepts only the local synthetic test file.
+
+```sh
+cargo build -p neo-neos-store --locked --bins --examples
+node services/neos-store/tests/chat-parity.mjs \
+  "$PWD/target/debug/neos-store" "$PWD/target/debug/examples/chat-parity"
+```
+
+This compares valid operations, replay, out-of-order acknowledgment, and stale
+run rejection against the existing Node worker protocol. Independent random
+receipt IDs are canonicalized before comparison and each backend must return
+the same original receipt when retried.
