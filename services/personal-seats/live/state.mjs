@@ -132,7 +132,7 @@ export function disconnect(s,questionId){
  const x=s.seats.find(x=>x.state==='waiting'&&x.pending?.id===questionId&&x.pending.status==='waiting');
  if(x)x.state='disconnected';
 }
-export function owner(s,command,a,hasWaiter=()=>false,files=[]){
+export function owner(s,command,a,hasWaiter=()=>false,files=[],directive=null){
  const at=Date.now();
  if(command==='create')bad(405,'Only Dot can start worker seats');
  const x=seat(s,a.seatId);
@@ -158,7 +158,7 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
   if(!row)bad(404,'Pending direction not found');
   if(row.removedAt)return {ok:true,removed:true,duplicate:true};
   if(row.deliveredAt||row.ack||x.pending?.continueSteerIds?.includes(row.id))bad(409,'Direction already committed; send a correction instead');
-  row.fingerprint??=digest(row.text);row.removedAt=at;delete row.text;delete row.files;
+  row.fingerprint??=digest(row.text);row.removedAt=at;delete row.text;delete row.workerText;delete row.files;
   x.messages=x.messages.filter(m=>m.steerId!==row.id);
   return {ok:true,removed:true,duplicate:false};
  }
@@ -191,8 +191,8 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
    bad(409,'Composer changed; review the current question before sending');
   // Leave room for a pending owner answer.
   if(x.pending?.status==='waiting'&&x.messages.length>=maxEntries-1)bad(507,'Transcript limit reached');
-  if(Buffer.byteLength(JSON.stringify([...(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>v.text),text]))>24000)bad(409,'Pending directions are full; wait for the worker to pick them up');
-  const row={id:id(),requestId:rid,text,recordedAt:at,...filesMeta,...(composed?{fingerprint:bundleFingerprint(text)}:{})};
+  if(Buffer.byteLength(JSON.stringify([...(x.steers??[]).filter(v=>!v.ack&&!v.removedAt).map(v=>v.workerText??v.text),directive??text]))>24000)bad(409,'Pending directions are full; wait for the worker to pick them up');
+  const row={id:id(),requestId:rid,text,...(directive?{workerText:directive}:{}),recordedAt:at,...filesMeta,...(composed?{fingerprint:bundleFingerprint(text)}:{})};
   note(x,'user','steer',text,{steerId:row.id,...filesMeta});
   (x.steers??=[]).push(row);
   return {ok:true,steerId:row.id,duplicate:false};
@@ -217,10 +217,11 @@ export function owner(s,command,a,hasWaiter=()=>false,files=[]){
    return {answered:!!settle(x,'answered',answer,at),canSteer:canSteer(x)};
   }
   const answer=textOrFiles(a.answer,'answer');
-  if(q.status==='answered'&&q.result.answer===answer&&(composed?q.answerFingerprint===bundleFingerprint(answer):!q.result.files?.length))return {answered:true,duplicate:true,canSteer:canSteer(x)};
+  if(q.status==='answered'&&(q.typedAnswer??q.result.answer)===answer&&(composed?q.answerFingerprint===bundleFingerprint(answer):!q.result.files?.length))return {answered:true,duplicate:true,canSteer:canSteer(x)};
   if(q.id!==x.pending?.id||q.status!=='waiting'||x.state==='closed')bad(409,'This question is closed or no longer current');
   note(x,'user','answer',answer,{questionId:q.id,...filesMeta});
-  const result=settle(x,'answered',answer,at);
+  if(directive)q.typedAnswer=answer;
+  const result=settle(x,'answered',directive??answer,at);
   if(composed){q.answerFingerprint=bundleFingerprint(answer);Object.assign(q.result,filesMeta);}
   if(hasWaiter(q.id)&&x.state==='waiting'){x.state='working';q.deliveredAt=at;}
   return {answered:!!result,canSteer:canSteer(x)};
@@ -338,7 +339,7 @@ export function tool(s,name,a,at=Date.now()){
    if(busyQuestion){if(a.action==='steer-ack')bad(409,'Acknowledge these directions with the answer');return {ok:true,status:'deferred'};}
    const next=x.steers?.find(v=>!v.ack&&!v.removedAt);
    if(a.action==='steer-poll'){if(next)next.deliveredAt??=at;return {ok:true,status:next?'steer':'empty',
-    ...(next?{steer:{id:next.id,text:next.text,...(next.files?.length?{files:next.files}:{})}}:{})};}
+    ...(next?{steer:{id:next.id,text:next.workerText??next.text,...(next.files?.length?{files:next.files}:{})}}:{})};}
    const row=x.steers?.find(v=>v.id===validId(a.steerId,'steerId'));
    if(!row||row.removedAt||!row.deliveredAt||(next!==row&&!row.ack))bad(409,'Only the next steering message can be acknowledged');
    if(row.ack&&(row.ack.requestId!==rid||row.ack.runId!==x.run.id))bad(409,'Steering already acknowledged');
@@ -360,7 +361,7 @@ export function tool(s,name,a,at=Date.now()){
    }
    if(q.status!=='answered')bad(409,'Question is not answerable');
    if(a.action==='poll'){
-    q.steerBatch??=(x.steers??[]).filter(v=>!v.ack&&!v.removedAt&&(!q.continueSteerIds||q.continueSteerIds.includes(v.id))).map(v=>{v.deliveredAt??=at;return {id:v.id,text:v.text,...(v.files?.length?{files:v.files}:{})};});
+    q.steerBatch??=(x.steers??[]).filter(v=>!v.ack&&!v.removedAt&&(!q.continueSteerIds||q.continueSteerIds.includes(v.id))).map(v=>{v.deliveredAt??=at;return {id:v.id,text:v.workerText??v.text,...(v.files?.length?{files:v.files}:{})};});
     return {...reply,status:'answered',steers:q.steerBatch,answer:q.result.answer,...(q.result.files?.length?{files:q.result.files}:{}),acknowledged:!!q.pollAck};
    }
    if(!q.steerBatch)bad(409,'Read the answer batch before acknowledging');

@@ -32,7 +32,7 @@ const neoAgentsZh={
  'Directions or question changed; refresh before continuing':'指示或问题已变更，请刷新后继续。',
  'Composer changed; review the current question before sending':'对话状态已变更，请检查当前问题后再发送。',
  'Direction already committed; send a correction instead':'指示已提交，请发送一条更正。',
- 'Show 20 earlier messages':'显示前 20 条消息','Request failed':'请求失败。','Owner sign-in required':'请先以所有者身份登录。','Sign in again':'请重新登录。','Sign-in failed':'登录失败。'
+ 'Installed skills':'已安装的 Skill','Show 20 earlier messages':'显示前 20 条消息','Request failed':'请求失败。','Owner sign-in required':'请先以所有者身份登录。','Sign in again':'请重新登录。','Sign-in failed':'登录失败。'
 };
 function pageFragment(){
  const params=new URLSearchParams(location.hash.slice(1,64));
