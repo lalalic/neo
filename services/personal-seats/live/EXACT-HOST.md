@@ -58,8 +58,8 @@ selected seat. Files can be removed before Send; text is optional with a file.
 Both local and remote pages submit the same authenticated answer/direction
 bundle against the exact seat and generation. The attachment is not uploaded
 separately. Maximum: three nonempty files, 5 MiB each and 10 MiB combined.
-Bytes go to a private 0700 owner-uploads directory under the local Dots state
-root; each generated file is 0600, with a 24-hour lifetime and an aggregate
+Bytes go to a private 0700 `uploads` directory under the local Dots state root
+(`~/.neo/data/app/dots/uploads` on Neo Master); each generated file is 0600, with a 24-hour lifetime and an aggregate
 128 MiB cap. Accepted history shows names, sizes and expiration only. Undelivered
 direction deletion removes its files; a failed or repeated request removes any
 provisional copy. Worker tool results provide separate `files` records with
