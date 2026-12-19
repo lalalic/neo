@@ -1,5 +1,6 @@
 import {legacyModule} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
 import fs from 'node:fs';
@@ -79,6 +80,82 @@ try{
  const poll=()=>tool('dot.ask-questions',{...scope,requestId:'fixture-poll',action:'api-poll'});
  assert.equal((await poll())[1].status,'api-idle');
 
+ const clientDraft={...request,action:'prepare',instructions:'A newly released watercolor treatment',
+  requestKey:'5b9a41e4-3b59-4c69-9277-c87abf1ca8eb'};
+ const [clientCode,client]=await ownerPost(endpoint,clientDraft);
+ assert.equal(clientCode,200);
+ assert.match(client.input,/^A newly released watercolor treatment Read the absolute photo path/);
+ assert.doesNotMatch(client.input,/Create one full-body/);
+ assert.equal((await ownerPost(endpoint,{...clientDraft,instructions:'retargeted'}))[0],409);
+ assert.equal((await ownerPost(endpoint,{...clientDraft,visualStyle:'pixel'}))[0],422);
+ assert.equal((await ownerPost(endpoint,{...clientDraft,instructions:'x'.repeat(8001)}))[0],422);
+ assert.equal((await poll())[1].status,'api-idle');
+
+ // A selected-file preparation is not a model request. Submit the same
+ // ordinary Responses body only after the scope has been minted by Studio.
+ const ownerGenerate={...request,action:'prepare',visualStyle:'pixel',requestKey:'edcebe2a-7d1f-4ca4-8245-a0aa96d40920'};
+ const [preparedCode,prepared]=await ownerPost(endpoint,ownerGenerate);
+ assert.equal(preparedCode,200);
+ assert.deepEqual(Object.keys(prepared).sort(),['input','key']);
+ assert.match(prepared.input,/Keep the person recognizable/);
+ assert.match(prepared.input,/64-by-64 design grid/);
+ assert.equal((await ownerPost(endpoint,{...ownerGenerate,visualStyle:'storybook'}))[0],409);
+ assert.equal((await ownerPost(endpoint,{...ownerGenerate,visualStyle:'custom',customStyle:'x'.repeat(401)}))[0],422);
+ assert.deepEqual((await ownerPost(endpoint,ownerGenerate))[1],prepared);
+ const alternate=png(480); alternate[44]=1;
+ assert.equal((await ownerPost(endpoint,{...ownerGenerate,pngBase64:alternate.toString('base64')}))[0],409);
+ assert.equal((await poll())[1].status,'api-idle');
+ const standard={action:'create',key:prepared.key,body:{model:'neo/dots',input:prepared.input,stream:false}};
+ assert.equal((await ownerPost('/owner/model',{...standard,body:{...standard.body,input:'different'}}))[0],409);
+ assert.equal((await ownerPost('/owner/model',{action:'create',body:{...standard.body,referenceAuthorization:{}}}))[0],422);
+ const [standardCode,standardReceipt]=await ownerPost('/owner/model',standard);
+ assert.equal(standardCode,202);
+ const standardID=standardReceipt.id;
+ assert.equal((await ownerPost('/owner/model',standard))[1].id,standardID);
+ const delivered=(await poll())[1].job;
+ assert.equal(delivered.input,prepared.input);
+ assert.equal(delivered.responseId,standardID);
+ assert.ok(!Object.hasOwn(delivered,'photo')&&!Object.hasOwn(delivered,'concept'));
+ const allowed=delivered.referenceAuthorization;
+ assert.equal(allowed.responseId,standardID);
+ assert.equal(allowed.provider,'openai-imagegen');
+ assert.equal(allowed.action,'openai-concept-generate-v1');
+ assert.match(allowed.styleFingerprint,/^[a-f0-9]{64}$/);
+ assert.equal(createHash('sha256').update(fs.readFileSync(allowed.sourcePath)).digest('hex'),allowed.sha256);
+ assert.ok(delivered.input.includes(allowed.sourcePath)&&delivered.input.includes(allowed.outputPath));
+ const standardBytes=png(154);
+ fs.writeFileSync(allowed.outputPath,standardBytes,{mode:0o600,flag:'wx'});
+ const standardResult={output_path:allowed.outputPath,mime_type:'image/png',width:154,height:154,
+  sha256:createHash('sha256').update(standardBytes).digest('hex')};
+ assert.equal((await tool('dot.report',{...scope,requestId:'standard-finish',api:{
+  kind:'completed',leaseId:delivered.leaseId,responseId:standardID,text:JSON.stringify(standardResult)}}))[0],200);
+ const [,genericResult]=await ownerPost('/owner/model',{action:'get',id:standardID});
+ assert.deepEqual(JSON.parse(genericResult.output[0].content[0].text),standardResult);
+ const [standardPreviewCode,standardPreview]=await status(standardID);
+ assert.equal(standardPreviewCode,200);
+ assert.deepEqual(Buffer.from(standardPreview.previewPNG,'base64'),standardBytes);
+ assert.equal(standardPreview.approved,false);
+ assert.equal(fs.existsSync(allowed.sourcePath),false);
+ assert.equal(fs.existsSync(allowed.outputPath),false);
+ assert.deepEqual((await ownerPost(endpoint,ownerGenerate))[1],prepared);
+ assert.equal((await ownerPost('/owner/model',standard))[1].id,standardID);
+
+ assert.equal((await ownerPost(endpoint,{...ownerGenerate,visualStyle:'comic'}))[0],409);
+ const [badPrepareCode,badPrepare]=await ownerPost(endpoint,{...request,action:'prepare'});
+ assert.equal(badPrepareCode,200);
+ const [,badResponse]=await ownerPost('/owner/model',{...standard,key:badPrepare.key,
+  body:{...standard.body,input:badPrepare.input}});
+ const badJob=(await poll())[1].job;
+ const badAuth=badJob.referenceAuthorization;
+ fs.writeFileSync(badAuth.outputPath,standardBytes,{mode:0o600,flag:'wx'});
+ assert.equal((await tool('dot.report',{...scope,requestId:'standard-wrong-digest',api:{
+  kind:'completed',leaseId:badJob.leaseId,responseId:badResponse.id,
+  text:JSON.stringify({...standardResult,output_path:badAuth.outputPath,sha256:'0'.repeat(64)})}}))[0],200);
+ assert.equal((await status(badResponse.id))[0],422);
+ assert.equal((await ownerPost(endpoint,{action:'cancel',responseId:badResponse.id}))[0],200);
+ assert.equal(fs.existsSync(badAuth.sourcePath),false);
+ assert.equal(fs.existsSync(badAuth.outputPath),false);
+
  const [code,receipt]=await ownerPost(endpoint,request);
  assert.equal(code,202);
  assert.deepEqual(Object.keys(receipt).sort(),['id','status']);
@@ -108,7 +185,7 @@ try{
  await halt(); await start(true); await login();
  assert.equal((await status(orphan.id))[1].status,'cancelled');
  assert.equal((await status(id))[0],404);
- console.log('Studio HTTP fixture passed: opt-in, owner auth, exact lease, staged completion retry, private preview, exact approval, orphan cancellation.');
+ console.log('Studio HTTP fixture passed: one standard prompt, trusted scoped reference, exact output/digest, legacy rolling compatibility, owner auth, private preview, approval and cancellation.');
 }finally{
  await halt(); fs.rmSync(root,{recursive:true,force:true});
 }

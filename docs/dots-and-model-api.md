@@ -33,7 +33,7 @@ Bind a worker to its seat ID, numbered slot, generation and exact run grant. Rep
 
 The owner opts a seat in from the Dots sidebar. Existing seats default to Chat. An API seat leaves the chat composer and mobile list, but its personal history and unanswered question are preserved. An API worker becomes eligible only after its own poll, not from a successful toggle alone. Leaving API mode drains the current lease before restoring Chat. An explicit Close takes precedence. The API seat view shows a bounded, owner-only history of requests assigned to that seat and their replies, separate from the personal chat and unavailable to Mobile chat clients. Switching modes is **not** a model-context reset: this is an owner-only service, not a multitenant isolation boundary.
 
-The NeoX HTTPS gateway selects the exact alias and Dots response IDs; it passes only that operation over a protected loopback hop. Node owns admission and results. There is no public model registry change, extra tunnel, shared filesystem upload endpoint, or route from the generic public Model Service to Dots. For machine credentials and route isolation, see [Neo Personal sign-in](neo-personal-sign-in.md).
+The NeoX HTTPS gateway selects the exact alias and Dots response IDs; it passes only that operation over a protected loopback hop. The Rust Neos service owns admission and results. There is no public model registry change, extra tunnel, shared filesystem upload endpoint, or route from the generic public Model Service to Dots. For machine credentials and route isolation, see [Neo Personal sign-in](neo-personal-sign-in.md).
 
 1. **Submit.** The API accepts a bounded user-text payload and optional `Idempotency-Key`. The initial `202` is a durable admission, not evidence a model has run. The next eligible idle worker claims the oldest queued request; callers do not choose a seat or need to know anybody's ID. Busy online workers allow bounded queueing; no online API worker is `503`, saturation is `429`. An exact idempotency retry returns the existing response; a different input with the same key is rejected.
 2. **Claim.** A Chat poll gets the trusted `api-mode` instruction; the worker pauses the personal question and uses `api-poll` with the same grant. The lease binds the response ID to that worker/run/generation. Workers use explicit request input and continuation context, not the personal chat. When needed, they may use their existing Neo MCP tools with all ordinary tool permissions, confirmations and safety boundaries intact. The API accepts text; clients cannot register tools or give the worker new grants.
@@ -41,6 +41,21 @@ The NeoX HTTPS gateway selects the exact alias and Dots response IDs; it passes 
 4. **Continue.** Use `previous_response_id` to continue a completed reply or answer a question; the service supplies bounded prior turns. A question is `incomplete` with a Dots-specific `required_action`; no worker is held for the answer. The current queue and lease each have a five-minute limit, responses are retained for up to a day within finite capacity, and streaming and caller-defined function declarations are not part of this alias.
 
 See the [request example and worker wire protocol](../services/personal-seats/live/RESPONSES.md). Do not imply full OpenAI API compatibility, programmatic Dot spawning, gapless uptime, or isolation between unrelated clients.
+
+## Sprite Studio integration
+
+Studio's authenticated file preparation does not queue model work. The native
+gateway submits an ordinary `neo/dots` Responses body with one absolute-path
+prompt and an idempotency key. Neos vends a trusted per-job reference grant
+only for the matching server-prepared key and exact prompt. The grant is
+internal worker metadata, not a caller parameter or general permission to
+read paths. Ordinary API calls still cannot supply a grant.
+
+The worker returns standard JSON text identifying the PNG in its assigned
+private output path. The Studio file handler checks path, dimensions and
+digest before it returns an owner-only preview; approval is separate.
+The previous native app can still use its legacy dispatch during a coordinated
+upgrade. New Studio requests never use the legacy job envelope.
 
 ## Source, rollout and acceptance
 

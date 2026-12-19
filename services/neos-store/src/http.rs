@@ -60,7 +60,7 @@ fn body_cap(route: &str) -> usize {
     if matches!(route, "/owner/answer" | "/owner/steer") {
         14_050_000
     } else if route == "/owner/sprite-concepts" {
-        1_401_000
+        1_409_000
     } else {
         131072
     }
@@ -321,10 +321,19 @@ impl Backend {
                     Err(error) => convert(Err(error)),
                 }
             }
-            "/owner/model" => match api::model_request(&mut self.db, &body, now) {
-                Ok(pair) => pair,
-                Err(error) => convert(Err(error)),
-            },
+            "/owner/model" => {
+                #[cfg(unix)]
+                if let Some(studio) = &mut self.studio {
+                    return match studio.model(&mut self.db, &body, now) {
+                        Ok(pair) => pair,
+                        Err(error) => convert(Err(error)),
+                    };
+                }
+                match api::model_request(&mut self.db, &body, now) {
+                    Ok(pair) => pair,
+                    Err(error) => convert(Err(error)),
+                }
+            }
             "/private/tool" => {
                 let a = &body["arguments"];
                 if native

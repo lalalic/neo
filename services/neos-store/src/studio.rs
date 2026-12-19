@@ -10,9 +10,12 @@ use rusqlite::Connection;
 use serde_json::{json, Value};
 use std::{collections::HashMap, path::Path};
 
+mod standard;
+mod style;
+use standard::Prepared;
+
 type Result<T> = std::result::Result<T, WorkerError>;
 const MARKER: &str = "neo-sprite-openai-2d-staged-v1";
-
 struct Source {
     file: Stored,
     expires: i64,
@@ -28,6 +31,7 @@ struct Preview {
 
 pub struct Studio {
     files: StudioFiles,
+    prepared: HashMap<String, Prepared>,
     sources: HashMap<String, Source>,
     previews: HashMap<String, Preview>,
 }
@@ -56,10 +60,39 @@ impl Studio {
         at: i64,
     ) -> Result<(u16, Value)> {
         let count = body.as_object().map_or(0, |m| m.len());
-        if body["action"] == "generate" {
+        if matches!(body["action"].as_str(), Some("generate" | "prepare")) {
+            let prepared = body["action"] == "prepare";
+            if !prepared && count != 2
+                || prepared
+                    && body.as_object().is_some_and(|fields| {
+                        fields.keys().any(|key| {
+                            !matches!(
+                                key.as_str(),
+                                "action"
+                                    | "pngBase64"
+                                    | "requestKey"
+                                    | "visualStyle"
+                                    | "customStyle"
+                                    | "instructions"
+                            )
+                        })
+                    })
+            {
+                return Err(reject(422, "Invalid selected-photo request"));
+            }
+            let request_key = if let Some(value) = body.get("requestKey") {
+                Some(
+                    value
+                        .as_str()
+                        .filter(|s| standard::valid_request_key(s))
+                        .ok_or_else(|| reject(422, "Invalid selected-photo request key"))?,
+                )
+            } else {
+                None
+            };
             let data = body["pngBase64"]
                 .as_str()
-                .filter(|s| count == 2 && s.len() <= 1_398_104)
+                .filter(|s| s.len() <= 1_398_104)
                 .ok_or_else(|| reject(422, "Expected the selected still"))?;
             let png = STANDARD
                 .decode(data)
@@ -69,6 +102,13 @@ impl Studio {
                 || STANDARD.encode(&png) != data
             {
                 return Err(reject(422, "Invalid still"));
+            }
+            // The old installed NeoX may still request "generate" during
+            // staged rollout. The new client uses a file-only preparation
+            // and then the regular Responses route.
+            if body["action"] == "prepare" {
+                let prompt = standard::ClientPrompt::from_request(body)?;
+                return Ok((200, self.prepare(db, &png, request_key, prompt, at)?));
             }
             let r = self.queue(db, &png, at)?;
             return Ok((202, json!({"id":r["id"],"status":"queued"})));
@@ -101,6 +141,7 @@ impl Studio {
     pub fn new(root: &Path) -> Result<Self> {
         Ok(Self {
             files: StudioFiles::new(root)?,
+            prepared: HashMap::new(),
             sources: HashMap::new(),
             previews: HashMap::new(),
         })
@@ -108,15 +149,28 @@ impl Studio {
 
     pub fn reap(&mut self, db: &mut Connection, at: i64) -> Result<Vec<Value>> {
         let files = &self.files;
+        self.prepared.retain(|_, draft| {
+            let keep =
+                draft.source.expires > at && files.validated_source(&draft.source.file).is_ok();
+            if !keep {
+                let _ = files.remove_source(&draft.source.file);
+            }
+            keep
+        });
         let rows = api::sweep_studio(db, at, |id| {
             self.sources.get(id).is_some_and(|source| {
                 source.expires > at && files.validated_source(&source.file).is_ok()
             })
         })?;
         self.sources.retain(|id, entry| {
-            let keep = rows
-                .iter()
-                .any(|row| row["id"] == *id && !api::terminal(row));
+            let keep = rows.iter().any(|row| {
+                row["id"] == *id
+                    && (!api::terminal(row)
+                        || (!row["referenceAuthorization"].is_null()
+                            && row["status"] == "completed"
+                            && entry.expires > at
+                            && !self.previews.contains_key(id)))
+            });
             if !keep {
                 let _ = files.remove_source(&entry.file);
             }
@@ -134,10 +188,13 @@ impl Studio {
             }
             keep
         });
-        let mut paths: Vec<_> = self.sources.values().map(|x| x.file.path()).collect();
-        let outputs: Vec<_> = self
-            .sources
-            .values()
+        let active = || {
+            self.sources
+                .values()
+                .chain(self.prepared.values().map(|d| &d.source))
+        };
+        let mut paths: Vec<_> = active().map(|x| x.file.path()).collect();
+        let outputs: Vec<_> = active()
             .map(|x| files.output_path(&x.file))
             .collect::<crate::Result<_>>()?;
         paths.extend(outputs.iter().map(|x| x.as_path()));
@@ -146,9 +203,8 @@ impl Studio {
         Ok(rows)
     }
 
-    pub fn queue(&mut self, db: &mut Connection, png: &[u8], at: i64) -> Result<Value> {
-        self.reap(db, at)?;
-        let file = self.files.source(png).map_err(|error| match error {
+    fn selected_photo(&self, png: &[u8]) -> Result<Stored> {
+        self.files.source(png).map_err(|error| match error {
             crate::StoreError::Invalid(ref msg)
                 if msg == "expected one normalized 480 by 480 PNG" =>
             {
@@ -158,7 +214,12 @@ impl Studio {
                 reject(507, "Private Sprite photo area is at capacity")
             }
             _ => error.into(),
-        })?;
+        })
+    }
+
+    pub fn queue(&mut self, db: &mut Connection, png: &[u8], at: i64) -> Result<Value> {
+        self.reap(db, at)?;
+        let file = self.selected_photo(png)?;
         match api::queue_studio(db, at) {
             Ok(receipt) => {
                 let id = receipt["id"].as_str().expect("internal Studio identity");
@@ -255,6 +316,10 @@ impl Studio {
         if row["status"] != "completed" {
             return Ok(json!({"id":id,"status":row["status"]}));
         }
+        if !row["referenceAuthorization"].is_null() && !self.previews.contains_key(id) {
+            self.materialize_standard(id, row, at)?;
+            self.reap(db, at)?;
+        }
         let preview = self
             .previews
             .get(id)
@@ -275,6 +340,9 @@ impl Studio {
             return Err(reject(404, "No active Sprite photo request"));
         }
         api::model_request(db, &json!({"action":"cancel","id":id}), at)?;
+        if let Some(source) = self.sources.remove(id) {
+            self.files.remove_source(&source.file)?;
+        }
         self.reap(db, at)?;
         Ok(json!({"id":id,"status":"cancelled"}))
     }

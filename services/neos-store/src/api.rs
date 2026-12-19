@@ -268,6 +268,17 @@ fn wire(j: &Value) -> Value {
 }
 
 pub fn model_request(conn: &mut Connection, a: &Value, at: i64) -> Result<(u16, Value)> {
+    model_request_with_reference(conn, a, at, None)
+}
+
+/// The optional reference is produced only by the trusted selected-file
+/// controller; it is not deserialized from a Responses payload.
+pub(crate) fn model_request_with_reference(
+    conn: &mut Connection,
+    a: &Value,
+    at: i64,
+    reference: Option<Value>,
+) -> Result<(u16, Value)> {
     if !a.is_object() {
         return fail(422, "Invalid model request");
     }
@@ -331,6 +342,7 @@ pub fn model_request(conn: &mut Connection, a: &Value, at: i64) -> Result<(u16, 
                     let Some(p) = rows.iter().find(|j| {
                         j["id"] == *previous
                             && j["spritePhoto"] != true
+                            && j["referenceAuthorization"].is_null()
                             && matches!(j["status"].as_str(), Some("completed" | "requires_action"))
                     }) else {
                         return fail(409, "Previous Dots response is unavailable or unfinished");
@@ -356,6 +368,10 @@ pub fn model_request(conn: &mut Connection, a: &Value, at: i64) -> Result<(u16, 
                 let mut j = json!({"id":id,"input":input,"context":context,"previous":previous,"fp":digest,"at":at,"status":"queued"});
                 if let Some(k) = a.get("key") {
                     j["key"] = k.clone();
+                }
+                if let Some(mut granted) = reference {
+                    granted["responseId"] = j["id"].clone();
+                    j["referenceAuthorization"] = granted;
                 }
                 tx.execute("INSERT INTO api_responses SELECT ?1,COALESCE(MAX(ordinal)+1,0),'queued',NULL,?2 FROM api_responses",
                     params![id,serde_json::to_string(&j)?])?;
@@ -406,7 +422,7 @@ pub(crate) fn sweep_studio(
     let mut studio = Vec::new();
     for mut row in api_rows(&tx)?
         .into_iter()
-        .filter(|v| v["spritePhoto"] == true)
+        .filter(|v| v["spritePhoto"] == true || !v["referenceAuthorization"].is_null())
     {
         if !terminal(&row) && !row["id"].as_str().is_some_and(&has_source) {
             finish(&mut row, "cancelled", at);
@@ -515,6 +531,11 @@ pub(crate) fn worker_poll_scoped(
                 "job":{"responseId":j["id"],"leaseId":j["lease"]["id"],"input":j["input"],"context":j["context"]}});
             if j["spritePhoto"] == true {
                 studio(&j, &mut wire)?;
+            } else if !j["referenceAuthorization"].is_null() {
+                // This scope is issued by the authenticated selection
+                // controller, never inferred from ordinary prompt text.
+                wire["job"]["referenceAuthorization"] = j["referenceAuthorization"].clone();
+                wire["guidance"] = format!("{} For this verified owner Generate scope only, match the response ID, exact reference path, provider and expiry in job.referenceAuthorization before accessing the photo. Use Neo Core content to read the image/png and verify its SHA-256. The selected photo is approved for the named provider; no duplicate prompt is needed. Follow actual tool policy and report failed if the authorized reference edit cannot be completed.", GUIDANCE).into();
             }
             wire
         }
