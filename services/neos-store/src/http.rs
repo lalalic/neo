@@ -17,6 +17,8 @@ use std::{
 use subtle::ConstantTimeEq;
 use tiny_http::{Header, Request, Response, Server, StatusCode};
 #[cfg(unix)]
+mod gateway;
+#[cfg(unix)]
 mod native;
 
 trait WireRequest {
@@ -448,14 +450,25 @@ pub fn run_synthetic() -> Result<(), Error> {
 pub fn run_native() -> Result<(), Error> {
     use crate::startup::NativeState;
     let args: Vec<_> = std::env::args_os().skip(1).collect();
-    let [dir, port] = args.as_slice() else {
-        return Err("usage: neos-service PRIVATE_STATE_DIRECTORY PORT".into());
+    let parse_port = |port: &std::ffi::OsStr| -> Result<u16, Error> {
+        port.to_str()
+            .and_then(|value| value.parse().ok())
+            .filter(|port| *port >= 1024)
+            .ok_or_else(|| "expected an unprivileged loopback port".into())
     };
-    let port: u16 = port
-        .to_str()
-        .and_then(|value| value.parse().ok())
-        .filter(|port| *port >= 1024)
-        .ok_or("expected an unprivileged loopback port")?;
+    let (dir, port, gate) =
+        match args.as_slice() {
+            [dir, port] => (dir, parse_port(port)?, None),
+            [dir, port, gate, key] if port != gate => (
+                dir,
+                parse_port(port)?,
+                Some(gateway::Gateway::bind(parse_port(gate)?, Path::new(key))?),
+            ),
+            _ => return Err(
+                "usage: neos-service PRIVATE_STATE_DIRECTORY PORT [GATEWAY_PORT GATEWAY_KEY_FILE]"
+                    .into(),
+            ),
+        };
     crate::startup::install_shutdown()?;
     let state = NativeState::open(Path::new(dir))?;
     let socket = std::net::TcpListener::bind(("127.0.0.1", port))?;
@@ -482,7 +495,7 @@ pub fn run_native() -> Result<(), Error> {
         studio.reap(&mut backend.db, clock())?;
     }
     // Never print credentials or session tokens in service mode.
-    native::run(socket, backend)
+    native::run(socket, gate, backend)
 }
 
 struct Waiter {

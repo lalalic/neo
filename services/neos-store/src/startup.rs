@@ -74,7 +74,7 @@ impl Drop for WriterGuard {
         }
     }
 }
-fn key(path: &Path) -> Result<String> {
+pub(crate) fn private_hex_key(path: &Path, len: u64) -> Result<String> {
     let info = fs::symlink_metadata(path)?;
     if !info.is_file() || !private(&info) {
         return Err(bad("service requires existing owner-private keys"));
@@ -84,12 +84,12 @@ fn key(path: &Path) -> Result<String> {
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(path)?;
     let info = file.metadata()?;
-    if !info.is_file() || info.file_type().is_socket() || !private(&info) || info.len() != 48 {
+    if !info.is_file() || info.file_type().is_socket() || !private(&info) || info.len() != len {
         return Err(bad("service requires existing owner-private keys"));
     }
     let mut bytes = Vec::new();
-    file.take(49).read_to_end(&mut bytes)?;
-    if bytes.len() != 48
+    file.take(len + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != len
         || !bytes
             .iter()
             .all(|x| x.is_ascii_digit() || (b'a'..=b'f').contains(x))
@@ -113,8 +113,8 @@ impl NativeState {
         }
         let root = root.canonicalize()?;
         let guard = WriterGuard::acquire(&root)?;
-        let owner = key(&root.join("owner.key"))?;
-        let bridge = key(&root.join("bridge.key"))?;
+        let owner = private_hex_key(&root.join("owner.key"), 48)?;
+        let bridge = private_hex_key(&root.join("bridge.key"), 48)?;
         if owner == bridge {
             return Err(bad("owner and bridge keys must be distinct"));
         }

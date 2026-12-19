@@ -2,9 +2,11 @@
 
 `neos-service PRIVATE_STATE_DIRECTORY PORT` is the Neos backend. It serves
 the owner and worker APIs, Responses API state, and local browser assets.
-The exact-path Node adapter, MCP federation provider and shared browser
-assets remain in [Personal Seats](../personal-seats/live/). They do not
-maintain a separate state database.
+The same executable accepts optional `GATEWAY_PORT GATEWAY_KEY_FILE`
+arguments to serve NeoX’s existing exact-path upstream on a second loopback
+listener. There is no Node HTTP process. NeoX still owns central sign-in.
+The separate MCP stdio provider and browser assets are in
+[Personal Seats](../personal-seats/live/); they do not write state.
 
 The Rust listener binds IPv4 loopback. It requires an owner-private state
 directory with `neos.db`, `uploads/`, and distinct existing owner/bridge keys.

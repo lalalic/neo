@@ -11,7 +11,6 @@ import {once} from 'node:events';
 import {createInterface} from 'node:readline';
 import {startNativeBackend} from './qa-native-backend.mjs';
 import assert from 'node:assert/strict';
-import {codeStore} from './path-code.mjs';
 import {DatabaseSync} from 'node:sqlite';
 const d=await fs.mkdtemp(path.join(os.tmpdir(),'dots-path-test-')),priv=path.join(d,'priv'),state=path.join(d,'state');
 await fs.mkdir(priv,{mode:0o700});
@@ -29,36 +28,12 @@ try{
  await fs.mkdir(path.dirname(testSkill),{mode:0o700});
  await fs.writeFile(testSkill,'# Fixture skill\n',{mode:0o600});
  await fs.writeFile(skillCLI,`#!${process.execPath}\nif(process.argv.slice(2).join(' ')!=='skill list')process.exit(1);\nconsole.log(${JSON.stringify(JSON.stringify([{name:'design-fixture',path:testSkill,description:'Review the demo storyboard. This detail is not needed in the picker.'}]))});\n`,{mode:0o700});
- const rustFixture=process.env.NEO_DOTS_RUST_HTTP;
- if(process.env.NEO_DOTS_RUST_NATIVE){
-  p=await port();
-  ({db}=await startNativeBackend({parent:state,port:p,children,skillCLI}));
- }else if(rustFixture){
-  assert.ok(process.env.NEO_DOTS_RUST_STORE,'Rust importer path required');
-  await fs.mkdir(state,{mode:0o700});
-  const real=await fs.realpath(state);
-  const legacy=path.join(real,'fixture-history.json'), catalog=path.join(real,'synthetic-skills.json');
-  db=path.join(real,'synthetic-parity.db');
-  await fs.writeFile(legacy,JSON.stringify({version:2,seats:[]}),{mode:0o600});
-  await fs.writeFile(catalog,JSON.stringify([{name:'design-fixture',path:testSkill,description:'Review the demo storyboard. This detail is not needed in the picker.'}]),{mode:0o600});
-  execFileSync(process.env.NEO_DOTS_RUST_STORE,['import',legacy,db],{stdio:'ignore'});
-  const child=spawn(rustFixture,[db],{detached:true,stdio:['ignore','pipe','inherit'],env:{...process.env,NEOS_SYNTHETIC_CATALOG:catalog}});
-  children.push(child);
-  const reader=createInterface({input:child.stdout});
-  let ready;
-  try{ready=await Promise.race([once(reader,'line'),once(child,'exit').then(()=>{throw Error('Rust composer fixture exited early');})]);}
-  finally{reader.close();}
-  const proof=JSON.parse(ready[0]);
-  p=Number(new URL(proof.origin).port);
-  await fs.writeFile(path.join(state,'bridge.key'),proof.bridge,{mode:0o600});
-  await fs.writeFile(path.join(state,'owner.key'),proof.owner,{mode:0o600});
- }else{
-  throw Error('Set NEO_DOTS_RUST_NATIVE and NEO_DOTS_RUST_STORE to the isolated test binaries');
- }
+ p=await port();
+ const gatewayKey=path.join(priv,'gateway.key'), trust=randomBytes(32).toString('hex'), cap=randomBytes(32).toString('hex');
+ await fs.writeFile(gatewayKey,trust,{mode:0o600});
+ ({db}=await startNativeBackend({parent:state,port:p,children,skillCLI,gatewayPort:n,gatewayKey}));
  const master='http://127.0.0.1:'+p;
  await until(async()=> (await fetch(master+'/health')).ok);
- const code=codeStore(priv).mint();
- run(process.execPath,[source('./path-server.mjs'),priv,state,String(n),String(p)]);
  const bridge=await fs.readFile(path.join(state,'bridge.key'),'utf8');
  const seed=await fetch(master+'/private/register',{method:'POST',headers:{Authorization:'Dot '+bridge,'Content-Type':'application/json'},body:JSON.stringify({requestId:'safe-path-fixture',workers:Array.from({length:5},(_,i)=>({label:'Fixture '+(i+1),worker:'/root/path_fixture_'+i}))})});
  assert.equal(seed.status,200);
@@ -101,6 +76,7 @@ try{
  for(let i=0;i<20;i++)await bridgeCall('dot.report',{seatId,runId,requestId:'working-'+i,text:'Fixture report '+i+' '+('Long enough for transcript scrolling. '.repeat(10))});
  const sample=path.join(d,'qa-file.txt'),discard=path.join(d,'discard-file.txt');
  const sampleBytes=Buffer.alloc(2*1024*1024,65);await fs.writeFile(sample,sampleBytes,{mode:0o600});await fs.writeFile(discard,'remove me',{mode:0o600});
+ let signedIn=true;
  front=https.createServer({key:await fs.readFile(key),cert:await fs.readFile(cert)},(req,res)=>{
   paths.push(req.url);
   if(req.url==='/link-target'){
@@ -119,7 +95,23 @@ try{
       proof.done=true;
    })();</script>`);
   }
-  const proxy=http.request({host:'127.0.0.1',port:n,path:req.url,method:req.method,headers:{...req.headers,host:hostname}},r=>{
+  const deny=(status,headers={})=>{res.writeHead(status,headers);res.end('{}');};
+  const isPage=req.url==='/dots', headers=req.headers;
+  const cors={'Access-Control-Allow-Origin':'null','Vary':'Origin'};
+  if(req.url==='/personal/login'){res.writeHead(200,{'Content-Type':'text/html'});return res.end('<h1>Fixture personal sign-in</h1>');}
+  if(isPage) {
+   if(headers['sec-fetch-mode']!=='navigate'||headers['sec-fetch-dest']!=='document')return deny(403);
+   if(!signedIn){res.writeHead(303,{Location:'/personal/login'});return res.end();}
+  } else {
+   if(headers.origin!=='null')return deny(403);
+   if(req.method!=='OPTIONS'&&(!signedIn||headers.authorization!=='Seat '+cap))return deny(401,cors);
+   if(req.url==='/dots/api/logout'){
+    if(req.method==='OPTIONS')return deny(204,{...cors,'Access-Control-Allow-Methods':'POST','Access-Control-Allow-Headers':'authorization, content-type'});
+    signedIn=false;return deny(200,cors);
+   }
+  }
+  const proxy=http.request({host:'127.0.0.1',port:n,path:req.url,method:req.method,
+   headers:{...req.headers,host:hostname,'X-Neo-Personal-Gateway':trust,...(isPage?{'X-Neo-Dots-Capability':cap}:{})}},r=>{
    const headers={...r.headers}; // Fixture TLS uses an ephemeral port, production uses 443.
    if(headers['content-security-policy'])headers['content-security-policy']=headers['content-security-policy'].replace('connect-src https://'+hostname,'connect-src https://'+hostname+':'+front.address().port);
    res.writeHead(r.statusCode,headers);r.pipe(res);
@@ -137,10 +129,9 @@ try{
  const cdp=(method,params={})=>new Promise(r=>{const id=++seq;queue.set(id,r);ws.send(JSON.stringify({id,method,params}));});
  const js=async expression=>(await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result?.result?.value;
  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
- await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
+ await until(()=>js("document.readyState==='complete'&&!!document.querySelector('meta[name=neo-dots-capability]')"));
  assert.equal(await js('window.origin'),'null');
  assert.equal(await js("(async()=>{try{return (await fetch('/dots/api/state',{credentials:'omit'})).status}catch{return 'failed'}})()"),401);
- await js("document.querySelector('#key').value="+JSON.stringify(code)+";document.querySelector('#login-form').requestSubmit();true");
  await until(()=>js("document.querySelectorAll('#seats button.seat').length===5"));
  assert.equal(await js("document.documentElement.lang==='zh-CN'&&document.querySelector('.neo-agents-header h1').textContent==='Neos'&&!document.querySelector('#count')&&document.querySelector('.neo-agents-header [role=switch]').getAttribute('aria-checked')==='true'&&document.querySelector('#lock svg')&&document.querySelector('#lock').getAttribute('aria-label')==='退出登录'"),true);
  await js("document.querySelector('.neo-agents-header [role=switch]').click()");
@@ -440,11 +431,11 @@ try{
  const closed=await geometry();assert.equal(closed.height,mobile.height);assert.ok(closed.left&&closed.right);
  const oldSession=await js("session");
  await js("document.querySelector('.sidebar #lock').click()");
- await until(()=>js("!document.querySelector('#login').hidden"));
- const loggedOutStatus=await js("(async()=> (await fetch('/dots/api/state',{credentials:'omit',headers:{Authorization:'Seat '+"+JSON.stringify(oldSession)+"}})).status)()");
- assert.equal(loggedOutStatus,401);
- await cdp('Page.reload',{});await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
- assert.equal(await js("session"),'');
+ await until(()=>js("location.pathname==='/personal/login'"));
+ const rejected=await fetch('http://127.0.0.1:'+n+'/dots/api/state',{headers:{Origin:'null',Authorization:'Seat '+oldSession}});
+ assert.equal(rejected.status,401);
+ await cdp('Page.navigate',{url:base+'/dots'});
+ await until(()=>js("location.pathname==='/personal/login'"));
  await cdp('Page.navigate',{url:master+'/'});
  await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')&&location.protocol==='http:'&&typeof renderDotsMessage==='function'"));
  await js("document.querySelector('#key').value="+JSON.stringify(localKey)+";document.querySelector('#login-form').requestSubmit();true");
@@ -476,10 +467,8 @@ try{
  assert.equal(await js("!document.querySelector('#confirm-delete').hidden"),true);
  await js("document.querySelector('#cancel-delete').click()");
  assert.equal((await ledger()).messages.length>0,true);
+ signedIn=true;
  await cdp('Page.navigate',{url:base+'/dots'});
- await until(()=>js("document.readyState==='complete'&&!!document.querySelector('#key')"));
- const again=codeStore(priv).mint();
- await js("document.querySelector('#key').value="+JSON.stringify(again)+";document.querySelector('#login-form').requestSubmit();true");
  await until(()=>js("document.querySelectorAll('#archived-seats .archive-delete').length===1"));
  await js("document.querySelector('#archive').open=true;document.querySelector('#archived-seats .archive-delete').click();document.querySelector('#delete-archived').click()");
  await until(()=>js("document.querySelector('#archive').hidden"));
