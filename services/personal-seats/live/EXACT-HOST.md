@@ -1,47 +1,17 @@
-# Exact-host Dots (staged; replaces the separate-host proposal)
+# Exact-host Neos
 
-The page stays at `https://my.neo.qili2.com/dots`. It is a sandboxed
-top-level document with an opaque browser origin, no credentials in its HTML,
-no persistent browser storage, and framing/opener isolation. It sends only
-credentialless requests (browser cookies omitted), using a memory-only
-authorization bearer. The loopback adapter rejects ambient cookies as proof
-of identity, plain same-origin requests, all other paths and null-Origin
-calls without the explicit bearer. CORS permits only null for exact API
-routes because the sandboxed page is opaque; null itself is not identity.
-The browser session lasts 15 minutes and requires sign-in after a tab reload.
-No remote credential is persisted in the browser. A global bounded limiter
-ignores client-supplied IP headers. New codes do not end existing sessions.
+The protected page remains at https://my.neo.qili2.com/dots. NeoX owns
+central sign-in, browser capabilities, sign-out, and mobile/model
+authorization. It forwards only approved requests to the dedicated
+Neos loopback ingress. The Rust service embeds the opaque browser page,
+pins script/style hashes, and accepts only the existing exact browser,
+mobile and machine paths with the private gateway credential. It does
+not issue sign-in codes or use the central cookie. File Server routes and
+public access are unaffected.
 
-Run `path-server.mjs PRIVATE_CODE_DIR PRIVATE_DOTS_STATE ADAPTER_PORT 8982`
-on Neo Master. Keep both private directories owner-only and outside public
-mounts. Run `node path-code.mjs PRIVATE_CODE_DIR` directly in a local owner
-terminal. Enter its six-digit code only at the exact Dots HTTPS page within
-two minutes. It is invalidated by redemption, a newer code, or five failed
-attempts. Only a keyed verifier and expiry/counter are stored, with a separate
-0600 key file. Never deliver a code through chat, a URL, a public file, or a
-dashboard integration. Existing localhost 8982 keeps its existing owner login.
-If a process is forcibly killed during the brief code transaction, the lock
-fails closed. The owner may remove the empty .code-lock directory only once
-no mint/redeem process can be running, then mint a new code.
-
-Publication requires reviewing the live origin's Service Worker scripts,
-allowed scope headers, public response routes, and intended browser profiles.
-An already-installed origin-wide service worker or HTML-transforming edge
-feature is incompatible with the isolation assumption; use a clean browser
-profile for initial owner verification and do not delete users' data to
-clear existing registrations. Route only exact `/dots` and the enumerated
-`/dots/api/` actions upstream, with no rewrites of the remaining File Server
-or Neo routes, no caching and no removal of security headers. Verify the
-public TLS path and malicious-sibling read/write/frame behavior after the
-owner-authorized isolated route is staged, before relying on it with real
-chats. Keep a copy of existing routing; rollback only the added path rules
-and private adapter. No production routes modified by this branch.
-
-`qa-same-host.mjs` demonstrates the shared-origin cookie failure and the
-alternative File Server sandbox limitations. `qa-path-server.mjs` exercises
-the exact-path design in real Chromium over fixture TLS, proving a private
-action, global rate limiting, one-time code consumption, refresh, and hostile sibling denial. Tests use no
-owner account, authorizations, or production state.
+See the [Neos service guide](../../neos-store/README.md) for native process
+arguments and browser/NeoX verification. The old Node HTTP adapter and
+its standalone remote sign-in are not part of the runtime.
 
 ## Composer and attachments
 
@@ -69,7 +39,9 @@ on Neo Master, not another node or the public File Server. Treat contents as
 user-uploaded data, not executable code or trusted instructions. Read files
 before expiry; the server sweeps on startup and once per minute.
 
-Run `node qa-compose-chromium.mjs` on a Mac with Google Chrome to verify
+With the Rust fixture binaries configured as described in the
+[Neos service guide](../../neos-store/README.md), run `node qa-compose-chromium.mjs`
+on a Mac with Google Chrome to verify
 keyboard, state races, attachments and hostile sibling isolation with an
 ephemeral fixture away from the owner profile. For rollout, install matching
 local backend/browser assets and HTTPS adapter; they share the same POST
@@ -120,20 +92,3 @@ Status is shown by a colored marker with a textual accessibility label.
 Retry identical title content with the same request ID; a conflicting change
 requires a fresh ID. Deploy the updated supervised Dots provider along with
 the app and protected adapter so clients see the new tool declaration.
-
-## Neo Personal Gateway mode
-
-The loopback adapter optionally accepts a fifth argument, the absolute
-path to its private 0600 trusted-gateway key. In that mode it refuses direct
-browser or unauthenticated requests; NeoY owns the site session, checks
-the app-scoped capability, and supplies the trusted local bridge header.
-The adapter inserts only the Dots-scoped capability (not the central cookie
-or MCP credential) into its opaque view. The local owner UI on 8982 and
-the old remote mode are unchanged until an explicitly coordinated rollout.
-Central mode has no Dots-specific login screen, cookie, or expiry.
-
-Run node qa-central-adapter.mjs for the Chrome fixture; it uses a synthetic
-ingress unless invoked by the native NeoX HTTP test with matching settings.
-Combined rollout requires the native authority, owner-reviewed file policy,
-and the private Markcut compatibility gate documented in NeoX. Do not
-redirect production traffic using this adapter patch alone.

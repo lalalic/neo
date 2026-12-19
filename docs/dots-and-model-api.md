@@ -44,7 +44,7 @@ See the [request example and worker wire protocol](../services/personal-seats/li
 
 ## Source, rollout and acceptance
 
-- **Neo:** [Dots service](../services/personal-seats/live/) owns Node server/state, exact-path adapter, federation provider, browser UI, Responses state machine and tests. [Models README](../services/models/README.md) describes the rest of the model service.
+- **Neo:** [Rust Neos service](../services/neos-store/) owns SQLite state, the exact-path gateway, worker operations, and the Responses state machine. [Personal Seats](../services/personal-seats/live/) contains the federation provider, browser UI, and browser tests. [Models README](../services/models/README.md) describes the rest of the model service.
 - **NeoX:** the signed Neo.app gateway owns the public HTTPS routes and exact auth checks; the mobile client owns the paired REST bridge, destination picker and on-device UI. Keep both repository releases compatible.
 - Private state is owned by the Dots backend at `~/.neo/data/app/dots`, not a public or shared media mount. A storage move must preserve grants, session and provider links, existing attachment expiry, and only rewrite exact typed attachment paths, not user message text.
 - Stage a versioned service release and verify its private state and provider bindings. Wait for active work before restarting. Back up service definitions; never restore an old ledger over new user messages. Update the stable federated provider with matching schemas; verify the gateway, local services and all five seat identities before removing the temporary worktree.
