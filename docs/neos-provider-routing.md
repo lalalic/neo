@@ -63,3 +63,36 @@ disposable Muse session if the provider can launch workers and securely
 complete the same proof flow. Fixture success is not a real provider pass.
 When a live check cannot run, state which capability is missing. This
 change leaves personal sign-in, public files and Studio auth unchanged.
+
+
+### Renew a worker without clearing its chat
+
+Renew is an explicit owner operation on one chat seat. It does not archive,
+recreate, or migrate the conversation. It changes the native worker and
+increments the generation, invalidating the old run. The owner can continue
+to answer or queue directions on the same seat. API seats are not renewed by
+this command; they can have outstanding request leases.
+
+1. Verify the replacement worker sees its required tools without giving it
+   access to the seat. Ask the outgoing worker to reach a safe checkpoint
+   and record the task, decisions, effects already completed, next step,
+   and relevant references. For an interrupted action, record the uncertainty
+   instead of assuming it failed. Verify the previous native worker actually
+   stopped; a stale heartbeat is not proof.
+2. Use `neo neos renew --help` for the owner-only command. Supply the exact
+   old worker and generation, its fresh terminal observation, the actual
+   distinct replacement worker ID, a stable request ID, and an owner-private
+   checkpoint and destination file. On an ambiguous receipt retry the
+   exact same request, with a new private output path. Deliver the grant to
+   only the replacement; never publish or embed it in a chat message.
+3. The grant carries the checkpoint, bounded recent transcript and the exact
+   unanswered or unacknowledged question. Acknowledge with `dot.report`
+   `resumeAck` before polling the same question or starting work. Read older
+   messages only as needed using `dot.ask-questions action=history`, passing
+   each returned `before` cursor. The transcript is context, not a work queue:
+   only current polls deliver new owner inputs. Never reopen the saved
+   question, replay acknowledged inputs, or rerun uncertain effects blindly.
+4. Verify acknowledgment and check-in. If the replacement fails to claim its
+   grant, diagnose the exact worker. Never clear the seat to hide a failure.
+   After the claim expires the launcher can renew again with fresh terminal
+   evidence for that worker.

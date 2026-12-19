@@ -23,7 +23,7 @@ async function request(route,body){
   body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(['answer','steer'].includes(route)?90000:5000)});
  const value=await f.json();
  if(f.status===401&&route!=='login')clear();
- if(!f.ok)throw Error(words(value.error));
+ if(!f.ok)throw Object.assign(Error(words(value.error)),{status:f.status});
  return value;
 }
 const make=(name,text)=>{const e=document.createElement(name);if(text!==undefined)e.textContent=text;return e;};
@@ -314,17 +314,26 @@ function submitDraft(queue){
   try{
   const attachments=await Promise.all(picked.map(encodeFile));
   if(sel()?.id!==s.id||modeOf(sel())!==mode||d.rid!==rid)throw Error(words('Draft changed. Review it before sending.'));
-  const common={composer:1,seatId:s.id,slot:s.slot,generation:s.generation,attachments};
-  try{
-   if(mode==='steer'||queue)await request('steer',{...common,requestId:rid,text,...(queue?{forQuestionId:mode.slice(7)}:{})});
-   else {
-    const questionId=mode.slice(7),result=await request('answer',{...common,questionId,answer:text});
-    const current=sel();
-    if(result.answered&&current?.id===s.id&&current.generation===s.generation&&current.pending?.id===questionId){
-     current.pending=null;current.canSteer=result.canSteer===true;
-    }
+  const questionId=mode.startsWith('answer:')?mode.slice(7):null;
+  const post=async generation=>{
+   const common={composer:1,seatId:s.id,slot:s.slot,generation,attachments};
+   if(mode==='steer'||queue)return request('steer',{...common,requestId:rid,text,...(queue?{forQuestionId:questionId}:{})});
+   const result=await request('answer',{...common,questionId,answer:text});
+   const current=sel();
+   if(result.answered&&current?.id===s.id&&current.generation===generation&&current.pending?.id===questionId){
+    current.pending=null;current.canSteer=result.canSteer===true;
    }
-  }catch(err){await refresh().catch(()=>{});throw err;}
+  };
+  try{await post(s.generation);}
+  catch(err){
+   await refresh().catch(()=>{});
+   const current=sel();
+   // A confirmed conflict can be retried only for the same conversation and
+   // composer mode. Clear changes the conversation ID; network errors never retry.
+   if(err.status!==409||current?.id!==s.id||current.slot!==s.slot||
+    current.generation<=s.generation||modeOf(current)!==mode||d.rid!==rid)throw err;
+   await post(current.generation);
+  }
   sendFeedback.set(s.id,'saved');paintProgress(sel());
   if(sel()?.id===s.id)jumpSeat=s.id;
   if(d.rid===rid){drafts.delete(s.id);if(sel()?.id===s.id)drawComposer(sel());}

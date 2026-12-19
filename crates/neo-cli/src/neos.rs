@@ -14,7 +14,8 @@ const HELP:&str="Usage:
   neo neos list [--provider dot|muse] [--json]
   neo neos target --provider dot|muse --count N
   neo neos bind --seat dot.1 --worker ID --proof-file PRIVATE_ABSOLUTE_PATH [--replace-generation N]
-  neo neos recover|confirm-close --seat dot.1 --worker ID --generation N --status completed|failed|cancelled --observed-at EPOCH_MS --request-id ID [--grant-file PRIVATE_ABSOLUTE_PATH]\n  All commands accept --state PRIVATE_STATE_DIRECTORY and --port LOOPBACK_PORT.
+  neo neos recover|confirm-close --seat dot.1 --worker ID --generation N --status completed|failed|cancelled --observed-at EPOCH_MS --request-id ID [--grant-file PRIVATE_ABSOLUTE_PATH]\n  neo neos renew --seat dot.1 --worker NEW_ID --previous-worker OLD_ID --generation N --status completed|failed|cancelled --observed-at EPOCH_MS --request-id ID --checkpoint-file PRIVATE_ABSOLUTE_PATH --grant-file PRIVATE_ABSOLUTE_PATH
+  All commands accept --state PRIVATE_STATE_DIRECTORY and --port LOOPBACK_PORT.
   Bind writes the proof only to the specified owner-private file; deliver it only to the exact bound worker.";
 
 #[cfg(unix)]
@@ -91,6 +92,17 @@ pub fn run(args: &[String]) -> Result<String, String> {
         "list" => &["--provider"][..],
         "target" => &["--provider", "--count"][..],
         "bind" => &["--seat", "--worker", "--proof-file", "--replace-generation"][..],
+        "renew" => &[
+            "--seat",
+            "--worker",
+            "--previous-worker",
+            "--generation",
+            "--status",
+            "--observed-at",
+            "--request-id",
+            "--checkpoint-file",
+            "--grant-file",
+        ][..],
         "recover" | "confirm-close" => &[
             "--seat",
             "--worker",
@@ -188,8 +200,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
         "target" => {
             json!({"action":"target","provider":required("--provider")?,"count":required("--count")?.parse::<u16>().map_err(|_|"Invalid count")?})
         }
-        "recover" | "confirm-close" => {
-            if command == "recover" {
+        "recover" | "confirm-close" | "renew" => {
+            if matches!(command, "recover" | "renew") {
                 let path = Path::new(required("--grant-file")?);
                 private_destination(path)?;
                 if path.exists() {
@@ -198,10 +210,36 @@ pub fn run(args: &[String]) -> Result<String, String> {
             } else if flags.contains_key("--grant-file") {
                 return Err("Only recovery returns a grant".into());
             }
-            json!({"action":command,"seatId":required("--seat")?,"workerId":required("--worker")?,
+            let mut body = json!({"action":command,"seatId":required("--seat")?,"workerId":required("--worker")?,
                 "generation":required("--generation")?.parse::<u64>().map_err(|_|"Invalid generation")?,
                 "observedAt":required("--observed-at")?.parse::<u64>().map_err(|_|"Invalid observation time")?,
-                "nativeStatus":required("--status")?,"requestId":required("--request-id")?})
+                "nativeStatus":required("--status")?,"requestId":required("--request-id")?});
+            if command == "renew" {
+                let path = Path::new(required("--checkpoint-file")?);
+                private_destination(path)?;
+                let file = OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                    .open(path)
+                    .map_err(|_| "Could not open private checkpoint")?;
+                let m = file
+                    .metadata()
+                    .map_err(|_| "Could not inspect private checkpoint")?;
+                if !m.is_file()
+                    || m.uid() != unsafe { libc::geteuid() }
+                    || m.mode() & 0o077 != 0
+                    || !(1..=8192).contains(&m.len())
+                {
+                    return Err("Expected a private checkpoint of at most 8192 bytes".into());
+                }
+                let mut checkpoint = String::new();
+                file.take(8193)
+                    .read_to_string(&mut checkpoint)
+                    .map_err(|_| "Unreadable private checkpoint")?;
+                body["checkpoint"] = json!(checkpoint);
+                body["previousWorkerId"] = json!(required("--previous-worker")?);
+            }
+            body
         }
         _ => {
             let seat = required("--seat")?;
@@ -238,7 +276,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
             out["error"].as_str().unwrap_or("unknown error")
         ));
     }
-    if command == "recover" {
+    if matches!(command, "recover" | "renew") {
         let grant = out
             .get_mut("grant")
             .map(Value::take)

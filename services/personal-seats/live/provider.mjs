@@ -47,8 +47,8 @@ export const tools=[
   ready:object({...tuple,replaceSeatId:properties.seatId,replacesGeneration:tuple.generation,worker:{type:'string',maxLength:240,pattern:'^[A-Za-z0-9_./:-]+$'}}),
   resumeAck:object({resumeId:properties.seatId,slot:tuple.slot,generation:tuple.generation,worker:{type:'string',maxLength:240,pattern:'^[A-Za-z0-9_./:-]+$'}})
  },[],reportVariants),
- declaration('dot.ask-questions','Ask one question in this seat and wait for the authenticated owner answer or Close. The same MCP call returns the result. Use a stable request ID to reconcile after disconnection. For first open use the provider-qualified slot and its private binding proof; subsequent calls use returned seatId and runId.',{
-  action:{type:'string',enum:['open','poll','ack','steer-poll','steer-ack','api-poll']},steerId:properties.seatId,steerIds:{type:"array",items:properties.seatId,maxItems:500},questionId:properties.seatId,question:{type:'string',minLength:1,maxLength:2400},waitMs:{type:'integer',minimum:1000,maximum:120000,deprecated:true}},[]),
+ declaration('dot.ask-questions','Ask one question in this seat and wait for the authenticated owner answer or Close. The same MCP call returns the result. Use a stable request ID to reconcile after disconnection. Renewed workers can use history with a before cursor from their private grant. For first open use the provider-qualified slot and its private binding proof; subsequent calls use returned seatId and runId.',{
+  action:{type:'string',enum:['open','poll','ack','steer-poll','steer-ack','api-poll','history']},before:{type:"integer",minimum:1},steerId:properties.seatId,steerIds:{type:"array",items:properties.seatId,maxItems:500},questionId:properties.seatId,question:{type:'string',minLength:1,maxLength:2400},waitMs:{type:'integer',minimum:1000,maximum:120000,deprecated:true}},[]),
 ];
 const pending=new Map();
 const write=o=>process.stdout.write(JSON.stringify(o)+'\n');

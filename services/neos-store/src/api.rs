@@ -658,6 +658,7 @@ pub fn switch_mode(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     if a["slot"] != x["slot"]
         || a["generation"] != x["generation"]
         || !x["close"].is_null()
+        || (x["resume"]["kind"] == "renew" && x["resume"]["phase"] == "claimed")
         || !matches!(
             x["state"].as_str(),
             Some("waiting" | "working" | "starting" | "disconnected")

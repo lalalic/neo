@@ -188,6 +188,15 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     match a["action"].as_str() {
         Some("list") => return list(db, a, at),
         Some("recover" | "confirm-close") => return lifecycle_action(db, a, at),
+        Some("renew") => {
+            let (_, slot) = alias(a["seatId"].as_str().unwrap_or(""))
+                .ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
+            let row = seat_rows(db)?
+                .into_iter()
+                .find(|s| s["slot"] == slot)
+                .ok_or(WorkerError::Reject(404, "Seat not found"))?;
+            return crate::lifecycle::renew(db, a, &row["id"], at);
+        }
         Some("target") => {
             if !shape(a, &["action", "provider", "count"], &[]) {
                 return reject(422, "Invalid target fields");
