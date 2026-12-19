@@ -367,6 +367,20 @@ try{
  assert.equal(later.steer.text,'Later correction');
  await ask('steer-ack',{requestId:'continue-later-ack',steerId:later.steer.id});
  console.log('PASS: right-edge delete, pending-question direction queue, confirmed continuation, frozen steer order and exact acknowledgement');
+ if(process.env.NEO_DOTS_RUST_NATIVE){
+  await until(()=>js("document.body.getAttribute('aria-busy')==='false'&&document.querySelector('#send-button').getAttribute('aria-label')==='Send direction'"));
+  await focus();await cdp('Input.insertText',{text:'Steer wins over next ask'});await enter();
+  await until(()=>js("document.querySelector('#steer-list').textContent.includes('Steer wins over next ask')"));
+  const first=await ask('open',{requestId:'steer-first-test',question:'This question must never show'});
+  assert.equal(first.steerReady,true);
+  const gotFirst=await ask('poll',{requestId:'steer-first-poll',questionId:first.questionId});
+  assert.equal(gotFirst.continuation,'steer');
+  assert.deepEqual(gotFirst.steers.map(s=>s.text),['Steer wins over next ask']);
+  await ask('ack',{requestId:'steer-first-ack',questionId:first.questionId,steerIds:gotFirst.steers.map(s=>s.id)});
+  await until(()=>js("!document.querySelector('#steer-list').textContent.includes('Steer wins over next ask') && document.querySelector('#transcript').textContent.includes('Steer wins over next ask')"));
+  assert.equal(await js("!document.querySelector('#transcript').textContent.includes('This question must never show')"),true);
+  console.log('PASS: browser steer is delivered before new ask; no click, answer, or synthetic question bubble');
+ }
  await until(()=>js("document.body.getAttribute('aria-busy')==='false' && document.querySelector('#send-button').getAttribute('aria-label')==='Send direction'"));
  await focus();await cdp('Input.insertText',{text:'/'});
  await until(()=>js("!document.querySelector('#skill-menu').hidden && document.querySelector('#skill-menu [role=option] strong')?.textContent==='/design-fixture' && document.querySelector('#skill-menu [role=option] .skill-summary')?.textContent==='Review the demo storyboard.'"));

@@ -703,6 +703,95 @@ mod tests {
     }
 
     #[test]
+    fn queued_steer_precedes_question_without_fake_chat_bubbles() {
+        let seat = "a".repeat(48);
+        let run = "b".repeat(48);
+        let first = "1".repeat(48);
+        let second = "2".repeat(48);
+        let removed = "3".repeat(48);
+        let fixture = json!({"version":2,"seats":[{"id":seat,"source":"dot-worker","mode":"chat",
+            "slot":3,"generation":2,"state":"working","pending":null,"messages":[],"questions":[],
+            "steers":[{"id":first,"text":"first","recordedAt":10},{"id":removed,"text":"removed","removedAt":11},
+                      {"id":second,"text":"second","workerText":"expanded","files":[{"name":"sample.txt"}],"recordedAt":12}],
+            "run":{"id":run,"worker":"/root/fixture","durable":true}}]});
+        let mut c = Connection::open_in_memory().unwrap();
+        build(&mut c, &snapshot(&fixture)).unwrap();
+        let ask = json!({"action":"open","seatId":seat,"runId":run,"requestId":"ask","question":"Should I ask this?"});
+        let opened = worker::open_question(&mut c, &ask, 50).unwrap();
+        assert_eq!(opened["steerReady"], true);
+        assert_eq!(opened["status"], "pending");
+        assert_eq!(opened["pollAfterMs"], 0);
+        assert_eq!(opened, worker::open_question(&mut c, &ask, 51).unwrap());
+        let before = restore(&c).unwrap();
+        assert_eq!(before["seats"][0]["state"], "working");
+        assert_eq!(before["seats"][0]["messages"], json!([]));
+        let q = opened["questionId"].clone();
+        let poll =
+            json!({"action":"poll","seatId":seat,"runId":run,"requestId":"poll","questionId":q});
+        let batch = worker::poll_question(&mut c, &poll, 52).unwrap();
+        assert_eq!(batch["continuation"], "steer");
+        assert_eq!(batch["status"], "answered");
+        assert_eq!(
+            batch["steers"],
+            json!([{"id":first,"text":"first"},{"id":second,"text":"expanded","files":[{"name":"sample.txt"}]}])
+        );
+        assert_eq!(batch, worker::poll_question(&mut c, &poll, 53).unwrap());
+        let mut next = ask;
+        next["requestId"] = "different".into();
+        assert!(worker::open_question(&mut c, &next, 54).is_err());
+        let mut ack = json!({"action":"ack","seatId":seat,"runId":run,"requestId":"ack","questionId":q,"steerIds":[second,first]});
+        assert!(worker::poll_question(&mut c, &ack, 55).is_err());
+        ack["steerIds"] = json!([first, second]);
+        let done = worker::poll_question(&mut c, &ack, 56).unwrap();
+        assert_eq!(done["status"], "acknowledged");
+        assert_eq!(
+            worker::poll_question(&mut c, &ack, 57).unwrap()["receiptId"],
+            done["receiptId"]
+        );
+        assert_eq!(restore(&c).unwrap()["seats"][0]["messages"], json!([]));
+        let shown = worker::open_question(&mut c, &next, 58).unwrap();
+        assert_eq!(shown["status"], "pending");
+        assert!(shown["steerReady"].is_null());
+        assert_eq!(
+            restore(&c).unwrap()["seats"][0]["messages"]
+                .as_array()
+                .unwrap()
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn existing_wait_autodelivers_only_steers_from_before_ask() {
+        let seat = "a".repeat(48);
+        let run = "b".repeat(48);
+        let qid = "c".repeat(48);
+        let early = "1".repeat(48);
+        let explicit = "2".repeat(48);
+        let equal = "3".repeat(48);
+        let q =
+            json!({"id":qid,"requestId":"ask","openedAt":100,"status":"waiting","polling":true});
+        let fixture = json!({"version":2,"seats":[{"id":seat,"source":"dot-worker","mode":"chat",
+            "slot":3,"generation":2,"state":"waiting","pending":q,"messages":[],"questions":[q],
+            "steers":[{"id":early,"text":"early","recordedAt":99},
+                      {"id":explicit,"text":"queue explicitly","recordedAt":98,"forQuestionId":qid},
+                      {"id":equal,"text":"equal","recordedAt":100}],
+            "run":{"id":run,"worker":"/root/fixture","durable":true}}]});
+        let mut c = Connection::open_in_memory().unwrap();
+        build(&mut c, &snapshot(&fixture)).unwrap();
+        let poll =
+            json!({"action":"poll","seatId":seat,"runId":run,"requestId":"poll","questionId":qid});
+        let out = worker::poll_question(&mut c, &poll, 110).unwrap();
+        assert_eq!(out["continuation"], "steer");
+        assert_eq!(out["steers"], json!([{"id":early,"text":"early"}]));
+        let saved = restore(&c).unwrap();
+        assert_eq!(saved["seats"][0]["pending"]["id"], qid);
+        assert!(saved["seats"][0]["steers"][1]["deliveredAt"].is_null());
+        assert!(saved["seats"][0]["steers"][2]["deliveredAt"].is_null());
+        assert_eq!(saved["seats"][0]["messages"], json!([]));
+    }
+
+    #[test]
     fn polls_freezes_and_acknowledges_exact_batch() {
         let seat = "a".repeat(48);
         let run = "b".repeat(48);
