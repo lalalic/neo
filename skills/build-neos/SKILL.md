@@ -91,7 +91,10 @@ own workers; the shared service stores bindings, conversations and leases.
 ## Shared worker loop
 
 Only dot.report and dot.ask-questions are needed. Open one durable question
-and short-poll its exact ID. Process queued directions before answers and
+and short-poll its exact ID. If open says `steerReady`, poll immediately.
+A poll with `continuation: steer` sends pre-queued directions. Its answer
+text is a service notice, not an owner answer or approval. Handle them, then
+ask again only if an answer is still needed. Process directions before answers and
 ACK the exact batch once. While working, check for new directions at
 safe checkpoints. Use dot.report for visible progress, results and optional
 short title; raw final text is not a report. Ask for the next task, and

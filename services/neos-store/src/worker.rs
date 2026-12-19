@@ -133,11 +133,18 @@ pub(crate) fn open_question_in(
         if !polling {
             return json!({"pending":true,"seatId":seat,"questionId":q["id"]});
         }
-        json!({
+        let steer_first = q["automaticSteer"] == true && q["pollAck"].is_null();
+        let mut out = json!({
             "ok":true,"action":"dot.ask-questions","seatId":seat,"slot":s["slot"],
             "generation":s["generation"],"questionId":q["id"],
-            "status": if q["status"]=="waiting" {Value::from("pending")} else {q["status"].clone()}
-        })
+            "status": if q["status"]=="waiting" || steer_first {Value::from("pending")} else {q["status"].clone()}
+        });
+        if steer_first {
+            // Existing workers fetch the batch through their normal poll.
+            out["pollAfterMs"] = 0.into();
+            out["steerReady"] = true.into();
+        }
+        out
     };
     let old:Option<String>=tx.query_row(
         "SELECT payload FROM questions WHERE seat_id=?1 AND json_extract(payload,'$.requestId')=?2",
@@ -206,12 +213,20 @@ pub(crate) fn open_question_in(
     {
         return bad(409, "Acknowledge the previous answer first");
     }
+    // A queued steer takes precedence over opening a visible question.
+    // Decide in the same transaction that records the ask.
+    let queued = if polling {
+        queued_direction_ids(tx, seat, None)?
+    } else {
+        Vec::new()
+    };
+    let steer_first = !queued.is_empty();
     let messages: i64 = tx.query_row(
         "SELECT count(*) FROM messages WHERE seat_id=?1",
         [seat],
         |r| r.get(0),
     )?;
-    if messages >= 499 {
+    if !steer_first && messages >= 499 {
         return bad(507, "Transcript limit reached");
     }
     let qid = new_id()?;
@@ -219,21 +234,26 @@ pub(crate) fn open_question_in(
     if polling {
         question["polling"] = true.into();
     }
-    let msg = json!({"id":new_id()?,"role":"assistant","kind":"question","text":text,"at":timestamp(now)?,"questionId":qid});
+    if steer_first {
+        prepare_steer_continuation(&mut question, seat, queued, now);
+    }
     let mut receipt = response(&question);
-    if polling {
+    if polling && !steer_first {
         receipt["pollAfterMs"] = 3000.into();
     }
     s["pending"] = question.clone();
-    s["state"] = "waiting".into();
+    s["state"] = if steer_first { "working" } else { "waiting" }.into();
     s["run"]["durable"] = true.into();
     tx.execute("INSERT INTO questions SELECT ?1,COALESCE(MAX(ordinal)+1,0),?2,?3 FROM questions WHERE seat_id=?1",
         params![seat,qid,serde_json::to_string(&question)?])?;
-    tx.execute("INSERT INTO messages SELECT ?1,COALESCE(MAX(ordinal)+1,0),?2,?3 FROM messages WHERE seat_id=?1",
-        params![seat,msg["id"].as_str(),serde_json::to_string(&msg)?])?;
+    if !steer_first {
+        let msg = json!({"id":new_id()?,"role":"assistant","kind":"question","text":text,"at":timestamp(now)?,"questionId":qid});
+        tx.execute("INSERT INTO messages SELECT ?1,COALESCE(MAX(ordinal)+1,0),?2,?3 FROM messages WHERE seat_id=?1",
+            params![seat,msg["id"].as_str(),serde_json::to_string(&msg)?])?;
+    }
     tx.execute(
-        "UPDATE seats SET state='waiting',array_flags=array_flags | 3,payload=?1 WHERE seat_id=?2",
-        params![serde_json::to_string(&s)?, seat],
+        "UPDATE seats SET state=?1,array_flags=array_flags | 3,payload=?2 WHERE seat_id=?3",
+        params![s["state"].as_str(), serde_json::to_string(&s)?, seat],
     )?;
     Ok(receipt)
 }
@@ -384,6 +404,39 @@ fn expose_direction(row: &Value) -> Value {
     result
 }
 
+fn queued_direction_ids(
+    tx: &rusqlite::Transaction<'_>,
+    seat: &str,
+    strictly_before: Option<i64>,
+) -> WorkerResult<Vec<Value>> {
+    let mut stmt = tx.prepare(
+        "SELECT id FROM directions WHERE seat_id=?1
+        AND json_extract(payload,'$.ack') IS NULL
+        AND json_extract(payload,'$.removedAt') IS NULL
+        AND json_extract(payload,'$.deliveredAt') IS NULL
+        AND (?2 IS NULL OR (json_extract(payload,'$.forQuestionId') IS NULL
+             AND json_extract(payload,'$.recordedAt')<?2))
+        ORDER BY ordinal",
+    )?;
+    let rows = stmt.query_map(params![seat, strictly_before], |r| r.get::<_, String>(0))?;
+    Ok(rows
+        .collect::<std::result::Result<Vec<_>, _>>()?
+        .into_iter()
+        .map(Value::from)
+        .collect())
+}
+
+fn prepare_steer_continuation(q: &mut Value, seat: &str, ids: Vec<Value>, now: i64) {
+    let explanation = "The service delivered previously queued directions before asking this question. Handle the directions; if you still need an answer, ask again. This is not a user answer, consent, or approval.";
+    q["status"] = "answered".into();
+    q["automaticSteer"] = true.into();
+    q["continueSteerIds"] = ids.into();
+    q["result"] = json!({"ok":true,"action":"dot.ask-questions","seatId":seat,
+        "questionId":q["id"],"requestId":q["requestId"],"status":"answered",
+        "answer":explanation,"openedAt":q["openedAt"],"settledAt":now,
+        "waitedMs":now.saturating_sub(q["openedAt"].as_i64().unwrap_or(now))});
+}
+
 /// Poll or acknowledge the exact current question and its ordered directions.
 /// All visible effects and the delivery receipt commit together.
 pub fn poll_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerResult<Value> {
@@ -419,6 +472,18 @@ pub fn poll_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
     }
     let mut reply = json!({"ok":true,"action":"dot.ask-questions","seatId":seat,
         "slot":s["slot"],"generation":s["generation"],"questionId":qid});
+    if !ack && q["status"] == "waiting" {
+        if let Some(opened) = q["openedAt"].as_i64() {
+            // Repair queued-before-ask races left by older versions. A
+            // direction explicitly queued while waiting remains deferred.
+            let queued = queued_direction_ids(&tx, seat, Some(opened))?;
+            if !queued.is_empty() {
+                prepare_steer_continuation(&mut q, seat, queued, now);
+                s["state"] = "working".into();
+                persist_current_question(&tx, seat, &mut s, q.clone())?;
+            }
+        }
+    }
     if q["status"] == "waiting" {
         if ack {
             return bad(409, "No answer to acknowledge");
@@ -462,6 +527,9 @@ pub fn poll_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         reply["status"] = "answered".into();
         reply["steers"] = q["steerBatch"].clone();
         reply["answer"] = q["result"]["answer"].clone();
+        if q["automaticSteer"] == true {
+            reply["continuation"] = "steer".into();
+        }
         if some_files(&q["result"]["files"]) {
             reply["files"] = q["result"]["files"].clone();
         }
@@ -1061,6 +1129,9 @@ pub fn owner_composed(
         let id = new_id()?;
         let mut row =
             json!({"id":id,"requestId":rid,"text":text,"recordedAt":now,"fingerprint":digest});
+        if queue_for_question {
+            row["forQuestionId"] = args["forQuestionId"].clone();
+        }
         let mut message = json!({"id":new_id()?,"role":"user","kind":"steer","text":text,"steerId":id,"at":timestamp(now)?});
         if let Some(d) = directive {
             row["workerText"] = d.into();
