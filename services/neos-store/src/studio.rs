@@ -73,6 +73,7 @@ impl Studio {
                                     | "requestKey"
                                     | "visualStyle"
                                     | "customStyle"
+                                    | "instructions"
                             )
                         })
                     })
@@ -106,8 +107,8 @@ impl Studio {
             // staged rollout. The new client uses a file-only preparation
             // and then the regular Responses route.
             if body["action"] == "prepare" {
-                let style = style::Style::from_request(body)?;
-                return Ok((200, self.prepare(db, &png, request_key, style, at)?));
+                let prompt = standard::ClientPrompt::from_request(body)?;
+                return Ok((200, self.prepare(db, &png, request_key, prompt, at)?));
             }
             let r = self.queue(db, &png, at)?;
             return Ok((202, json!({"id":r["id"],"status":"queued"})));

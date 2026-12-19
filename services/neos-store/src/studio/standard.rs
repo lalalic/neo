@@ -23,6 +23,54 @@ pub(super) fn valid_request_key(s: &str) -> bool {
         })
 }
 
+/// The caller owns creative instructions; core only appends the verified
+/// reference/output contract. Named styles are accepted only for old clients.
+pub(super) struct ClientPrompt {
+    instructions: String,
+    fingerprint: String,
+    legacy_default: bool,
+}
+impl ClientPrompt {
+    pub(super) fn from_request(body: &Value) -> Result<Self> {
+        if let Some(input) = body.get("instructions") {
+            if body.get("visualStyle").is_some() || body.get("customStyle").is_some() {
+                return Err(reject(422, "Use one creative input format"));
+            }
+            let instructions = input
+                .as_str()
+                .map(str::trim)
+                .filter(|x| {
+                    !x.is_empty()
+                        && x.len() <= 8_000
+                        && !x
+                            .chars()
+                            .any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t'))
+                })
+                .ok_or_else(|| reject(422, "Invalid client instructions"))?;
+            return Ok(Self {
+                instructions: instructions.into(),
+                fingerprint: format!("{:x}", Sha256::digest(instructions.as_bytes())),
+                legacy_default: false,
+            });
+        }
+        let style = Style::from_request(body)?;
+        Ok(Self {
+            instructions: format!(
+                concat!(
+                    "Create one full-body 2D Q-style Sprite, with a big head and a short body ",
+                    "roughly three heads tall. Keep the person recognizable: preserve their ",
+                    "apparent age, face shape, complexion, hair, glasses, facial hair and ",
+                    "memorable features when present. Frame head to shoes with no text, logos ",
+                    "or extra people. Visual treatment: {}"
+                ),
+                style.direction()
+            ),
+            fingerprint: style.fingerprint(),
+            legacy_default: style.is_default(),
+        })
+    }
+}
+
 pub(super) struct Prepared {
     pub(super) source: Source,
     input: String,
@@ -37,11 +85,11 @@ impl Studio {
         db: &mut Connection,
         png: &[u8],
         request_key: Option<&str>,
-        style: Style,
+        prompt: ClientPrompt,
         at: i64,
     ) -> Result<Value> {
         self.reap(db, at)?;
-        let style_fingerprint = style.fingerprint();
+        let style_fingerprint = prompt.fingerprint;
         if let Some(request_key) = request_key {
             let digest = format!("{:x}", Sha256::digest(png));
             if let Some((key, draft)) = self
@@ -67,7 +115,7 @@ impl Studio {
                 let reference = &response["referenceAuthorization"];
                 let same_style = reference["styleFingerprint"]
                     .as_str()
-                    .map_or_else(|| style.is_default(), |saved| saved == style_fingerprint);
+                    .map_or_else(|| prompt.legacy_default, |saved| saved == style_fingerprint);
                 if reference["sha256"] != digest || !same_style {
                     return Err(reject(
                         409,
@@ -82,17 +130,13 @@ impl Studio {
         let output = self.files.output_path(&file)?;
         let input = format!(
             concat!(
-                "Create one full-body 2D Q-style Sprite, with a big head and a short body ",
-                "roughly three heads tall. Keep the person recognizable: preserve their ",
-                "apparent age, face shape, complexion, hair, glasses, facial hair and ",
-                "memorable features when present. Frame head to shoes with no text, logos ",
-                "or extra people. Visual treatment: {} ",
+                "{} ",
                 "Read the absolute photo path {} with Neo Core content (image/png). ",
                 "Use only that exact typed image as the reference for OpenAI ImageGen. ",
                 "Save one PNG to {}. Return only JSON with output_path, mime_type, ",
                 "width, height, and sha256. Do not make 3D or replace Sprite."
             ),
-            style.direction(),
+            prompt.instructions,
             serde_json::to_string(file.path())?,
             serde_json::to_string(&output)?
         );

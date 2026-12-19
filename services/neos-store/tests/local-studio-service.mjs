@@ -80,6 +80,17 @@ try{
  const poll=()=>tool('dot.ask-questions',{...scope,requestId:'fixture-poll',action:'api-poll'});
  assert.equal((await poll())[1].status,'api-idle');
 
+ const clientDraft={...request,action:'prepare',instructions:'A newly released watercolor treatment',
+  requestKey:'5b9a41e4-3b59-4c69-9277-c87abf1ca8eb'};
+ const [clientCode,client]=await ownerPost(endpoint,clientDraft);
+ assert.equal(clientCode,200);
+ assert.match(client.input,/^A newly released watercolor treatment Read the absolute photo path/);
+ assert.doesNotMatch(client.input,/Create one full-body/);
+ assert.equal((await ownerPost(endpoint,{...clientDraft,instructions:'retargeted'}))[0],409);
+ assert.equal((await ownerPost(endpoint,{...clientDraft,visualStyle:'pixel'}))[0],422);
+ assert.equal((await ownerPost(endpoint,{...clientDraft,instructions:'x'.repeat(8001)}))[0],422);
+ assert.equal((await poll())[1].status,'api-idle');
+
  // A selected-file preparation is not a model request. Submit the same
  // ordinary Responses body only after the scope has been minted by Studio.
  const ownerGenerate={...request,action:'prepare',visualStyle:'pixel',requestKey:'edcebe2a-7d1f-4ca4-8245-a0aa96d40920'};
