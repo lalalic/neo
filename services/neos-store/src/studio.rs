@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use std::{collections::HashMap, path::Path};
 
 mod standard;
+mod style;
 use standard::Prepared;
 
 type Result<T> = std::result::Result<T, WorkerError>;
@@ -60,20 +61,33 @@ impl Studio {
     ) -> Result<(u16, Value)> {
         let count = body.as_object().map_or(0, |m| m.len());
         if matches!(body["action"].as_str(), Some("generate" | "prepare")) {
+            let prepared = body["action"] == "prepare";
+            if !prepared && count != 2
+                || prepared
+                    && body.as_object().is_some_and(|fields| {
+                        fields.keys().any(|key| {
+                            !matches!(
+                                key.as_str(),
+                                "action"
+                                    | "pngBase64"
+                                    | "requestKey"
+                                    | "visualStyle"
+                                    | "customStyle"
+                            )
+                        })
+                    })
+            {
+                return Err(reject(422, "Invalid selected-photo request"));
+            }
             let request_key = if let Some(value) = body.get("requestKey") {
-                if body["action"] != "prepare" || count != 3 {
-                    return Err(reject(422, "Invalid selected-photo request"));
-                }
                 Some(
                     value
                         .as_str()
                         .filter(|s| standard::valid_request_key(s))
                         .ok_or_else(|| reject(422, "Invalid selected-photo request key"))?,
                 )
-            } else if count == 2 {
-                None
             } else {
-                return Err(reject(422, "Invalid selected-photo request"));
+                None
             };
             let data = body["pngBase64"]
                 .as_str()
@@ -92,7 +106,8 @@ impl Studio {
             // staged rollout. The new client uses a file-only preparation
             // and then the regular Responses route.
             if body["action"] == "prepare" {
-                return Ok((200, self.prepare(db, &png, request_key, at)?));
+                let style = style::Style::from_request(body)?;
+                return Ok((200, self.prepare(db, &png, request_key, style, at)?));
             }
             let r = self.queue(db, &png, at)?;
             return Ok((202, json!({"id":r["id"],"status":"queued"})));

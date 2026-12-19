@@ -1,5 +1,5 @@
 //! Standard Responses handoff for an authenticated Studio selection.
-use super::{identifier, reject, Preview, Result, Source, Studio};
+use super::{identifier, reject, style::Style, Preview, Result, Source, Studio};
 use crate::{
     api,
     studio_files::{PREVIEW_TTL, SOURCE_TTL},
@@ -27,6 +27,7 @@ pub(super) struct Prepared {
     pub(super) source: Source,
     input: String,
     request_key: Option<String>,
+    style_fingerprint: String,
     at: i64,
 }
 
@@ -36,9 +37,11 @@ impl Studio {
         db: &mut Connection,
         png: &[u8],
         request_key: Option<&str>,
+        style: Style,
         at: i64,
     ) -> Result<Value> {
         self.reap(db, at)?;
+        let style_fingerprint = style.fingerprint();
         if let Some(request_key) = request_key {
             let digest = format!("{:x}", Sha256::digest(png));
             if let Some((key, draft)) = self
@@ -46,10 +49,11 @@ impl Studio {
                 .iter()
                 .find(|(_, d)| d.request_key.as_deref() == Some(request_key))
             {
-                if draft.source.file.sha() != digest {
+                if draft.source.file.sha() != digest || draft.style_fingerprint != style_fingerprint
+                {
                     return Err(reject(
                         409,
-                        "Generate request already belongs to another photo",
+                        "Generate request already belongs to another photo or style",
                     ));
                 }
                 return Ok(json!({"key":key,"input":draft.input}));
@@ -60,10 +64,14 @@ impl Studio {
             ).optional()?;
             if let Some(saved) = saved {
                 let response: Value = serde_json::from_str(&saved)?;
-                if response["referenceAuthorization"]["sha256"] != digest {
+                let reference = &response["referenceAuthorization"];
+                let same_style = reference["styleFingerprint"]
+                    .as_str()
+                    .map_or_else(|| style.is_default(), |saved| saved == style_fingerprint);
+                if reference["sha256"] != digest || !same_style {
                     return Err(reject(
                         409,
-                        "Generate request already belongs to another photo",
+                        "Generate request already belongs to another photo or style",
                     ));
                 }
                 return Ok(json!({"key":response["key"],"input":response["input"]}));
@@ -74,11 +82,17 @@ impl Studio {
         let output = self.files.output_path(&file)?;
         let input = format!(
             concat!(
-                "Create one full-body 2D Q-style Sprite. Read the absolute photo path {} ",
-                "with Neo Core content (image/png), then use that exact typed image as the ",
-                "reference for OpenAI ImageGen. Save one PNG to {}. Return only JSON with ",
-                "output_path, mime_type, width, height, and sha256. Do not make 3D or replace Sprite."
+                "Create one full-body 2D Q-style Sprite, with a big head and a short body ",
+                "roughly three heads tall. Keep the person recognizable: preserve their ",
+                "apparent age, face shape, complexion, hair, glasses, facial hair and ",
+                "memorable features when present. Frame head to shoes with no text, logos ",
+                "or extra people. Visual treatment: {} ",
+                "Read the absolute photo path {} with Neo Core content (image/png). ",
+                "Use only that exact typed image as the reference for OpenAI ImageGen. ",
+                "Save one PNG to {}. Return only JSON with output_path, mime_type, ",
+                "width, height, and sha256. Do not make 3D or replace Sprite."
             ),
+            style.direction(),
             serde_json::to_string(file.path())?,
             serde_json::to_string(&output)?
         );
@@ -91,6 +105,7 @@ impl Studio {
                 },
                 input: input.clone(),
                 request_key: request_key.map(str::to_owned),
+                style_fingerprint,
                 at,
             },
         );
@@ -130,7 +145,7 @@ impl Studio {
             "mimeType":"image/png","size":draft.source.file.size(),
             "outputPath":self.files.output_path(&draft.source.file)?,
             "recordedAt":draft.at,"expiresAt":expiry,
-            "requestKey":draft.request_key
+            "requestKey":draft.request_key,"styleFingerprint":draft.style_fingerprint
         });
         let result = api::model_request_with_reference(db, args, at, Some(grant))?;
         if result.0 == 202 {

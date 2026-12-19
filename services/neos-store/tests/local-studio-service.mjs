@@ -82,10 +82,14 @@ try{
 
  // A selected-file preparation is not a model request. Submit the same
  // ordinary Responses body only after the scope has been minted by Studio.
- const ownerGenerate={...request,action:'prepare',requestKey:'edcebe2a-7d1f-4ca4-8245-a0aa96d40920'};
+ const ownerGenerate={...request,action:'prepare',visualStyle:'pixel',requestKey:'edcebe2a-7d1f-4ca4-8245-a0aa96d40920'};
  const [preparedCode,prepared]=await ownerPost(endpoint,ownerGenerate);
  assert.equal(preparedCode,200);
  assert.deepEqual(Object.keys(prepared).sort(),['input','key']);
+ assert.match(prepared.input,/Keep the person recognizable/);
+ assert.match(prepared.input,/64-by-64 design grid/);
+ assert.equal((await ownerPost(endpoint,{...ownerGenerate,visualStyle:'storybook'}))[0],409);
+ assert.equal((await ownerPost(endpoint,{...ownerGenerate,visualStyle:'custom',customStyle:'x'.repeat(401)}))[0],422);
  assert.deepEqual((await ownerPost(endpoint,ownerGenerate))[1],prepared);
  const alternate=png(480); alternate[44]=1;
  assert.equal((await ownerPost(endpoint,{...ownerGenerate,pngBase64:alternate.toString('base64')}))[0],409);
@@ -105,6 +109,7 @@ try{
  assert.equal(allowed.responseId,standardID);
  assert.equal(allowed.provider,'openai-imagegen');
  assert.equal(allowed.action,'openai-concept-generate-v1');
+ assert.match(allowed.styleFingerprint,/^[a-f0-9]{64}$/);
  assert.equal(createHash('sha256').update(fs.readFileSync(allowed.sourcePath)).digest('hex'),allowed.sha256);
  assert.ok(delivered.input.includes(allowed.sourcePath)&&delivered.input.includes(allowed.outputPath));
  const standardBytes=png(154);
@@ -124,6 +129,7 @@ try{
  assert.deepEqual((await ownerPost(endpoint,ownerGenerate))[1],prepared);
  assert.equal((await ownerPost('/owner/model',standard))[1].id,standardID);
 
+ assert.equal((await ownerPost(endpoint,{...ownerGenerate,visualStyle:'comic'}))[0],409);
  const [badPrepareCode,badPrepare]=await ownerPost(endpoint,{...request,action:'prepare'});
  assert.equal(badPrepareCode,200);
  const [,badResponse]=await ownerPost('/owner/model',{...standard,key:badPrepare.key,
