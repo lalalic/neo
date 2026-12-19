@@ -51,7 +51,7 @@ create another seat. Historical chats remain archived.
 The existing neo/dots model API is Dot-only. Muse chat uses the same
 contract, but does not enter that API pool. A future Muse alias needs
 independent verified machine routing; do not offer it until then.
-No external provider SDK is required in Rust. Provider launch behavior is
+The current Neo Mobile gateway only accepts slots 1–5; its compatibility view keeps those Dot slots and does not advertise extended seats. The browser and CLI support the extended provider pools. No external provider SDK is required in Rust. Provider launch behavior is
 a capability of the selected launcher, not inferred by provider name.
 
 ## Delivery and evidence

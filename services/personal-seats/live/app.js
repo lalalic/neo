@@ -87,7 +87,7 @@ function render(){
    mode.title=words(row.mode==='api'?'Switch to Chat; current API work finishes first':'Switch to API; chat history stays here');
    mode.disabled=!!row.draining;
    mode.onclick=()=>perform(()=>request('mode',{seatId:row.id,slot:row.slot,generation:row.generation,mode:row.mode==='api'?'chat':'api'}));
-   li.append(mode);
+   if(row.provider!=="muse") li.append(mode);
    const close=make('button');close.type='button';close.className='seat-close secondary';
    close.setAttribute('aria-label',words('Clear {title}',{title:row.label}));close.title=words('Clear {title}',{title});
    const ns='http://www.w3.org/2000/svg',icon=document.createElementNS(ns,'svg'),shape=document.createElementNS(ns,'path');

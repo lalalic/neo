@@ -3,6 +3,7 @@
 pub mod api;
 pub mod catalog;
 pub mod http;
+mod roster;
 pub mod lifecycle;
 mod runtime;
 #[cfg(unix)]
