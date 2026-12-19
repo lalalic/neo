@@ -53,8 +53,7 @@ try{
   await fs.writeFile(path.join(state,'bridge.key'),proof.bridge,{mode:0o600});
   await fs.writeFile(path.join(state,'owner.key'),proof.owner,{mode:0o600});
  }else{
-  p=await port();
-  run(process.execPath,[source('./server.mjs'),state,String(p)],{...process.env,NEO_DOTS_SKILL_CLI:skillCLI});
+  throw Error('Set NEO_DOTS_RUST_NATIVE and NEO_DOTS_RUST_STORE to the isolated test binaries');
  }
  const master='http://127.0.0.1:'+p;
  await until(async()=> (await fetch(master+'/health')).ok);
@@ -245,7 +244,6 @@ try{
  await until(()=>js("document.querySelector('#transcript').innerText.includes('Incoming report while reading')"));
  assert.equal(await js("document.querySelector('#transcript').scrollTop"),115);
  const ledger=async()=>{
-  if(!db)return JSON.parse(await fs.readFile(path.join(state,'history.json'),'utf8')).seats[0];
   const conn=new DatabaseSync(db,{readOnly:true});
   try{
    const row=JSON.parse(conn.prepare('SELECT payload FROM seats WHERE seat_id=?').get(seatId).payload);

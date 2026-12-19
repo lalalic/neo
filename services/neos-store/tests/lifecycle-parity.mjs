@@ -1,10 +1,11 @@
+import {legacyModule} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {fresh,register,owner,stop,terminal,tool,recover,intents} from '../../personal-seats/live/state.mjs';
 const [importer,fixture]=process.argv.slice(2);
+const {fresh,register,owner,stop,terminal,tool,recover,intents}=await legacyModule('state.mjs');
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neos-lifecycle-parity.')));
 function run(bin,args,input){
  const r=spawnSync(bin,args,{input,encoding:'utf8'});

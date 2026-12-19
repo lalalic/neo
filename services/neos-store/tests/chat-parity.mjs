@@ -1,12 +1,13 @@
+import {legacyModule} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {fresh,register,tool,owner} from '../../personal-seats/live/state.mjs';
 
 const [importer,fixture]=process.argv.slice(2);
 assert.ok(importer&&fixture,'pass binary paths for neos-store and chat-parity');
+const {fresh,register,tool,owner}=await legacyModule('state.mjs');
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neos-chat-parity.')));
 fs.chmodSync(root,0o700);
 const cmd=(bin,args,input)=>{

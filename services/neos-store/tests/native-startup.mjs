@@ -1,3 +1,4 @@
+import {legacyModule,legacyServer} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -6,11 +7,11 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout} from 'node:timers/promises';
-import {fileURLToPath} from 'node:url';
-import {fresh,register} from '../../personal-seats/live/state.mjs';
 
-const [store,native,legacy=fileURLToPath(new URL('../../personal-seats/live/server.mjs',import.meta.url))]=process.argv.slice(2);
+const [store,native,legacyPath]=process.argv.slice(2);
+const legacy=legacyServer(legacyPath);
 assert.ok(store&&native);
+const {fresh,register}=await legacyModule('state.mjs', legacy);
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neo-native-listener.')));
 const service=path.join(root,'private');
 const owner='1'.repeat(48),bridge='2'.repeat(48);

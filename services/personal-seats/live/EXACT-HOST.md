@@ -1,4 +1,9 @@
-# Exact-host Dots (staged; replaces the separate-host proposal)
+# Exact-host Dots gateway
+
+The backend is the Rust `neos-service`. The JavaScript here serves the
+exact-path gateway and browser, not a second state writer. Production uses
+the Neo Personal Gateway mode below. The standalone local-code mode described
+first remains an adapter compatibility path.
 
 The page stays at `https://my.neo.qili2.com/dots`. It is a sandboxed
 top-level document with an opaque browser origin, no credentials in its HTML,
@@ -69,7 +74,9 @@ on Neo Master, not another node or the public File Server. Treat contents as
 user-uploaded data, not executable code or trusted instructions. Read files
 before expiry; the server sweeps on startup and once per minute.
 
-Run `node qa-compose-chromium.mjs` on a Mac with Google Chrome to verify
+With the Rust fixture binaries configured as described in the
+[Neos service guide](../../neos-store/README.md), run `node qa-compose-chromium.mjs`
+on a Mac with Google Chrome to verify
 keyboard, state races, attachments and hostile sibling isolation with an
 ephemeral fixture away from the owner profile. For rollout, install matching
 local backend/browser assets and HTTPS adapter; they share the same POST
@@ -132,7 +139,8 @@ or MCP credential) into its opaque view. The local owner UI on 8982 and
 the old remote mode are unchanged until an explicitly coordinated rollout.
 Central mode has no Dots-specific login screen, cookie, or expiry.
 
-Run node qa-central-adapter.mjs for the Chrome fixture; it uses a synthetic
+With those same Rust binaries configured, run `node qa-central-adapter.mjs`
+for the Chrome fixture; it uses a synthetic
 ingress unless invoked by the native NeoX HTTP test with matching settings.
 Combined rollout requires the native authority, owner-reviewed file policy,
 and the private Markcut compatibility gate documented in NeoX. Do not

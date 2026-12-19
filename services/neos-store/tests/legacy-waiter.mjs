@@ -1,3 +1,4 @@
+import {legacyModule,legacyServer} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -6,10 +7,11 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout} from 'node:timers/promises';
-import {fresh,register,tool as legacyTool} from '../../personal-seats/live/state.mjs';
 
-const [store,native,legacy]=process.argv.slice(2);
+const [store,native,legacyPath]=process.argv.slice(2);
+const legacy=legacyServer(legacyPath);
 assert.ok(store&&native&&legacy);
+const {fresh,register,tool:legacyTool}=await legacyModule('state.mjs', legacy);
 const tmp=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neos-legacy-questions.')));
 const kids=new Set();
 const bridge='3'.repeat(48),key='4'.repeat(48);

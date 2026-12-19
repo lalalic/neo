@@ -1,3 +1,4 @@
+import {legacyModule} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawn,spawnSync} from 'node:child_process';
 import {createInterface} from 'node:readline';
@@ -5,9 +6,9 @@ import {once} from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {fresh,register,owner} from '../../personal-seats/live/state.mjs';
 const [importer,http]=process.argv.slice(2);
 assert.ok(importer&&http,'pass neos-store and neos-http binaries');
+const {fresh,register,owner}=await legacyModule('state.mjs');
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neos-http-fixture.')));
 let child;
 try{

@@ -1,13 +1,14 @@
+import {legacyModule} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
-import {fresh,register,tool,owner,upgrade,id} from '../../personal-seats/live/state.mjs';
-import {modelRequest} from '../../personal-seats/live/responses.mjs';
 
 const bin=process.argv[2];
 assert.ok(bin,'pass the absolute path to neos-store');
+const {fresh,register,tool,owner,upgrade,id}=await legacyModule('state.mjs');
+const {modelRequest}=await legacyModule('responses.mjs');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'neos-legacy-fixture.'));
 fs.chmodSync(root,0o700);
 try {

@@ -1,3 +1,4 @@
+import {legacyModule} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import {once} from 'node:events';
@@ -6,10 +7,10 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
-import {fresh,register} from '../../personal-seats/live/state.mjs';
 
 const [store,native]=process.argv.slice(2);
 assert.ok(store&&native);
+const {fresh,register}=await legacyModule('state.mjs');
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neos-studio-fixture.')));
 const owner='1'.repeat(48),bridge='2'.repeat(48),endpoint='/owner/sprite-concepts';
 const listener=net.createServer().listen(0,'127.0.0.1');

@@ -51,8 +51,7 @@ try{
   await fs.writeFile(path.join(state,'bridge.key'),proof.bridge,{mode:0o600});
   await fs.writeFile(path.join(state,'owner.key'),proof.owner,{mode:0o600});
  }else{
-  backend=await port();
-  start(process.execPath,[src('./server.mjs'),state,String(backend)]);
+  throw Error('Set NEO_DOTS_RUST_NATIVE and NEO_DOTS_RUST_STORE to the isolated test binaries');
  }
  const adapter=native?Number(process.env.NEO_DOTS_ADAPTER_PORT):await port(),origin='http://127.0.0.1:'+backend;
  await until(async()=> (await fetch(origin+'/health')).ok);

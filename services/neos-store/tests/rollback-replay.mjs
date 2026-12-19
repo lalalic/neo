@@ -1,3 +1,4 @@
+import {legacyModule,legacyServer} from './legacy-release.mjs';
 import assert from 'node:assert/strict';
 import {spawn, spawnSync} from 'node:child_process';
 import fs from 'node:fs';
@@ -5,12 +6,12 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import {once} from 'node:events';
-import {fileURLToPath} from 'node:url';
 import {setTimeout} from 'node:timers/promises';
-import {fresh, register} from '../../personal-seats/live/state.mjs';
 
-const [store, fixture, nodeBaseline]=process.argv.slice(2);
+const [store, fixture, legacyPath]=process.argv.slice(2);
+const nodeBaseline=legacyServer(legacyPath);
 assert.ok(store&&fixture,'pass paths to neos-store and chat-parity');
+const {fresh, register}=await legacyModule('state.mjs', nodeBaseline);
 const root=fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(),'neos-rollback.')));
 let server;
 const run=(bin,args,input)=>{
@@ -55,7 +56,7 @@ try{
  const {port}=listener.address();
  await new Promise((resolve,reject)=>listener.close(e=>e?reject(e):resolve()));
  const origin='http://127.0.0.1:'+port;
- server=spawn(process.execPath,[nodeBaseline??fileURLToPath(new URL('../../personal-seats/live/server.mjs',import.meta.url)),restoredDir,String(port)],{stdio:'ignore'});
+ server=spawn(process.execPath,[nodeBaseline,restoredDir,String(port)],{stdio:'ignore'});
  for(let i=0;i<75;i++){
   assert.equal(server.exitCode,null,'isolated rollback Node server could not start');
   try{await fetch(origin,{signal:AbortSignal.timeout(300)});break;}catch(e){if(i===74)throw e;}

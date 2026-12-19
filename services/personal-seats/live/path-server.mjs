@@ -3,8 +3,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import {createHash,randomBytes,timingSafeEqual} from 'node:crypto';
-import {bundleMax} from './attachments.mjs';
 import {codeStore} from './path-code.mjs';
+
+// Proxy ceiling for the Rust composer's base64 attachment bundle.
+const bundleMax=14050000;
 
 const [privateDir,stateDir,portText,localText,centralFile,...extra]=process.argv.slice(2),port=Number(portText),localPort=Number(localText);
 const goodPort=p=>Number.isInteger(p)&&p>=1024&&p<=65535;
