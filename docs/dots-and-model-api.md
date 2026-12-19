@@ -49,3 +49,7 @@ See the [request example and worker wire protocol](../services/personal-seats/li
 - Private state is owned by the Dots backend at `~/.neo/data/app/dots`, not a public or shared media mount. A storage move must preserve grants, session and provider links, existing attachment expiry, and only rewrite exact typed attachment paths, not user message text.
 - Stage a versioned service release and verify its private state and provider bindings. Wait for active work before restarting. Back up service definitions; never restore an old ledger over new user messages. Update the stable federated provider with matching schemas; verify the gateway, local services and all five seat identities before removing the temporary worktree.
 - Run state/protocol tests and the real NeoX gateway + Dots adapter + Chromium fixture: switch modes; reject unauthorized access and cross-seat sends; test cursor/receipt behavior, polling, cancellation, late results and chat preservation. For live acceptance verify HTTPS, a real worker result with no caller-supplied seat, an empty-pool `503`, and unaffected public File Server. Don't change real seat assignments just to satisfy a smoke test.
+
+For launcher bindings, first-call behavior and provider isolation, see the
+[Neos provider routing design](neos-provider-routing.md) and the installed
+[Build Neos skill](../skills/build-neos/SKILL.md).

@@ -20,10 +20,13 @@ const launcher='http://127.0.0.1:'+port+'/?node=master-live';
 const ownerPanel='<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Dots owner panel</title><main><h1>Dots owner panel</h1><p>On Neo Master, open your private workspace and sign in locally to answer the active question or close an agent. Reports and questions appear in the same transcript.</p><a href="'+launcher+'" target="_blank" rel="noopener noreferrer">Open the private Neo Master workspace</a></main>';
 const properties={seatId:{type:'string',pattern:'^[a-f0-9]{48}$'},runId:{type:'string',pattern:'^[a-f0-9]{48}$'},requestId:{type:'string',pattern:'^[A-Za-z0-9_-]{1,96}$'}};
 const declaration=(name,description,fields,required,oneOf)=>({name,description,inputSchema:{
- type:'object',additionalProperties:false,required:['seatId','runId','requestId',...required],properties:{...properties,...fields},...(oneOf?{oneOf}:{} )},
+ type:'object',additionalProperties:false,required:['seatId','requestId',...required],
+ properties:{...properties,seatId:{type:'string',pattern:'^(?:[a-f0-9]{48}|(?:dot|muse)\\.[1-9][0-9]?)$'},bindingProof:{type:'string',pattern:'^[a-f0-9]{48}$'},...fields},
+ allOf:[{if:{properties:{seatId:{pattern:'^[a-f0-9]{48}$'}}},then:{required:['runId'],not:{required:['bindingProof']}},else:{not:{required:['runId']}}}],
+ ...(oneOf?{oneOf}:{})},
  _meta:{ui:{resourceUri:uri}}});
 const tuple={
- slot:{type:'integer',minimum:1,maximum:5},generation:{type:'integer',minimum:1},
+ slot:{type:'integer',minimum:1,maximum:1040},generation:{type:'integer',minimum:1},
  closeId:{type:'string',pattern:'^[a-f0-9]{48}$'},
 };
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
@@ -34,17 +37,17 @@ const reportVariants=[
  ...reportControls.map(x=>({...required(x),not:{anyOf:['text','title',...reportControls].filter(y=>y!==x).map(required)}})),
 ];
 export const tools=[
- declaration('dot.report','Report to the owner, optionally set the current task title, acknowledge an explicit generation-fenced Close after safely stopping, or announce a Dot-assigned replacement. Raw finals do not publish.',{
+ declaration('dot.report','Report to the owner, optionally set the current task title, acknowledge an explicit generation-fenced Close after safely stopping, or announce a Dot-assigned replacement. Raw finals do not publish. First report uses the assigned provider-qualified slot and its private binding proof; subsequent calls use returned seatId and runId.',{
   text:{type:'string',minLength:1,maxLength:24000},
   title:{type:'string',minLength:1,maxLength:80,description:'Short single-line plain-text task title in the Dots sidebar. May be sent alone without a chat bubble.'},
   api:{type:'object',additionalProperties:false,required:['responseId','leaseId','kind'],properties:{
    responseId:{type:'string',pattern:'^resp_dots_[a-f0-9]{48}$'},leaseId:properties.seatId,
    kind:{type:'string',enum:['completed','question','failed','stopped']},text:{type:'string',minLength:1,maxLength:24000}}},
   closeAck:object({...tuple,quiescent:{const:true}}),
-  ready:object({...tuple,replaceSeatId:properties.seatId,replacesGeneration:tuple.generation,worker:{type:'string',pattern:'^/root/[A-Za-z0-9_]+$'}}),
-  resumeAck:object({resumeId:properties.seatId,slot:tuple.slot,generation:tuple.generation,worker:{type:'string',pattern:'^/root/[A-Za-z0-9_]+$'}})
+  ready:object({...tuple,replaceSeatId:properties.seatId,replacesGeneration:tuple.generation,worker:{type:'string',maxLength:240,pattern:'^[A-Za-z0-9_./:-]+$'}}),
+  resumeAck:object({resumeId:properties.seatId,slot:tuple.slot,generation:tuple.generation,worker:{type:'string',maxLength:240,pattern:'^[A-Za-z0-9_./:-]+$'}})
  },[],reportVariants),
- declaration('dot.ask-questions','Ask one question in this seat and wait for the authenticated owner answer or Close. The same MCP call returns the result. Use a stable request ID to reconcile after disconnection.',{
+ declaration('dot.ask-questions','Ask one question in this seat and wait for the authenticated owner answer or Close. The same MCP call returns the result. Use a stable request ID to reconcile after disconnection. For first open use the provider-qualified slot and its private binding proof; subsequent calls use returned seatId and runId.',{
   action:{type:'string',enum:['open','poll','ack','steer-poll','steer-ack','api-poll']},steerId:properties.seatId,steerIds:{type:"array",items:properties.seatId,maxItems:500},questionId:properties.seatId,question:{type:'string',minLength:1,maxLength:2400},waitMs:{type:'integer',minimum:1000,maximum:120000,deprecated:true}},[]),
 ];
 const pending=new Map();

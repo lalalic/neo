@@ -645,6 +645,12 @@ pub fn switch_mode(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let seats = native_seats(&tx)?;
+    if seats
+        .iter()
+        .any(|seat| seat["id"] == a["seatId"] && seat["provider"] == "muse")
+    {
+        return fail(409, "Muse model routing is not enabled");
+    }
     sweep(&tx, &seats, at)?;
     let Some(mut x) = seats.into_iter().find(|x| x["id"] == a["seatId"]) else {
         return fail(404, "Seat not found");

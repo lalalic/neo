@@ -264,6 +264,14 @@ async fn dispatch(
     let reply = {
         let mut current = state.borrow_mut();
         let reply = current.backend.serve(&mut r, true);
+        if reply.0 == 200 && r.route() == "/private/tool" {
+            if let Ok(body) = serde_json::from_slice::<Value>(r.bytes.get_ref()) {
+                if crate::roster::checkin(&current.backend.db, &body["arguments"], clock()).is_err()
+                {
+                    eprintln!("Neos could not record a worker check-in");
+                }
+            }
+        }
         current.flush();
         reply
     };

@@ -51,6 +51,17 @@ fn timestamp(now: i64) -> Result<String> {
 /// Open an exact, already-registered run's durable question. This module is
 /// used only in isolated fixtures; it does not provide an auth boundary.
 pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerResult<Value> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let value = open_question_in(&tx, args, now)?;
+    tx.commit()?;
+    Ok(value)
+}
+
+pub(crate) fn open_question_in(
+    tx: &rusqlite::Transaction<'_>,
+    args: &Value,
+    now: i64,
+) -> WorkerResult<Value> {
     let a = match args.as_object() {
         Some(a) => a,
         None => return bad(422, "Invalid question fields"),
@@ -99,7 +110,6 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         .map(|x| x.trim_matches(js_trim))
         .filter(|x| !x.is_empty())
         .ok_or(WorkerError::Reject(422, "Invalid question"))?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let row: Option<(String, String, Option<String>, String)> = tx
         .query_row(
             "SELECT source,state,run_id,payload FROM seats WHERE seat_id=?1",
@@ -144,7 +154,6 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
             if !q["result"].is_null() {
                 let mut result = q["result"].clone();
                 result["replayed"] = true.into();
-                tx.commit()?;
                 return Ok(result);
             }
             if s["state"] == "stopped" {
@@ -158,8 +167,7 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
             }
             let receipt = response(&q);
             s["state"] = "waiting".into();
-            persist_current_question(&tx, seat, &mut s, q)?;
-            tx.commit()?;
+            persist_current_question(tx, seat, &mut s, q)?;
             return Ok(receipt);
         }
         if s["pending"]["id"] != q["id"] {
@@ -174,9 +182,8 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         }
         if q["polling"] != true {
             q["polling"] = true.into();
-            persist_current_question(&tx, seat, &mut s, q)?;
+            persist_current_question(tx, seat, &mut s, q)?;
         }
-        tx.commit()?;
         return Ok(receipt);
     }
     if !matches!(state.as_str(), "starting" | "working" | "waiting")
@@ -228,7 +235,6 @@ pub fn open_question(conn: &mut Connection, args: &Value, now: i64) -> WorkerRes
         "UPDATE seats SET state='waiting',array_flags=array_flags | 3,payload=?1 WHERE seat_id=?2",
         params![serde_json::to_string(&s)?, seat],
     )?;
-    tx.commit()?;
     Ok(receipt)
 }
 
@@ -544,6 +550,17 @@ fn report_title(v: &Value) -> WorkerResult<String> {
 /// Normal chat report and/or sidebar title. API and lifecycle control reports
 /// remain with the legacy fixture until their distinct operations are ported.
 pub fn report(conn: &mut Connection, args: &Value, now: i64) -> WorkerResult<Value> {
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let value = report_in(&tx, args, now)?;
+    tx.commit()?;
+    Ok(value)
+}
+
+pub(crate) fn report_in(
+    tx: &rusqlite::Transaction<'_>,
+    args: &Value,
+    now: i64,
+) -> WorkerResult<Value> {
     use sha2::{Digest, Sha256};
     let Some(a) = args.as_object() else {
         return bad(422, "Invalid report fields");
@@ -564,8 +581,7 @@ pub fn report(conn: &mut Connection, args: &Value, now: i64) -> WorkerResult<Val
     let run = field_id(&args["runId"], "Invalid runId")?;
     let rid =
         request_key(&args["requestId"]).ok_or(WorkerError::Reject(422, "Invalid requestId"))?;
-    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let mut s = active_worker(&tx, seat, run)?;
+    let mut s = active_worker(tx, seat, run)?;
     if matches!(
         s["state"].as_str(),
         Some("closed" | "replacing" | "candidate" | "failed-candidate" | "resuming")
@@ -657,7 +673,6 @@ pub fn report(conn: &mut Connection, args: &Value, now: i64) -> WorkerResult<Val
             seat
         ],
     )?;
-    tx.commit()?;
     receipt["duplicate"] = false.into();
     Ok(receipt)
 }

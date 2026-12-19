@@ -302,6 +302,7 @@ impl Backend {
                 },
                 Err(err) => convert(Err(err)),
             },
+            "/owner/roster" if native => convert(crate::roster::operator(&mut self.db, &body, now)),
             "/owner/close" => convert(lifecycle::close(&mut self.db, &body, now)),
             "/private/register" => convert(lifecycle::register(&mut self.db, &body, now)),
             "/private/intents" => convert(lifecycle::intents(&self.db)),
@@ -326,6 +327,13 @@ impl Backend {
             },
             "/private/tool" => {
                 let a = &body["arguments"];
+                if native
+                    && a["seatId"]
+                        .as_str()
+                        .is_some_and(|v| crate::roster::alias(v).is_some())
+                {
+                    return convert(crate::roster::first(&mut self.db, &body["name"], a, now));
+                }
                 match lifecycle::tool_control(&mut self.db, &body["name"], a, now) {
                     Ok(Some(output)) => return (200, output),
                     Err(err) => return convert(Err(err)),
@@ -471,6 +479,7 @@ pub fn run_native() -> Result<(), Error> {
         };
     crate::startup::install_shutdown()?;
     let state = NativeState::open(Path::new(dir))?;
+    crate::roster::setup(&state.db)?;
     let socket = std::net::TcpListener::bind(("127.0.0.1", port))?;
     socket.set_nonblocking(true)?;
     let host = socket.local_addr()?.to_string();

@@ -22,7 +22,7 @@ pub fn mobile_agents(conn: &Connection) -> Result<Value> {
         None,
     )?;
     Ok(
-        json!({"agents": rows.iter().filter(|x|active(x)&&x["mode"]!="api").map(visible_agent).collect::<Vec<_>>() }),
+        json!({"agents": rows.iter().filter(|x|active(x)&&x["mode"]!="api"&&x["slot"].as_i64().is_some_and(|n|(1..=5).contains(&n))).map(visible_agent).collect::<Vec<_>>() }),
     )
 }
 fn not_null(v: &Value) -> bool {
@@ -237,6 +237,10 @@ fn web_seat(
     };
     let mut row = json!({"id":id,"title":x["title"],"state":if archive{Value::from("archived")}else{x["state"].clone()},
         "slot":x["slot"],"generation":x["generation"]});
+    if let Some(provider) = x.get("provider") {
+        row["provider"] = provider.clone();
+        row["seatAlias"] = x["seatAlias"].clone();
+    }
     if let Some(v) = x.get("label") {
         row["label"] = v.clone();
     }

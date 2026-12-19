@@ -37,7 +37,9 @@ const neoAgentsZh={
 function pageFragment(){
  const params=new URLSearchParams(location.hash.slice(1,64));
  const lang=params.get('lang'),raw=params.get('seat')??'';
- return {lang:['en','zh'].includes(lang)?lang:null,slot:/^[1-5]$/.test(raw)?Number(raw):null};
+ const n=/^[1-9][0-9]{0,3}$/.test(raw)?Number(raw):0;
+ const slot=(n>=1&&n<=40)||(n>=1001&&n<=1040)?n:null;
+ return {lang:['en','zh'].includes(lang)?lang:null,slot};
 }
 let neoAgentsLang=pageFragment().lang||'zh';
 function words(key,values={}){
