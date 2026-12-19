@@ -67,6 +67,10 @@ change leaves personal sign-in, public files and Studio auth unchanged.
 
 ### Renew a worker without clearing its chat
 
+In the private Dot chat, use `/renew 3` (or `/renew dot.3`). With no seat,
+`/renew` asks which chat worker to replace. This is not a worker-side or
+web composer command.
+
 Renew is an explicit owner operation on one chat seat. It does not archive,
 recreate, or migrate the conversation. It changes the native worker and
 increments the generation, invalidating the old run. The owner can continue
