@@ -457,6 +457,168 @@ pub fn recover(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     Ok(json!({"ok":true,"grant":grant,"duplicate":false}))
 }
 
+// Explicit owner replacement only. Keep the conversation ID and all of its
+// tables; only the native worker generation/run changes. This is not Close.
+pub fn renew(conn: &mut Connection, a: &Value, id: &Value, at: i64) -> Result<Value> {
+    if !shape(
+        a,
+        &[
+            "action",
+            "seatId",
+            "workerId",
+            "previousWorkerId",
+            "generation",
+            "nativeStatus",
+            "observedAt",
+            "requestId",
+            "checkpoint",
+        ],
+    ) {
+        return bad(422, "Invalid renewal fields");
+    }
+    let rid = req(a)?;
+    let checkpoint = text(&a["checkpoint"], 8192, "A bounded checkpoint is required")?;
+    let worker = text(&a["workerId"], 240, "Invalid replacement worker")?;
+    if !worker
+        .bytes()
+        .all(|c| c.is_ascii_alphanumeric() || b"/_.:-".contains(&c))
+        || (a["seatId"].as_str().is_some_and(|s| s.starts_with("dot."))
+            && !worker.strip_prefix("/root/").is_some_and(|w| {
+                !w.is_empty() && w.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
+            }))
+        || a["workerId"] == a["previousWorkerId"]
+    {
+        return bad(422, "A distinct native worker ID is required");
+    }
+    let signature = fingerprint(a)?;
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut x = get(&tx, id)?;
+    if x["source"] != "dot-worker" || x["mode"] == "api" || !x["close"].is_null() {
+        return bad(409, "Renew requires an open chat seat");
+    }
+    if x["resume"]["kind"] == "renew" && x["resume"]["requestId"] == rid {
+        if x["resume"]["signature"] != signature || x["resume"]["newRun"] != x["run"]["id"] {
+            return bad(409, "Renewal ID already used with different evidence");
+        }
+        return Ok(json!({"ok":true,"grant":x["resume"]["grant"],"duplicate":true}));
+    }
+    if x["generation"] != a["generation"]
+        || x["run"]["worker"] != a["previousWorkerId"]
+        || !matches!(
+            x["state"].as_str(),
+            Some("waiting" | "working" | "disconnected" | "timed-out" | "stopped")
+        )
+        || x["resume"]["phase"] == "claimed" && x["startBy"].as_i64().is_some_and(|d| d > at)
+    {
+        return bad(409, "Renewal does not match the current worker generation");
+    }
+    if !native_status(&a["nativeStatus"])
+        || a["observedAt"]
+            .as_i64()
+            .is_none_or(|v| v < at.saturating_sub(60_000) || v > at.saturating_add(5_000))
+    {
+        return bad(422, "Fresh actual native terminal observation required");
+    }
+    let pool = if a["seatId"].as_str().is_some_and(|s| s.starts_with("dot.")) {
+        "dot"
+    } else {
+        "muse"
+    };
+    let collision: bool = tx.query_row(
+        "SELECT EXISTS(SELECT 1 FROM seats WHERE state!='closed' AND json_extract(payload,'$.run.worker')=?1
+           AND COALESCE(json_extract(payload,'$.provider'), CASE WHEN slot>1000 THEN 'muse' ELSE 'dot' END)=?2
+         UNION ALL SELECT 1 FROM provider_bindings WHERE domain=?2 AND worker=?1 AND seat IS NULL AND deadline>?3)",
+        params![worker,pool,at], |r| r.get(0))?;
+    if collision {
+        return bad(409, "Replacement worker is already assigned");
+    }
+    let generation = x["generation"]
+        .as_i64()
+        .and_then(|g| g.checked_add(1))
+        .ok_or(WorkerError::Reject(409, "Invalid seat generation"))?;
+    let recent = renewal_history(&tx, x["id"].as_str().expect("validated seat"), i64::MAX)?;
+    let mut question = x["pending"].clone();
+    let pending = if question["status"] == "waiting"
+        || question["status"] == "answered"
+            && question["pollAck"].is_null()
+            && (question["polling"] == true || question["deliveredAt"].is_null())
+    {
+        // A terminal legacy waiter cannot compete with this run. Move only
+        // its outstanding exact question to short polling, never its receipt.
+        if question["polling"] != true {
+            question["polling"] = true.into();
+            let n = tx.execute(
+                "UPDATE questions SET payload=?1 WHERE seat_id=?2 AND id=?3",
+                params![
+                    serde_json::to_string(&question)?,
+                    x["id"].as_str(),
+                    question["id"].as_str()
+                ],
+            )?;
+            if n != 1 {
+                return bad(409, "Renewal lost its pending question");
+            }
+            x["pending"] = question.clone();
+        }
+        json!({"questionId":question["id"],"requestId":question["requestId"],
+               "question":question["question"],"answerSaved":question["status"]=="answered"})
+    } else {
+        Value::Null
+    };
+    let resume = new_id()?;
+    let run = new_id()?;
+    let grant = json!({"seatId":x["id"],"slot":x["slot"],"generation":generation,"worker":worker,
+        "runId":run,"resumeId":resume,"kind":"renew","checkpoint":checkpoint,"pending":pending,
+        "history":recent,"previousWorker":x["run"]["worker"],"title":x["title"]});
+    x["resume"] = json!({"kind":"renew","phase":"claimed","id":resume,"requestId":rid,
+        "oldRun":x["run"]["id"],"newRun":run,"signature":signature,"grant":grant});
+    x["run"] =
+        json!({"id":run,"worker":worker,"durable":true,"expiresAt":at.saturating_add(RUN_MS)});
+    x["generation"] = generation.into();
+    x["startBy"] = at.saturating_add(START_MS).into();
+    x["state"] = if x["pending"]["status"] == "waiting" {
+        "waiting"
+    } else {
+        "working"
+    }
+    .into();
+    save(&tx, &x)?;
+    tx.execute(
+        "UPDATE seats SET generation=?1 WHERE seat_id=?2",
+        params![generation, id.as_str()],
+    )?;
+    tx.execute(
+        "DELETE FROM provider_bindings WHERE alias=?1",
+        [a["seatId"].as_str()],
+    )?;
+    tx.commit()?;
+    Ok(json!({"ok":true,"grant":grant,"duplicate":false}))
+}
+
+fn renewal_history(tx: &Transaction<'_>, seat: &str, before: i64) -> Result<Value> {
+    let mut stmt = tx.prepare("SELECT ordinal,payload FROM messages WHERE seat_id=?1 AND ordinal<?2 ORDER BY ordinal DESC LIMIT 21")?;
+    let mut rows = stmt.query(params![seat, before])?;
+    let mut messages = Vec::new();
+    let mut cursor = None;
+    let mut bytes = 0;
+    while let Some(row) = rows.next()? {
+        let ordinal: i64 = row.get(0)?;
+        let raw: String = row.get(1)?;
+        if !messages.is_empty() && (messages.len() == 20 || bytes + raw.len() > 64_000) {
+            break;
+        }
+        let m: Value = serde_json::from_str(&raw)?;
+        messages.push(
+            json!({"role":m["role"],"kind":m["kind"],"text":m["text"],"at":m["at"],
+            "questionId":m["questionId"]}),
+        );
+        bytes += raw.len();
+        cursor = Some(ordinal);
+    }
+    messages.reverse();
+    Ok(json!({"messages":messages,"before":cursor.filter(|v|*v>0)}))
+}
+
 pub fn tool_control(
     conn: &mut Connection,
     name: &Value,
@@ -589,7 +751,7 @@ pub fn tool_control(
             return Ok(Some(with_duplicate(&t["receipt"], true)));
         }
         if t["phase"] != "claimed"
-            || x["state"] != "resuming"
+            || (t["kind"] != "renew" && x["state"] != "resuming")
             || x["startBy"].as_i64().is_none_or(|d| d <= at)
         {
             return bad(409, "Resume claim is no longer current");
@@ -597,10 +759,32 @@ pub fn tool_control(
         let receipt = json!({"ok":true,"action":"dot.report","status":"resumed","seatId":x["id"],"slot":x["slot"],
           "generation":x["generation"],"resumeId":t["id"],"worker":x["run"]["worker"],"requestId":rid,
           "receiptId":new_id()?,"recordedAt":at});
+        let is_renewal = t["kind"] == "renew";
         x["resume"]["phase"] = "acknowledged".into();
-        x["state"] = "working".into();
+        if !is_renewal {
+            x["state"] = "working".into();
+        }
         x["resume"]["receipt"] = receipt.clone();
         with_duplicate(&receipt, false)
+    } else if x["resume"]["kind"] == "renew" && x["resume"]["phase"] == "claimed" {
+        return bad(
+            409,
+            "Acknowledge renewal before receiving inputs or reporting",
+        );
+    } else if name == "dot.ask-questions" && a["action"] == "history" {
+        if x["resume"]["kind"] != "renew"
+            || x["mode"] == "api"
+            || !x["close"].is_null()
+            || !shape(a, &["seatId", "runId", "requestId", "action", "before"])
+        {
+            return bad(409, "Active renewed chat required");
+        }
+        let before = a["before"]
+            .as_i64()
+            .filter(|v| *v > 0)
+            .ok_or(WorkerError::Reject(422, "Invalid history cursor"))?;
+        let seat = field_id(&a["seatId"], "Invalid seatId")?;
+        return Ok(Some(renewal_history(&tx, seat, before)?));
     } else {
         return Ok(None);
     };

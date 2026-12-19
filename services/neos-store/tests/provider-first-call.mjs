@@ -132,5 +132,44 @@ try{
  const state=(await asOwner('state'))[1];
  assert.ok(state.archive.some(s=>s.id===seatId));
  assert.ok(state.seats.some(s=>s.id===next[1].seatId));
- console.log('PASS: exact owner CLI, both orders, racing first call, retry, proof isolation, provider targets, worker loop, legacy restart, same-worker recovery and fenced replacement.');
+ const nextScope={seatId:next[1].seatId,runId:next[1].runId,questionId:next[1].questionId};
+ const fixtureText='Mentioned earlier: the fixture color is indigo.';
+ assert.equal((await tool('dot.report',{seatId:nextScope.seatId,runId:nextScope.runId,
+  requestId:'before-renew-report',text:fixtureText}))[0],200);
+ const renewalFile=path.join(dir,'renew.grant'), checkpoint=path.join(dir,'renew.checkpoint');
+ await fs.writeFile(checkpoint,'Waiting safely; no operation in flight.',{mode:0o600});
+ const renewalArgs=['renew','--seat','muse.1','--worker','muse:fixture-3','--previous-worker','muse:fixture-2',
+  '--generation','2','--status','cancelled','--observed-at',String(Date.now()),'--request-id','renew-fixture',
+  '--checkpoint-file',checkpoint];
+ const renewed=await runCli(...renewalArgs,'--grant-file',renewalFile);
+ const handoff=JSON.parse(await fs.readFile(renewalFile,'utf8'));
+ assert.equal((await fs.stat(renewalFile)).mode&0o777,0o600);
+ assert.ok(!JSON.stringify(renewed).includes(handoff.runId));
+ assert.equal(handoff.seatId,nextScope.seatId);
+ assert.equal(handoff.pending.questionId,nextScope.questionId);
+ assert.equal(handoff.generation,3);
+ assert.ok(handoff.history.messages.some(m=>m.text===fixtureText));
+ assert.equal((await tool('dot.ask-questions',{...nextScope,requestId:'fenced',action:'poll'}))[0],403);
+ assert.equal((await tool('dot.report',{seatId:handoff.seatId,runId:handoff.runId,requestId:'premature',text:'do not show'}))[0],409);
+ const newSeat={seatId:handoff.seatId,slot:handoff.slot,generation:handoff.generation};
+ assert.equal((await asOwner('steer',{...newSeat,requestId:'queued-during-renew',text:'Keep the example short'}))[0],200);
+ assert.equal((await asOwner('answer',{...newSeat,questionId:nextScope.questionId,answer:'Use my earlier color.'}))[0],200);
+ assert.equal((await runCli(...renewalArgs,'--grant-file',path.join(dir,'retry.grant'))).duplicate,true);
+ await stop();await start();
+ const renewedScope={...nextScope,runId:handoff.runId};
+ const resumeArgs={seatId:handoff.seatId,runId:handoff.runId,requestId:'renew-ack',
+  resumeAck:{resumeId:handoff.resumeId,generation:handoff.generation,slot:handoff.slot,worker:handoff.worker}};
+ assert.equal((await tool('dot.report',resumeArgs))[1].status,'resumed');
+ assert.equal((await tool('dot.report',resumeArgs))[1].duplicate,true);
+ const page=await tool('dot.ask-questions',{seatId:handoff.seatId,runId:handoff.runId,requestId:'history',action:'history',before:10});
+ assert.equal(page[0],200);assert.ok(page[1].messages.some(m=>m.text===fixtureText));
+ const renewedPoll=await tool('dot.ask-questions',{...renewedScope,requestId:'renew-poll',action:'poll'});
+ assert.equal(renewedPoll[1].answer,'Use my earlier color.');
+ assert.equal(renewedPoll[1].steers[0].text,'Keep the example short');
+ assert.equal((await tool('dot.ask-questions',{...renewedScope,requestId:'renew-input-ack',action:'ack',steerIds:renewedPoll[1].steers.map(x=>x.id)}))[1].status,'acknowledged');
+ const afterRenew=(await asOwner('state'))[1];
+ assert.equal(afterRenew.archive.length,state.archive.length);
+ assert.equal(afterRenew.seats.find(s=>s.id===handoff.seatId).generation,3);
+ assert.ok(!JSON.stringify(afterRenew).includes(handoff.runId));
+ console.log('PASS: exact owner CLI, both orders, racing first call, retry, proof isolation, provider targets, worker loop, legacy restart, same-worker recovery, fenced replacement and same-chat renewal with preserved input.');
 }finally{await stop();await fs.rm(dir,{recursive:true,force:true});}

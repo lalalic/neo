@@ -70,6 +70,24 @@ own workers; the shared service stores bindings, conversations and leases.
   Confirm actual ACK/check-in after recovery. Keep verified closures and
   archived history separate; browser refresh never changes workers.
 
+## Explicit worker renewal (keep the chat)
+
+- Only when the owner specifically requests a different worker on the same
+  chat. This is not routine refresh, same-worker recovery, or Clear.
+- Start and inspect the candidate without seat access. Verify its needed tools
+  first. Have the prior worker checkpoint, stop and prove terminal status.
+  Store decisions, work already done, unresolved effects and next step in an
+  owner-private checkpoint. Do not assume an uncertain effect did not occur.
+- Use `neo neos renew --help`. Provide the exact old worker/generation,
+  fresh terminal observation, distinct new worker, stable request ID, private
+  checkpoint and private grant output. Give the grant only to the candidate.
+- Candidate acknowledges with `dot.report resumeAck`, then polls the exact
+  `pending.questionId` from the grant if present. It must not open a
+  duplicate question or reprocess transcript history. Older pages are
+  available using `dot.ask-questions action=history` with the `before` cursor.
+- Verify the replacement acknowledgment and check-in on the same seat.
+  Never use Clear to renew. Do not use this operation for API seats.
+
 ## Shared worker loop
 
 Only dot.report and dot.ask-questions are needed. Open one durable question
