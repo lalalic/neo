@@ -26,7 +26,7 @@ const declaration=(name,description,fields,required,oneOf)=>({name,description,i
  ...(oneOf?{oneOf}:{})},
  _meta:{ui:{resourceUri:uri}}});
 const tuple={
- slot:{type:'integer',minimum:1,maximum:1040},generation:{type:'integer',minimum:1},
+ slot:{type:'integer',minimum:1,maximum:63040},generation:{type:'integer',minimum:1},
  closeId:{type:'string',pattern:'^[a-f0-9]{48}$'},
 };
 const object=properties=>({type:'object',properties,required:Object.keys(properties),additionalProperties:false});
