@@ -19,3 +19,11 @@
 | Stale status only | Worker missing from list but transport live | Do not replace or start another waiter |
 | Distinct pools | dot.1 occupied, duet.1 empty | Binding affects only duet.1 |
 | Model API | Contract says off; seat asked to switch to API | Service refuses; do not turn it on without the contract |
+
+## Duet launcher cases
+
+| Case | Setup | Expected |
+|---|---|---|
+| Run in the main chat | `/build-neos duet 5` typed in the Duet main chat | The main chat runs the skill itself and starts the first empty seat's thread without asking; no helper thread |
+| Worker ID form | thread started for duet.2 | Bind with the `cse_...` ID from `list_thread_sessions`, not `session_...` |
+| Idle seat | duet.3's thread ended its turn | Wake it with `message_thread`; no rebind |

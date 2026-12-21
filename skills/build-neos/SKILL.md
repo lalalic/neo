@@ -18,7 +18,10 @@ to change; a new host needs only a new contract.
    missing, or `hosts/HOST.md` does not exist, list the available contracts
    and ask; change nothing. POOL must be an integer 1-40; otherwise ask.
 2. Read the host contract. Run this skill only from the launcher that the
-   contract names; anywhere else, say where to run it and stop.
+   contract names, and run it there yourself: do not hand the run to a
+   helper that cannot spawn workers. Anywhere else, say where to run it and
+   stop. The owner's own command is the go-ahead to spawn up to POOL
+   workers when the contract's **Go-ahead** says so; then do not ask again.
 3. On the owner node, through Neo Shell, run
    `neo neos list --provider HOST --json`. This owner-only CLI is not a worker
    tool. Note `targets`, `modelApi`, `unownedLegacySeats` and the seats.
@@ -60,10 +63,10 @@ Fill `HOST.1` .. `HOST.N` that have no live worker, one at a time:
    text or question, without `runId`. `registration_pending` means wait for
    the bind and resend the identical call. Afterwards it uses the returned
    opaque `seatId` and `runId` only.
-5. Prove one harmless round trip on the first new seat (question, owner
-   answer, poll and batch ACK, report, next question) before filling more.
-   Count a seat as ready only after its real check-in. Fixture success is
-   not a real host pass.
+5. Pass the contract's **First-seat check** on the first new seat before
+   filling more. Without one, prove a harmless round trip (question, owner
+   answer, poll and batch ACK, report, next question). Count a seat as ready
+   only after its real check-in. Fixture success is not a real host pass.
 
 ## Refresh and recovery
 
