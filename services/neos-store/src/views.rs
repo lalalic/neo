@@ -241,6 +241,11 @@ fn web_seat(
         row["provider"] = provider.clone();
         row["seatAlias"] = x["seatAlias"].clone();
     }
+    if let Some(slot) = x["slot"].as_i64() {
+        if let Some(h) = crate::hosts::for_slot(conn, slot)? {
+            row["modelApi"] = json!(h.model_api);
+        }
+    }
     if let Some(v) = x.get("label") {
         row["label"] = v.clone();
     }

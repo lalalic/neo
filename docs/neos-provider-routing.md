@@ -1,14 +1,35 @@
-# Provider-neutral Neos seats
+# Host-neutral Neos seats
 
-One Rust service and one worker protocol serve the existing Dot pool and
-future Muse workers. Neo.app remains the owner sign-in and gateway; it does
-not spawn subagents. Build Neos is an installed Neo skill. Only the native
-launcher spawns, lists, resumes or interrupts its provider's workers.
+One Rust service and one worker protocol serve every launcher host (Dot,
+Muse, Duet, or any later one). The service contains no code for any host: a
+host is owner-registered data in `neos_hosts` (name, band of internal slot
+numbers, model API flag). Everything a host does differently is a host
+contract in the Build Neos skill (`skills/build-neos/hosts/NAME.md`, shape in
+`hosts/CONTRACT.md`). Adding a host means adding a contract, not code.
+Neo.app remains the owner sign-in and gateway; it does not spawn subagents.
+Only the native launcher spawns, lists, resumes or interrupts its workers.
+
+## Host registry
+
+- `neo neos target --provider NAME --count N` or the first `bind` registers a
+  host and gives it the lowest free band; seat `NAME.n` is internal slot
+  `band * 1000 + n`. Bands never move once assigned.
+- On startup the service adopts hosts already named in saved bindings,
+  targets and seat aliases, in the bands those records use. On the owner's
+  live store this keeps Dot in band 0 with model API on.
+- Seats saved before hosts were named (band 0, no alias) stay unlisted until
+  exactly one host adopts them: `neo neos host --provider NAME
+  --adopt-legacy`. `neo neos list` reports `unownedLegacySeats` meanwhile.
+- `neo neos host --provider NAME --model-api on|off` sets whether that host's
+  seats may switch to API mode. New hosts start off.
+- The service only enforces the shared worker ID charset; a host contract's
+  stricter ID shape is checked by the launcher before `bind`.
+- Neo Mobile's views, the gateway and its hostname are unchanged.
 
 ## First call and launcher binding
 
-The public slot name is provider-qualified (dot.1 or muse.1). It is not a
-credential. The launcher assigns that name, spawns an exact worker, and
+The public slot name is host-qualified (for example dot.1 or duet.1). It is
+not a credential. The launcher assigns that name, spawns an exact worker, and
 uses the private Neo CLI to bind its real runtime ID to the seat. There is
 no launch ID. The owner-authenticated Rust API persists the binding; the
 worker does not invoke the roster API. Neither a retry nor a racing
@@ -48,9 +69,12 @@ exact-run fencing after proven interruption. Explicit owner Close wins;
 closing or replacing a worker must not permit stale initial calls to
 create another seat. Historical chats remain archived.
 
-The existing neo/dots model API is Dot-only. Muse chat uses the same
-contract, but does not enter that API pool. A future Muse alias needs
-independent verified machine routing; do not offer it until then.
+Each host with model API on has its own Responses pool, `neo/<host>s`
+(`neo/dots`, `neo/muses`, `neo/duets`). A request reaches only API-mode seats
+of that host; a continuation must stay in the same pool. `neo/dots` also keeps
+serving the unnamed legacy seats. Response IDs keep the `resp_dots_` prefix,
+so NeoX routes reads and cancels unchanged; NeoX forwards the whole
+`neo/<host>s` namespace to Neos, which rejects aliases without a pool (422).
 The current Neo Mobile gateway only accepts slots 1–5; its compatibility view keeps those Dot slots and does not advertise extended seats. The browser and CLI support the extended provider pools. No external provider SDK is required in Rust. Provider launch behavior is
 a capability of the selected launcher, not inferred by provider name.
 

@@ -339,7 +339,7 @@ impl Backend {
                 if native
                     && a["seatId"]
                         .as_str()
-                        .is_some_and(|v| crate::roster::alias(v).is_some())
+                        .is_some_and(crate::roster::is_alias)
                 {
                     return convert(crate::roster::first(&mut self.db, &body["name"], a, now));
                 }

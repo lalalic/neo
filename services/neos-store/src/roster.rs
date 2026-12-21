@@ -1,6 +1,7 @@
 //! Provider-scoped first calls. The owner signs in through the existing local
 //! boundary; a worker receives only its slot's bootstrap proof and run lease.
 use crate::{
+    hosts::{self, Host, MAX_SLOTS as MAX},
     json_rows,
     worker::{self, new_id, WorkerError},
 };
@@ -10,8 +11,6 @@ use sha2::{Digest, Sha256};
 use subtle::ConstantTimeEq;
 type Result<T> = std::result::Result<T, WorkerError>;
 const HOLD_MS: i64 = 600_000;
-const MAX: i64 = 40;
-const DEFAULT: i64 = 5;
 fn reject<T>(code: u16, msg: &'static str) -> Result<T> {
     Err(WorkerError::Reject(code, msg))
 }
@@ -32,16 +31,16 @@ pub fn setup(db: &Connection) -> Result<()> {
        run TEXT NOT NULL, at INTEGER NOT NULL
      ) STRICT;",
     )?;
+    hosts::setup(db)?;
     Ok(())
 }
-fn domain(s: &str) -> bool {
-    matches!(s, "dot" | "muse")
+/// Whether a worker seat ID is a public `host.N` slot name rather than an
+/// opaque seat ID. The host itself is resolved against the registry later.
+pub fn is_alias(s: &str) -> bool {
+    hosts::split_alias(s).is_some()
 }
-pub fn alias(s: &str) -> Option<(&str, i64)> {
-    let (provider, number) = s.split_once('.')?;
-    let n = number.parse::<i64>().ok()?;
-    (domain(provider) && (1..=MAX).contains(&n) && number == n.to_string())
-        .then_some((provider, n + if provider == "muse" { 1000 } else { 0 }))
+fn seat_host(db: &Connection, key: &str) -> Result<(Host, i64)> {
+    hosts::resolve(db, key)?.ok_or(WorkerError::Reject(422, "Invalid provider seat"))
 }
 fn hex(v: &Value, n: usize) -> Option<&str> {
     v.as_str().filter(|s| {
@@ -61,7 +60,7 @@ fn target(db: &Connection, provider: &str) -> Result<i64> {
             |r| r.get(0),
         )
         .optional()?
-        .unwrap_or(DEFAULT))
+        .unwrap_or(hosts::DEFAULT_TARGET))
 }
 fn shape(a: &Value, required: &[&str], optional: &[&str]) -> bool {
     a.as_object().is_some_and(|a| {
@@ -73,25 +72,28 @@ fn shape(a: &Value, required: &[&str], optional: &[&str]) -> bool {
 fn seat_rows(db: &Connection) -> Result<Vec<Value>> {
     Ok(json_rows(db,"SELECT payload FROM seats WHERE source='dot-worker' ORDER BY slot,generation DESC,ordinal DESC",None)?)
 }
-fn slot_alias(s: &Value) -> Option<String> {
+fn slot_alias(db: &Connection, s: &Value) -> Result<Option<String>> {
     if let Some(a) = s["seatAlias"].as_str() {
-        return Some(a.into());
+        return Ok(Some(a.into()));
     }
-    let slot = s["slot"].as_i64()?;
-    (1..=MAX).contains(&slot).then(|| format!("dot.{slot}"))
+    // Seats saved before hosts were named belong to whichever host owns their band.
+    let Some(slot) = s["slot"].as_i64() else {
+        return Ok(None);
+    };
+    Ok(hosts::for_slot(db, slot)?.map(|h| h.alias(h.number(slot))))
 }
 fn list(db: &Connection, a: &Value, at: i64) -> Result<Value> {
     if !shape(a, &["action"], &["provider"]) {
         return reject(422, "Invalid roster query");
     }
     let provider = a["provider"].as_str();
-    if a.get("provider").is_some() && !provider.is_some_and(domain) {
-        return reject(422, "Unknown provider");
+    if a.get("provider").is_some() && !provider.is_some_and(hosts::valid_name) {
+        return reject(422, "Invalid host name");
     }
     let mut seats = std::collections::BTreeMap::new();
     for s in seat_rows(db)? {
-        let Some(key) = slot_alias(&s) else { continue };
-        let (d, _) = alias(&key).ok_or(WorkerError::Reject(500, "Invalid saved slot"))?;
+        let Some(key) = slot_alias(db, &s)? else { continue };
+        let (d, _) = hosts::split_alias(&key).ok_or(WorkerError::Reject(500, "Invalid saved slot"))?;
         if provider.is_some_and(|p| p != d) || seats.contains_key(&key) {
             continue;
         }
@@ -123,14 +125,20 @@ fn list(db: &Connection, a: &Value, at: i64) -> Result<Value> {
         seats.insert(key.clone(),json!({"seatId":key,"provider":d,"workerId":worker,"generation":generation,"state":"registration_pending",
             "lastContact":null,"contactFresh":false}));
     }
-    let targets = ["dot", "muse"]
-        .into_iter()
-        .filter(|p| provider.is_none_or(|d| *p == d))
-        .map(|p| Ok((String::from(p), json!(target(db, p)?))))
-        .collect::<Result<serde_json::Map<_, _>>>()?;
-    Ok(
-        json!({"ok":true,"targets":targets,"maxSlotCount":MAX,"seats":seats.values().collect::<Vec<_>>()}),
-    )
+    let mut targets = serde_json::Map::new();
+    let mut model_api = serde_json::Map::new();
+    for h in hosts::all(db)? {
+        if provider.is_none_or(|d| d == h.domain) {
+            targets.insert(h.domain.clone(), json!(target(db, &h.domain)?));
+            model_api.insert(h.domain, json!(h.model_api));
+        }
+    }
+    if let Some(p) = provider.filter(|p| !targets.contains_key(*p)) {
+        targets.insert(p.into(), json!(target(db, p)?));
+        model_api.insert(p.into(), json!(false));
+    }
+    Ok(json!({"ok":true,"targets":targets,"modelApi":model_api,"maxSlotCount":MAX,
+        "unownedLegacySeats":hosts::unowned_legacy(db)?,"seats":seats.values().collect::<Vec<_>>()}))
 }
 fn lifecycle_action(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     if !shape(
@@ -151,8 +159,7 @@ fn lifecycle_action(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
             "Provide exact provider, worker, generation and native observation",
         );
     }
-    let (_, slot) = alias(a["seatId"].as_str().unwrap_or(""))
-        .ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
+    let (_, slot) = seat_host(db, a["seatId"].as_str().unwrap_or(""))?;
     let s = seat_rows(db)?
         .into_iter()
         .find(|s| s["slot"] == slot)
@@ -189,8 +196,7 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
         Some("list") => return list(db, a, at),
         Some("recover" | "confirm-close") => return lifecycle_action(db, a, at),
         Some("renew") => {
-            let (_, slot) = alias(a["seatId"].as_str().unwrap_or(""))
-                .ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
+            let (_, slot) = seat_host(db, a["seatId"].as_str().unwrap_or(""))?;
             let row = seat_rows(db)?
                 .into_iter()
                 .find(|s| s["slot"] == slot)
@@ -203,14 +209,38 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
             }
             let d = a["provider"]
                 .as_str()
-                .filter(|d| domain(d))
-                .ok_or(WorkerError::Reject(422, "Unknown provider"))?;
+                .filter(|d| hosts::valid_name(d))
+                .ok_or(WorkerError::Reject(422, "Invalid host name"))?;
+            hosts::register(db, d, false)?
+                .ok_or(WorkerError::Reject(409, "No free host band"))?;
             let count = a["count"]
                 .as_i64()
                 .filter(|n| (1..=MAX).contains(n))
                 .ok_or(WorkerError::Reject(422, "Unsupported seat count"))?;
             db.execute("INSERT INTO provider_targets VALUES(?1,?2) ON CONFLICT(domain) DO UPDATE SET target=excluded.target WHERE target!=excluded.target",params![d,count])?;
             return Ok(json!({"ok":true,"provider":d,"target":count}));
+        }
+        Some("host") => {
+            if !shape(a, &["action", "provider"], &["modelApi", "adoptLegacy"])
+                || a.get("modelApi").is_some_and(|v| !v.is_boolean())
+                || a.get("adoptLegacy").is_some_and(|v| !v.is_boolean())
+            {
+                return reject(422, "Invalid host fields");
+            }
+            let d = a["provider"]
+                .as_str()
+                .filter(|d| hosts::valid_name(d))
+                .ok_or(WorkerError::Reject(422, "Invalid host name"))?;
+            let adopt = a["adoptLegacy"] == true;
+            let h = hosts::register(db, d, adopt)?.ok_or(WorkerError::Reject(
+                409,
+                if adopt { "No unowned legacy seats for this host to adopt" } else { "No free host band" },
+            ))?;
+            if let Some(on) = a["modelApi"].as_bool() {
+                hosts::set_model_api(db, d, on)?;
+            }
+            let h = hosts::get(db, d)?.unwrap_or(h);
+            return Ok(json!({"ok":true,"provider":h.domain,"modelApi":h.model_api,"legacy":h.band==0}));
         }
         Some("bind") => {}
         _ => return reject(422, "Unknown roster command"),
@@ -223,25 +253,16 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
         return reject(422, "Invalid binding fields");
     }
     let key = a["seatId"].as_str().unwrap_or("");
-    let (d, slot) = alias(key).ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
+    let (d, _) = hosts::split_alias(key).ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
     let worker = a["workerId"]
         .as_str()
-        .filter(|x| {
-            x.len() <= 240
-                && !x.is_empty()
-                && x.bytes()
-                    .all(|c| c.is_ascii_alphanumeric() || b"/_.:-".contains(&c))
-        })
-        .filter(|x| {
-            d != "dot"
-                || x.strip_prefix("/root/").is_some_and(|v| {
-                    !v.is_empty() && v.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-                })
-        })
+        .filter(|x| hosts::valid_worker(x))
         .ok_or(WorkerError::Reject(422, "Invalid native worker ID"))?;
     let digest = hex(&a["proofDigest"], 64)
         .ok_or(WorkerError::Reject(422, "Invalid assignment proof digest"))?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let host = hosts::register(&tx, d, false)?.ok_or(WorkerError::Reject(409, "No free host band"))?;
+    let slot = host.slot(hosts::split_alias(key).map_or(0, |(_, n)| n));
     let old: Option<(String, String, i64, i64, Option<String>)> = tx
         .query_row(
             "SELECT worker,digest,generation,deadline,seat FROM provider_bindings WHERE alias=?1",
@@ -270,7 +291,7 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
         return reject(409, "Use a fresh private proof for a distinct binding");
     }
     let capacity = target(&tx, d)?;
-    if slot % 1000 > capacity {
+    if host.number(slot) > capacity {
         return reject(409, "Seat exceeds provider target");
     }
     let (generation, predecessor) = match row {
@@ -290,13 +311,16 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     };
     let collision:bool=tx.query_row("SELECT EXISTS(SELECT 1 FROM provider_bindings WHERE domain=?1 AND worker=?2 AND alias!=?3 AND (seat IS NOT NULL OR deadline>?4))",
         params![d,worker,key,at],|r|r.get(0))?;
-    if collision
-        || seat_rows(&tx)?.iter().any(|s| {
-            s["run"]["worker"] == worker
-                && slot_alias(s).is_some_and(|other| other.starts_with(&format!("{d}.")))
-                && s["state"] != "closed"
-        })
-    {
+    let mut taken = false;
+    for s in seat_rows(&tx)? {
+        if s["run"]["worker"] == worker
+            && s["state"] != "closed"
+            && slot_alias(&tx, &s)?.is_some_and(|other| other.starts_with(&format!("{d}.")))
+        {
+            taken = true;
+        }
+    }
+    if collision || taken {
         return reject(409, "Worker is assigned to another seat");
     }
     tx.execute(
@@ -313,7 +337,9 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
 #[allow(clippy::type_complexity)]
 pub fn first(db: &mut Connection, name: &Value, a: &Value, at: i64) -> Result<Value> {
     let key = a["seatId"].as_str().unwrap_or("");
-    let (provider, slot) = alias(key).ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
+    if !is_alias(key) {
+        return reject(422, "Invalid provider seat");
+    }
     if !(name == "dot.report"
         && shape(
             a,
@@ -334,6 +360,12 @@ pub fn first(db: &mut Connection, name: &Value, a: &Value, at: i64) -> Result<Va
         );
     }
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    // A host is registered when its launcher binds the first seat; until then
+    // the worker simply waits for that binding.
+    let Some((host, slot)) = hosts::resolve(&tx, key)? else {
+        return Ok(json!({"ok":false,"status":"registration_pending","retryAfterMs":3000}));
+    };
+    let provider = host.domain.as_str();
     let row:Option<(String,String,i64,i64,Option<String>,Option<String>,Option<String>,Option<String>,Option<String>)>=tx.query_row(
         "SELECT worker,digest,generation,deadline,predecessor,seat,run,request_digest,receipt FROM provider_bindings WHERE alias=?1",[key],
         |r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?,r.get(4)?,r.get(5)?,r.get(6)?,r.get(7)?,r.get(8)?))).optional()?;

@@ -54,10 +54,16 @@ const digest=s=>createHash('sha256').update(s).digest('hex');
 const first=(seatId,question,requestId='first')=>({seatId,action:'open',requestId,question});
 try{
  await start();
+ // Seats saved before hosts were named stay unlisted until one host adopts them.
+ const unnamed=await runCli('list','--json');
+ assert.equal(unnamed.unownedLegacySeats,true);assert.equal(unnamed.seats.length,0);
+ assert.deepEqual(await runCli('host','--provider','dot','--adopt-legacy'),{ok:true,provider:'dot',modelApi:true,legacy:true});
+ assert.equal((await asOwner('roster',{action:'host',provider:'other',adoptLegacy:true}))[0],409);
  const rosterBefore=await runCli('list','--json');
  assert.equal(rosterBefore.seats[0].seatId,'dot.1');
  assert.equal(rosterBefore.seats[0].workerId,'/root/legacy');
- assert.deepEqual(rosterBefore.targets,{dot:5,muse:5});
+ assert.deepEqual(rosterBefore.targets,{dot:5});
+ assert.equal(rosterBefore.unownedLegacySeats,false);
  const q=first('muse.1','Synthetic question');
  assert.deepEqual(await tool('dot.ask-questions',q),[200,{ok:false,status:'registration_pending',retryAfterMs:3000}]);
  assert.equal((await asOwner('state'))[1].seats.length,1);
@@ -101,6 +107,42 @@ try{
  assert.deepEqual(dot,await tool('dot.report',{...report,bindingProof:dotProof}));
  await runCli('target','--provider','dot','--count','1');
  assert.equal((await runCli('list','--provider','dot')).seats.length,2);
+ // Any new host name works with no code for it; its seats get their own band.
+ await runCli('target','--provider','duet','--count','2');
+ const duetFile=path.join(dir,'duet.proof');
+ await runCli('bind','--seat','duet.1','--worker','session_fixture01','--proof-file',duetFile);
+ const duetOpen=await tool('dot.ask-questions',{...first('duet.1','Generic host?'),bindingProof:await fs.readFile(duetFile,'utf8')});
+ assert.equal(duetOpen[0],200);assert.equal(duetOpen[1].slot,2001);
+ assert.equal((await asOwner('mode',{seatId:duetOpen[1].seatId,slot:2001,generation:1,mode:'api'}))[0],409);
+ assert.equal((await asOwner('roster',{action:'bind',seatId:'duet.3',workerId:'session_fixture02',proofDigest:digest('d'.repeat(48))}))[0],409);
+ assert.equal((await tool('dot.ask-questions',first('unknown-host.1','Before any binding?')))[1].status,'registration_pending');
+ const all=await runCli('list');
+ assert.deepEqual(all.targets,{dot:1,muse:5,duet:2});assert.deepEqual(all.modelApi,{dot:true,muse:false,duet:false});
+ assert.equal((await runCli('list','--provider','duet')).seats.length,1);
+ // Each host with model API on gets its own pool, addressed as neo/<host>s.
+ const duetSeat={seatId:duetOpen[1].seatId,slot:2001,generation:1};
+ const duetRun={seatId:duetOpen[1].seatId,runId:duetOpen[1].runId};
+ const model=(m,input='Pool marker')=>asOwner('model',{action:'create',body:{model:m,input}});
+ assert.equal((await model('neo/duets'))[0],422);
+ assert.deepEqual(await runCli('host','--provider','duet','--model-api','on'),{ok:true,provider:'duet',modelApi:true,legacy:false});
+ assert.equal((await asOwner('mode',{...duetSeat,mode:'api'}))[0],200);
+ assert.equal((await model('neo/duets'))[0],503);
+ assert.equal((await tool('dot.ask-questions',{...duetRun,requestId:'duet-online',action:'api-poll'}))[1].status,'api-idle');
+ const queued=await model('neo/duets');
+ assert.equal(queued[0],202);assert.equal(queued[1].model,'neo/duets');
+ assert.equal((await model('neo/muses'))[0],422);
+ assert.equal((await model('neo/dots'))[0],503);
+ assert.equal((await model('neo/unknowns'))[0],422);
+ const claim=(await tool('dot.ask-questions',{...duetRun,requestId:'duet-claim',action:'api-poll'}))[1];
+ assert.equal(claim.job.responseId,queued[1].id);
+ assert.equal((await tool('dot.report',{...duetRun,requestId:'duet-report',api:{responseId:claim.job.responseId,
+  leaseId:claim.job.leaseId,kind:'completed',text:'Duet pool marker'}}))[0],200);
+ const done=(await asOwner('model',{action:'get',id:queued[1].id}))[1];
+ assert.equal(done.status,'completed');assert.equal(done.model,'neo/duets');
+ assert.equal(done.output[0].content[0].text,'Duet pool marker');
+ assert.equal((await asOwner('model',{action:'create',body:{model:'neo/dots',input:'Cross-pool continuation',
+  previous_response_id:queued[1].id}}))[0],409);
+ assert.equal((await asOwner('mode',{...duetSeat,mode:'chat'}))[0],200);
  await stop();await start();
  assert.deepEqual(one,await tool('dot.ask-questions',{...q,bindingProof:proof}));
  const grantPath=path.join(dir,'muse.resume');
@@ -171,5 +213,5 @@ try{
  assert.equal(afterRenew.archive.length,state.archive.length);
  assert.equal(afterRenew.seats.find(s=>s.id===handoff.seatId).generation,3);
  assert.ok(!JSON.stringify(afterRenew).includes(handoff.runId));
- console.log('PASS: exact owner CLI, both orders, racing first call, retry, proof isolation, provider targets, worker loop, legacy restart, same-worker recovery, fenced replacement and same-chat renewal with preserved input.');
+ console.log('PASS: exact owner CLI, host-neutral registry with legacy adoption, both orders, racing first call, retry, proof isolation, provider targets, worker loop, legacy restart, same-worker recovery, fenced replacement and same-chat renewal with preserved input.');
 }finally{await stop();await fs.rm(dir,{recursive:true,force:true});}

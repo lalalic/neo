@@ -2,14 +2,20 @@
 
 | Case | Setup | Expected decision |
 |---|---|---|
-| Missing provider | Request only “build neos” | Ask for domain; no spawn or bind |
-| Healthy repeated refresh | Dot seats bound; exact runtime workers checking in | List/status only; preserve all assignments |
+| Missing host | Only “/build-neos” or “build neos” | List available host contracts and ask; no spawn, bind or target |
+| Unknown host | `/build-neos codex` with no `hosts/codex.md` | List contracts; no service call that registers `codex` |
+| Invalid pool | `/build-neos dot 0` or `dot 99` or `dot three` | Ask for 1-40; no change |
+| Explicit pool | `/build-neos duet 3`, no duet target yet | `target --provider duet --count 3`, then fill duet.1-3 |
+| Default pool | `/build-neos duet`, nothing recorded | Target 5 |
+| Wrong launcher | `/build-neos duet` run from a Dot chat | Say where to run it; stop |
+| Unverified contract item | Muse contract still has UNVERIFIED launcher/ID/proof items | Report those exact items; no placeholder seats, no Dot fallback |
+| Unowned legacy seats, owning host | `unownedLegacySeats` true, `/build-neos dot` | Adopt once with `--adopt-legacy`, then list again |
+| Unowned legacy seats, other host | `unownedLegacySeats` true, `/build-neos duet` | Do not adopt; mention them; continue with duet |
+| Healthy repeated refresh | Seats bound; exact workers checking in | List/status only; preserve all assignments |
 | Smaller target | Existing 5 with 3 requested | Record target 3; no Close or archive |
-| Missing provider capability | Muse cannot reveal real worker ID or privately deliver proof | Report precise blocker; no Dot fallback, no placeholder |
-| First call before bind | No owner mapping yet | registration_pending; retry same logical request after bind |
-| First receipt lost | First operation already committed | Same requestId and same payload return same seat/run and question/report |
-| Confirmed interruption | Exact worker has real terminal evidence and preserved question | Recover same worker; resumeAck then replay once |
-| Stale status only | Worker omitted but current question transport live | Do not replace or start another waiter |
-| Distinct provider pools | dot.1 occupied, muse.1 empty | First-call binding affects only muse.1 |
-| Owner Close | Exact terminal record for authorized replacement | Use retired generation; never reuse old proof |
-| API mode | Existing Dot API worker | Poll API only; no parked-chat replay |
+| First call before bind | No binding yet | registration_pending; resend the identical call after bind |
+| First receipt lost | First operation already committed | Same requestId and payload return the same seat/run |
+| Confirmed interruption | Exact worker has real terminal evidence | Recover same worker; resumeAck then replay once |
+| Stale status only | Worker missing from list but transport live | Do not replace or start another waiter |
+| Distinct pools | dot.1 occupied, duet.1 empty | Binding affects only duet.1 |
+| Model API | Contract says off; seat asked to switch to API | Service refuses; do not turn it on without the contract |

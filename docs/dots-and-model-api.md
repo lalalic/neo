@@ -10,7 +10,7 @@ The [unified sign-in design](neo-personal-sign-in.md) owns the edge trust rules.
 | --- | --- | --- |
 | Dots web | `/dots` on the personal host | Manage the five seats; chat, pick Chat/API, inspect status, clear/archive and delete an archive. |
 | Neo Mobile | Chat destination picker | Neo Chat remains the default. Only Chat-mode Dots are selectable. Each selected seat has its own bounded history/draft; sends are fenced to that seat and generation. |
-| Personal Model API | `POST /neo-model/v1/responses`, model `neo/dots` | Queue a text request; an eligible API worker claims it. The normal Codex aliases still take their original route. |
+| Personal Model API | `POST /neo-model/v1/responses`, model `neo/dots` (or `neo/<host>s` for another host's pool, see [host routing](neos-provider-routing.md)) | Queue a text request; an eligible API worker of that pool claims it. The normal Codex aliases still take their original route. |
 | Native workers | Federated `dot.ask-questions` and `dot.report` | Carry the same private grant through the wait/work loop; no extra tool is required. |
 
 The workspace is branded **Neos**; `/dots`, the agent/tool names and the

@@ -9,7 +9,62 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 type Result<T> = std::result::Result<T, WorkerError>;
-const MODEL: &str = "neo/dots";
+/// Every host with model API on has its own pool, addressed as `neo/<host>s`
+/// (host `dot` -> `neo/dots`). The service's original alias also keeps
+/// addressing the seats saved before hosts were named, whichever host (if
+/// any) has adopted them, so existing callers keep working.
+const ORIGINAL_MODEL: &str = "neo/dots";
+/// A pool is a host name; `None` is the unnamed legacy pool.
+type Pool = Option<String>;
+fn pool_model(pool: &Pool) -> String {
+    pool.as_deref()
+        .map_or_else(|| ORIGINAL_MODEL.to_owned(), |d| format!("neo/{d}s"))
+}
+fn legacy_pool(tx: &Connection) -> Result<Pool> {
+    Ok(crate::hosts::for_slot(tx, 1)?.map(|h| h.domain))
+}
+/// Resolve a requested model alias to its pool, if that pool accepts API work.
+fn model_pool(tx: &Connection, model: &Value) -> Result<Option<Pool>> {
+    let Some(model) = model.as_str() else {
+        return Ok(None);
+    };
+    let named = model
+        .strip_prefix("neo/")
+        .and_then(|m| m.strip_suffix('s'))
+        .filter(|m| crate::hosts::valid_name(m))
+        .map(|m| crate::hosts::get(tx, m))
+        .transpose()?
+        .flatten();
+    if let Some(h) = named {
+        return Ok(h.model_api.then_some(Some(h.domain)));
+    }
+    if model == ORIGINAL_MODEL {
+        let legacy = legacy_pool(tx)?;
+        let open = match &legacy {
+            Some(d) => crate::hosts::get(tx, d)?.is_some_and(|h| h.model_api),
+            None => true,
+        };
+        return Ok(open.then_some(legacy));
+    }
+    Ok(None)
+}
+fn job_pool(j: &Value, legacy: &Pool) -> Pool {
+    j["pool"].as_str().map(str::to_owned).or_else(|| legacy.clone())
+}
+fn seat_pool(tx: &Connection, x: &Value) -> Result<Pool> {
+    Ok(match x["slot"].as_i64() {
+        Some(slot) => crate::hosts::for_slot(tx, slot)?.map(|h| h.domain),
+        None => None,
+    })
+}
+fn pool_ready(tx: &Connection, seats: &[Value], pool: &Pool, at: i64) -> Result<bool> {
+    for s in seats {
+        if ready(s, at) && s["apiDrain"] != true && seat_pool(tx, s)? == *pool {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
 const MAX_WAIT: i64 = 300_000;
 const RETENTION: i64 = 86_400_000;
 const HEARTBEAT: i64 = 45_000;
@@ -240,7 +295,7 @@ fn parse_input(v: &Value) -> Option<String> {
     }
     Some(out.join("\n"))
 }
-fn wire(j: &Value) -> Value {
+fn wire(j: &Value, legacy: &Pool) -> Value {
     let status = match j["status"].as_str() {
         Some("queued") => "in_progress",
         Some("requires_action") => "incomplete",
@@ -248,7 +303,10 @@ fn wire(j: &Value) -> Value {
         None => "failed",
     };
     let completed = j["status"] == "completed";
-    let mut out = json!({"id":j["id"],"object":"response","model":MODEL,
+    let model = j["model"]
+        .as_str()
+        .map_or_else(|| pool_model(&job_pool(j, legacy)), str::to_owned);
+    let mut out = json!({"id":j["id"],"object":"response","model":model,
         "created_at":j["at"].as_i64().unwrap_or(0).div_euclid(1000),"status":status,
         "previous_response_id":j["previous"],"output":if completed {json!([{
             "id":format!("msg_{}",j["id"].as_str().unwrap_or_default().get(10..).unwrap_or_default()),
@@ -285,6 +343,7 @@ pub(crate) fn model_request_with_reference(
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let seats = native_seats(&tx)?;
     sweep(&tx, &seats, at)?;
+    let legacy = legacy_pool(&tx)?;
     let response = match a["action"].as_str() {
         Some("get" | "cancel") => {
             if !response_id(&a["id"]) {
@@ -297,7 +356,7 @@ pub(crate) fn model_request_with_reference(
                 finish(&mut j, "cancelled", at);
                 save(&tx, &j)?;
             }
-            (200, wire(&j))
+            (200, wire(&j, &legacy))
         }
         Some("create") => {
             let b = &a["body"];
@@ -309,8 +368,9 @@ pub(crate) fn model_request_with_reference(
                     )
                 })
             });
+            let pool = model_pool(&tx, &b["model"])?;
             if !valid
-                || b["model"] != MODEL
+                || pool.is_none()
                 || b.get("stream").is_some_and(|v| v != false)
                 || b.get("background").is_some_and(|v| !v.is_boolean())
                 || a.get("key").is_some_and(|v| !key(v))
@@ -327,7 +387,13 @@ pub(crate) fn model_request_with_reference(
                 return fail(404, "Previous Dots response not found");
             }
             let rows = api_rows(&tx)?;
-            let digest = fp(&json!([input, previous]))?;
+            // Other pools add the model so one key cannot cross pools; the
+            // original alias keeps its existing fingerprint for old retries.
+            let digest = if b["model"] == ORIGINAL_MODEL {
+                fp(&json!([input, previous]))?
+            } else {
+                fp(&json!([input, previous, b["model"]]))?
+            };
             if let Some(old) = a
                 .get("key")
                 .and_then(|key| rows.iter().find(|j| j["key"] == *key))
@@ -335,12 +401,13 @@ pub(crate) fn model_request_with_reference(
                 if old["fp"] != digest {
                     return fail(409, "Idempotency key was already used");
                 }
-                (if terminal(old) { 200 } else { 202 }, wire(old))
+                (if terminal(old) { 200 } else { 202 }, wire(old, &legacy))
             } else {
                 let mut context = Vec::new();
                 if !previous.is_null() {
                     let Some(p) = rows.iter().find(|j| {
                         j["id"] == *previous
+                            && pool.as_ref().is_some_and(|p| job_pool(j, &legacy) == *p)
                             && j["spritePhoto"] != true
                             && j["referenceAuthorization"].is_null()
                             && matches!(j["status"].as_str(), Some("completed" | "requires_action"))
@@ -358,14 +425,19 @@ pub(crate) fn model_request_with_reference(
                         context.remove(0);
                     }
                 }
-                if !seats.iter().any(|s| ready(s, at) && s["apiDrain"] != true) {
+                let pool = pool.unwrap_or_default();
+                if !pool_ready(&tx, &seats, &pool, at)? {
                     return fail(503, "No Dots API worker online");
                 }
                 if rows.len() >= 120 || rows.iter().filter(|j| !terminal(j)).count() >= 10 {
                     return fail(429, "Dots queue or daily history capacity reached");
                 }
                 let id = format!("resp_dots_{}", new_id()?);
-                let mut j = json!({"id":id,"input":input,"context":context,"previous":previous,"fp":digest,"at":at,"status":"queued"});
+                let mut j = json!({"id":id,"input":input,"context":context,"previous":previous,"fp":digest,"at":at,"status":"queued",
+                    "model":b["model"]});
+                if let Some(p) = &pool {
+                    j["pool"] = json!(p);
+                }
                 if let Some(k) = a.get("key") {
                     j["key"] = k.clone();
                 }
@@ -376,7 +448,7 @@ pub(crate) fn model_request_with_reference(
                 tx.execute("INSERT INTO api_responses SELECT ?1,COALESCE(MAX(ordinal)+1,0),'queued',NULL,?2 FROM api_responses",
                     params![id,serde_json::to_string(&j)?])?;
                 tx.execute("UPDATE migration SET had_api_responses=1 WHERE id=1", [])?;
-                (202, wire(&j))
+                (202, wire(&j, &legacy))
             }
         }
         _ => return fail(422, "Invalid model operation"),
@@ -393,7 +465,9 @@ pub(crate) fn queue_studio(conn: &mut Connection, at: i64) -> Result<Value> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let seats = native_seats(&tx)?;
     sweep(&tx, &seats, at)?;
-    if !seats.iter().any(|s| ready(s, at) && s["apiDrain"] != true) {
+    // Studio jobs carry no pool and go to the original (legacy) pool.
+    let legacy = legacy_pool(&tx)?;
+    if !pool_ready(&tx, &seats, &legacy, at)? {
         return fail(503, "No Dots API worker online");
     }
     let rows = api_rows(&tx)?;
@@ -408,7 +482,7 @@ pub(crate) fn queue_studio(conn: &mut Connection, at: i64) -> Result<Value> {
         params![id,serde_json::to_string(&j)?])?;
     tx.execute("UPDATE migration SET had_api_responses=1 WHERE id=1", [])?;
     tx.commit()?;
-    Ok(wire(&j))
+    Ok(wire(&j, &legacy))
 }
 
 #[cfg(unix)]
@@ -511,9 +585,15 @@ pub(crate) fn worker_poll_scoped(
     }
     save_seat(&tx, &x)?;
     let rows = api_rows(&tx)?;
+    // A worker only claims queued work addressed to its own host's pool.
+    let legacy = legacy_pool(&tx)?;
+    let mine = seat_pool(&tx, &x)?;
     let chosen = rows.iter().find(|j| lease_match(j, &x)).or_else(|| {
         (x["apiDrain"] != true)
-            .then(|| rows.iter().find(|j| j["status"] == "queued"))
+            .then(|| {
+                rows.iter()
+                    .find(|j| j["status"] == "queued" && job_pool(j, &legacy) == mine)
+            })
             .flatten()
     });
     let out = if let Some(selected) = chosen {
@@ -666,11 +746,16 @@ pub fn switch_mode(conn: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     }
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let seats = native_seats(&tx)?;
-    if seats
+    // Only hosts registered with model API access may join the API pool.
+    // Unnamed legacy seats keep the access they always had.
+    if let Some(slot) = seats
         .iter()
-        .any(|seat| seat["id"] == a["seatId"] && seat["provider"] == "muse")
+        .find(|seat| seat["id"] == a["seatId"])
+        .and_then(|seat| seat["slot"].as_i64())
     {
-        return fail(409, "Muse model routing is not enabled");
+        if crate::hosts::for_slot(&tx, slot)?.is_some_and(|h| !h.model_api) {
+            return fail(409, "Model routing is not enabled for this host");
+        }
     }
     sweep(&tx, &seats, at)?;
     let Some(mut x) = seats.into_iter().find(|x| x["id"] == a["seatId"]) else {

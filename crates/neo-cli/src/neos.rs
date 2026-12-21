@@ -11,10 +11,12 @@ use std::{
 };
 
 const HELP:&str="Usage:
-  neo neos list [--provider dot|muse] [--json]
-  neo neos target --provider dot|muse --count N
-  neo neos bind --seat dot.1 --worker ID --proof-file PRIVATE_ABSOLUTE_PATH [--replace-generation N]
-  neo neos recover|confirm-close --seat dot.1 --worker ID --generation N --status completed|failed|cancelled --observed-at EPOCH_MS --request-id ID [--grant-file PRIVATE_ABSOLUTE_PATH]\n  neo neos renew --seat dot.1 --worker NEW_ID --previous-worker OLD_ID --generation N --status completed|failed|cancelled --observed-at EPOCH_MS --request-id ID --checkpoint-file PRIVATE_ABSOLUTE_PATH --grant-file PRIVATE_ABSOLUTE_PATH
+  HOST is any launcher host name from a Build Neos host contract (lowercase, e.g. dot).
+  neo neos list [--provider HOST] [--json]
+  neo neos target --provider HOST --count N
+  neo neos host --provider HOST [--model-api on|off] [--adopt-legacy]
+  neo neos bind --seat HOST.1 --worker ID --proof-file PRIVATE_ABSOLUTE_PATH [--replace-generation N]
+  neo neos recover|confirm-close --seat HOST.1 --worker ID --generation N --status completed|failed|cancelled --observed-at EPOCH_MS --request-id ID [--grant-file PRIVATE_ABSOLUTE_PATH]\n  neo neos renew --seat HOST.1 --worker NEW_ID --previous-worker OLD_ID --generation N --status completed|failed|cancelled --observed-at EPOCH_MS --request-id ID --checkpoint-file PRIVATE_ABSOLUTE_PATH --grant-file PRIVATE_ABSOLUTE_PATH
   All commands accept --state PRIVATE_STATE_DIRECTORY and --port LOOPBACK_PORT.
   Bind writes the proof only to the specified owner-private file; deliver it only to the exact bound worker.";
 
@@ -91,6 +93,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
     let accepted = match command {
         "list" => &["--provider"][..],
         "target" => &["--provider", "--count"][..],
+        "host" => &["--provider", "--model-api"][..],
         "bind" => &["--seat", "--worker", "--proof-file", "--replace-generation"][..],
         "renew" => &[
             "--seat",
@@ -116,10 +119,15 @@ pub fn run(args: &[String]) -> Result<String, String> {
     };
     let mut flags = BTreeMap::new();
     let mut json_flag = false;
+    let mut adopt_legacy = false;
     let mut rest = args[1..].iter();
     while let Some(flag) = rest.next() {
         if flag == "--json" && command == "list" && !json_flag {
             json_flag = true;
+            continue;
+        }
+        if flag == "--adopt-legacy" && command == "host" && !adopt_legacy {
+            adopt_legacy = true;
             continue;
         }
         if !accepted.contains(&flag.as_str()) && !matches!(flag.as_str(), "--state" | "--port") {
@@ -199,6 +207,19 @@ pub fn run(args: &[String]) -> Result<String, String> {
         }
         "target" => {
             json!({"action":"target","provider":required("--provider")?,"count":required("--count")?.parse::<u16>().map_err(|_|"Invalid count")?})
+        }
+        "host" => {
+            let mut q = json!({"action":"host","provider":required("--provider")?});
+            match flags.get("--model-api").copied() {
+                Some("on") => q["modelApi"] = json!(true),
+                Some("off") => q["modelApi"] = json!(false),
+                Some(_) => return Err("Use --model-api on|off".into()),
+                None => {}
+            }
+            if adopt_legacy {
+                q["adoptLegacy"] = json!(true);
+            }
+            q
         }
         "recover" | "confirm-close" | "renew" => {
             if matches!(command, "recover" | "renew") {

@@ -479,14 +479,7 @@ pub fn renew(conn: &mut Connection, a: &Value, id: &Value, at: i64) -> Result<Va
     let rid = req(a)?;
     let checkpoint = text(&a["checkpoint"], 8192, "A bounded checkpoint is required")?;
     let worker = text(&a["workerId"], 240, "Invalid replacement worker")?;
-    if !worker
-        .bytes()
-        .all(|c| c.is_ascii_alphanumeric() || b"/_.:-".contains(&c))
-        || (a["seatId"].as_str().is_some_and(|s| s.starts_with("dot."))
-            && !worker.strip_prefix("/root/").is_some_and(|w| {
-                !w.is_empty() && w.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_')
-            }))
-        || a["workerId"] == a["previousWorkerId"]
+    if !crate::hosts::valid_worker(worker) || a["workerId"] == a["previousWorkerId"]
     {
         return bad(422, "A distinct native worker ID is required");
     }
@@ -519,15 +512,14 @@ pub fn renew(conn: &mut Connection, a: &Value, id: &Value, at: i64) -> Result<Va
     {
         return bad(422, "Fresh actual native terminal observation required");
     }
-    let pool = if a["seatId"].as_str().is_some_and(|s| s.starts_with("dot.")) {
-        "dot"
-    } else {
-        "muse"
-    };
+    let pool = crate::hosts::for_slot(&tx, x["slot"].as_i64().unwrap_or(0))?
+        .ok_or(WorkerError::Reject(409, "Seat has no registered host"))?
+        .domain;
     let collision: bool = tx.query_row(
-        "SELECT EXISTS(SELECT 1 FROM seats WHERE state!='closed' AND json_extract(payload,'$.run.worker')=?1
-           AND COALESCE(json_extract(payload,'$.provider'), CASE WHEN slot>1000 THEN 'muse' ELSE 'dot' END)=?2
+        &format!("SELECT EXISTS(SELECT 1 FROM seats WHERE state!='closed' AND json_extract(payload,'$.run.worker')=?1
+           AND COALESCE(json_extract(payload,'$.provider'), {})=?2
          UNION ALL SELECT 1 FROM provider_bindings WHERE domain=?2 AND worker=?1 AND seat IS NULL AND deadline>?3)",
+         crate::hosts::sql_domain_of("slot")),
         params![worker,pool,at], |r| r.get(0))?;
     if collision {
         return bad(409, "Replacement worker is already assigned");

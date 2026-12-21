@@ -21,7 +21,7 @@ const ownerPanel='<!doctype html><meta charset="utf-8"><meta name="referrer" con
 const properties={seatId:{type:'string',pattern:'^[a-f0-9]{48}$'},runId:{type:'string',pattern:'^[a-f0-9]{48}$'},requestId:{type:'string',pattern:'^[A-Za-z0-9_-]{1,96}$'}};
 const declaration=(name,description,fields,required,oneOf)=>({name,description,inputSchema:{
  type:'object',additionalProperties:false,required:['seatId','requestId',...required],
- properties:{...properties,seatId:{type:'string',pattern:'^(?:[a-f0-9]{48}|(?:dot|muse)\\.[1-9][0-9]?)$'},bindingProof:{type:'string',pattern:'^[a-f0-9]{48}$'},...fields},
+ properties:{...properties,seatId:{type:'string',pattern:'^(?:[a-f0-9]{48}|[a-z][a-z0-9-]{0,23}\\.[1-9][0-9]?)$'},bindingProof:{type:'string',pattern:'^[a-f0-9]{48}$'},...fields},
  allOf:[{if:{properties:{seatId:{pattern:'^[a-f0-9]{48}$'}}},then:{required:['runId'],not:{required:['bindingProof']}},else:{not:{required:['runId']}}}],
  ...(oneOf?{oneOf}:{})},
  _meta:{ui:{resourceUri:uri}}});
