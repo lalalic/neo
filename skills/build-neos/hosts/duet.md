@@ -7,7 +7,7 @@
 - **Go-ahead:** the owner's own `/build-neos duet [POOL]` message is the
   owner's yes to start up to POOL worker threads and bind them. Do not ask
   again before starting them; say in the report that each live seat is a
-  thread that uses the owner's Claude usage while it runs.
+  thread that uses the owner's Claude usage whenever it is awake.
 - **Launcher:** the main chat starts one thread per empty slot with
   `start_thread_session`, titled with the slot name (`duet.2`). The thread's
   brief (`instructions`) is the worker's assignment: its slot, the proof file
@@ -25,13 +25,14 @@
 - **Neo tool access:** a Duet thread gets the owner's Neo connector, where the
   tools appear as `dot_report` and `dot_ask-questions` (verified 2026-12-21).
   Confirm with `list_thread_connectors` before the first start.
-- **Worker loop limits:** `poll` returns at once, so the worker keeps its
-  turn alive: poll, and when nothing is new wait about 20 seconds with Neo
-  `shell` (`sleep 20`) and poll again. It keeps `seatId` and `runId` in its
-  task notes. A Duet thread whose turn ends stops polling until woken; its
-  run is durable, so the launcher wakes it with `message_thread` ("resume
-  your Neos seat loop") and the worker continues with its saved IDs. No
-  rebind is needed.
+- **Worker loop limits:** a Duet seat must not stay awake while idle. Every
+  poll re-reads the whole thread, so an idle 20-second poll loop cost about
+  $6-11 per seat per hour (measured 2026-12-22: four idle seats used about
+  $500 overnight). A seat opens its question, then ends its turn. It wakes
+  only when the main chat sends `message_thread` ("resume your Neos seat
+  loop"), polls briefly, does the work, reports, and ends its turn again.
+  Its run is durable, so no rebind is needed. Never start Duet seats to
+  wait around for owner answers or model API requests.
 - **Model API:** on. API-mode Duet seats serve the `neo/duets` model pool
   (verified 2026-12-21: create, claim, report, completed).
 - **Legacy seats:** no.
