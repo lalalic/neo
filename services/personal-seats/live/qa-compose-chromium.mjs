@@ -20,17 +20,19 @@ async function port(){const s=net.createServer();s.listen(0,'127.0.0.1');await o
 const run=(cmd,args,env=process.env)=>{const p=spawn(cmd,args,{stdio:'ignore',detached:true,env});children.push(p);return p;};
 const source=(p)=>new URL(p,import.meta.url).pathname;
 const hostname='my.neo.qili2.com',key=path.join(d,'ssl.key'),cert=path.join(d,'ssl.crt');
+const nativeFront=Number(process.argv[2]??0),promptRequests=[];
 let front,ws;
 try{
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',key,'-out',cert,'-days','1','-subj','/CN='+hostname],{stdio:'ignore'});
- const n=await port();let p,db;
+ const n=nativeFront?nativeFront+1:await port();let p,db;
  const testSkill=path.join(d,'catalog','SKILL.md'),skillCLI=path.join(d,'neo-skill-fixture');
  await fs.mkdir(path.dirname(testSkill),{mode:0o700});
  await fs.writeFile(testSkill,'# Fixture skill\n',{mode:0o600});
  await fs.writeFile(skillCLI,`#!${process.execPath}\nif(process.argv.slice(2).join(' ')!=='skill list')process.exit(1);\nconsole.log(${JSON.stringify(JSON.stringify([{name:'design-fixture',path:testSkill,description:'Review the demo storyboard. This detail is not needed in the picker.'}]))});\n`,{mode:0o700});
  p=await port();
- const gatewayKey=path.join(priv,'gateway.key'), trust=randomBytes(32).toString('hex'), cap=randomBytes(32).toString('hex');
- await fs.writeFile(gatewayKey,trust,{mode:0o600});
+ const gatewayKey=nativeFront?process.argv[3]:path.join(priv,'gateway.key');
+ const trust=nativeFront?await fs.readFile(gatewayKey,'utf8'):randomBytes(32).toString('hex'),cap=randomBytes(32).toString('hex');
+ if(!nativeFront)await fs.writeFile(gatewayKey,trust,{mode:0o600});
  ({db}=await startNativeBackend({parent:state,port:p,children,skillCLI,gatewayPort:n,gatewayKey}));
  const master='http://127.0.0.1:'+p;
  await until(async()=> (await fetch(master+'/health')).ok);
@@ -98,11 +100,14 @@ try{
   const deny=(status,headers={})=>{res.writeHead(status,headers);res.end('{}');};
   const isPage=req.url==='/dots', headers=req.headers;
   const cors={'Access-Control-Allow-Origin':'null','Vary':'Origin'};
-  if(req.url==='/personal/login'){res.writeHead(200,{'Content-Type':'text/html'});return res.end('<h1>Fixture personal sign-in</h1>');}
-  if(isPage) {
+  if(req.url==='/dots/api/prompt'&&req.method==='POST')promptRequests.push({
+   scoped:/^Seat [0-9a-f]{64}$/.test(headers.authorization??''),cookie:!!headers.cookie,origin:headers.origin
+  });
+  if(!nativeFront&&req.url==='/personal/login'){res.writeHead(200,{'Content-Type':'text/html'});return res.end('<h1>Fixture personal sign-in</h1>');}
+  if(!nativeFront&&isPage) {
    if(headers['sec-fetch-mode']!=='navigate'||headers['sec-fetch-dest']!=='document')return deny(403);
    if(!signedIn){res.writeHead(303,{Location:'/personal/login'});return res.end();}
-  } else {
+  } else if(!nativeFront) {
    if(headers.origin!=='null')return deny(403);
    if(req.method!=='OPTIONS'&&(!signedIn||headers.authorization!=='Seat '+cap))return deny(401,cors);
    if(req.url==='/dots/api/logout'){
@@ -110,8 +115,17 @@ try{
     signedIn=false;return deny(200,cors);
    }
   }
-  const proxy=http.request({host:'127.0.0.1',port:n,path:req.url,method:req.method,
-   headers:{...req.headers,host:hostname,'X-Neo-Personal-Gateway':trust,...(isPage?{'X-Neo-Dots-Capability':cap}:{})}},r=>{
+  // Native fixture owns the real origin/proof rules. Translate only the
+  // ephemeral TLS front's external port to the fixture's canonical origin.
+  const fwd={...headers,host:hostname};
+  if(nativeFront){
+   fwd['cf-ray']='neo-dots-composer-fixture';
+   if(fwd.origin==='https://'+hostname+':'+front.address().port)fwd.origin='https://'+hostname;
+  }else{
+   fwd['X-Neo-Personal-Gateway']=trust;
+   if(isPage)fwd['X-Neo-Dots-Capability']=cap;
+  }
+  const proxy=http.request({host:'127.0.0.1',port:nativeFront||n,path:req.url,method:req.method,headers:fwd},r=>{
    const headers={...r.headers}; // Fixture TLS uses an ephemeral port, production uses 443.
    if(headers['content-security-policy'])headers['content-security-policy']=headers['content-security-policy'].replace('connect-src https://'+hostname,'connect-src https://'+hostname+':'+front.address().port);
    res.writeHead(r.statusCode,headers);r.pipe(res);
@@ -129,6 +143,10 @@ try{
  const cdp=(method,params={})=>new Promise(r=>{const id=++seq;queue.set(id,r);ws.send(JSON.stringify({id,method,params}));});
  const js=async expression=>(await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true})).result?.result?.value;
  await cdp('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+ if(nativeFront){
+  await until(()=>js("location.pathname==='/personal/login'&&!!document.querySelector('#sign-in-code')"));
+  await js("document.querySelector('#sign-in-code').value='012345';document.querySelector('form').requestSubmit()");
+ }
  await until(()=>js("document.readyState==='complete'&&!!document.querySelector('meta[name=neo-dots-capability]')"));
  assert.equal(await js('window.origin'),'null');
  assert.equal(await js("(async()=>{try{return (await fetch('/dots/api/state',{credentials:'omit'})).status}catch{return 'failed'}})()"),401);
@@ -407,6 +425,119 @@ try{
  console.log('PASS: Slash picker, keyboard selection, verified path expansion, unchanged transcript, and unknown-command fallback');
 
 
+
+ // Two fixture API seats: browser selecting 4 must not pin the request to 4.
+ const apiSeat=(idx)=>workers[idx-1];
+ const apiCall=(idx,action,requestId)=>bridgeCall('dot.ask-questions',
+  {seatId:apiSeat(idx).seatId,runId:apiSeat(idx).runId,action,requestId});
+ const apiResult=(idx,j,kind,text)=>bridgeCall('dot.report',{
+  seatId:apiSeat(idx).seatId,runId:apiSeat(idx).runId,requestId:'api-ui-'+kind,
+  api:{responseId:j.responseId,leaseId:j.leaseId,kind,...(text?{text}:{})}
+ });
+ for(const slot of [4,5]){
+  const w=apiSeat(slot);
+  assert.equal((await ownerPost('mode',{seatId:w.seatId,slot,generation:1,mode:'api'},login.session))[0],200);
+ }
+ const payload={model:'neo/dots',input:'private fixture',requestId:'api-ui-shared-key'};
+ const machine=(action,body)=>ownerPost('model',{action,...body},login.session);
+ const edge=(body,headers={},method='POST')=>fetch('http://127.0.0.1:'+n+'/dots/api/prompt',{
+  method,headers:{'Content-Type':'application/json',...headers},...(method==='POST'?{body:JSON.stringify(body)}:{})
+ });
+ assert.equal((await edge(payload,{Origin:'null'})).status,401);
+ assert.equal((await edge(payload,{Origin:'https://example.invalid','X-Neo-Personal-Gateway':trust})).status,403);
+ assert.equal((await edge(payload,{Origin:'null','X-Neo-Personal-Gateway':trust},'GET')).status,405);
+ const preflight=await edge(payload,{Origin:'null','X-Neo-Personal-Gateway':trust,'Access-Control-Request-Method':'POST'},'OPTIONS');
+ assert.equal(preflight.status,204);assert.equal(preflight.headers.get('access-control-allow-origin'),'null');
+ assert.equal((await ownerPost('api-prompt',{...payload,seatId:apiSeat(4).seatId},login.session))[0],422);
+ assert.deepEqual(await ownerPost('api-prompt',payload,login.session),[503,{error:'No Dots API worker online'}]);
+ await until(()=>js("document.querySelectorAll('#seats .seat')[3].textContent.includes('API')"));
+ await js("document.querySelectorAll('#seats .seat')[3].click()");
+ const getHeight=()=>js("(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));return document.querySelector('#prompt').getBoundingClientRect().height})()");
+
+ const postCount=()=>promptRequests.length;
+ await until(()=>js("document.querySelector('#prompt').placeholder==='Send a prompt to neo/dots'"));
+ assert.equal(await js("document.querySelector('#attach').hidden&&!document.querySelector('#send').hidden"),true);
+ await focus();const single=await getHeight();await cdp('Input.insertText',{text:'/'});
+ await until(()=>js("document.querySelector('#skill-menu').hidden"));
+ await enter(8);await cdp('Input.insertText',{text:'Line two'});
+ assert.equal(await js("document.querySelector('#prompt').value"),'/\nLine two');
+ assert.ok(await getHeight()>single+8, 'multiline composer grows after Shift+Enter');
+ const over=('Fixture overflow\n').repeat(30);
+ await cdp('Input.insertText',{text:'\n'+over});
+ await until(()=>js("(()=>{const p=document.querySelector('#prompt');return p.scrollHeight>p.clientHeight})()"));
+ assert.ok(await getHeight()<=193);
+ await enter();
+ await until(()=>js("document.querySelector('#notice').textContent==='No Dots API worker online'"));
+ assert.ok((await js("document.querySelector('#prompt').value")).endsWith(over));
+ await until(()=>js("document.body.getAttribute('aria-busy')==='false'"));
+ // Open browser jobs and machine jobs share queue order, while browser retry
+ // and machine reads/cancel/previous-response chains keep separate authority.
+ await apiCall(4,'api-poll','api-ui-idle-4');
+ await apiCall(5,'api-poll','api-ui-idle-5');
+ await focus();
+ await js("document.querySelector('#prompt').select()");
+ await cdp('Input.insertText',{text:'Synthetic browser line 1'});
+ await enter(8);await cdp('Input.insertText',{text:'Line 2'});
+ await cdp('Input.imeSetComposition',{text:'待',selectionStart:1,selectionEnd:1});
+ const beforeCommit=postCount();await enter();assert.equal(postCount(),beforeCommit);
+ await cdp('Input.imeSetComposition',{text:'',selectionStart:0,selectionEnd:0});
+ const exactInput=await js("document.querySelector('#prompt').value");
+ await enter();await enter();
+ await until(()=>js("document.querySelector('#transcript [data-kind=api-stage]')?.textContent==='Queued for an API agent'"));
+ assert.equal(await js("document.querySelector('#prompt').value"),'');
+ assert.equal(postCount(),beforeCommit+1);
+ assert.ok(await getHeight()<=single+1);
+ const claim=(await apiCall(5,'api-poll','api-ui-claim-5')).job;
+ assert.equal(claim.input,exactInput);
+ await until(()=>js("Array.from(document.querySelectorAll('#transcript [data-kind=api-stage]')).some(x=>x.textContent==='API agent is working · Served by Agent 5')"));
+ assert.equal((await machine('get',{id:claim.responseId}))[0],404);
+ assert.equal((await machine('cancel',{id:claim.responseId}))[0],404);
+ const [second,secondDuplicate]=await Promise.all([
+  ownerPost('api-prompt',payload,login.session),ownerPost('api-prompt',payload,login.session)
+ ]);
+ const machineFirst=await machine('create',{key:payload.requestId,body:{model:'neo/dots',input:'machine separate',stream:false}});
+ assert.equal(second[0],202);assert.deepEqual(secondDuplicate,second);
+ assert.equal(machineFirst[0],202);assert.notEqual(machineFirst[1].id,second[1].id);
+ assert.equal((await ownerPost('api-prompt',{...payload,input:'intent different'},login.session))[0],409);
+ assert.equal((await apiCall(5,'api-poll','api-ui-claim-retry')).job.responseId,claim.responseId);
+ const claim2=(await apiCall(4,'api-poll','api-ui-claim-4')).job;
+ assert.equal(claim2.responseId,second[1].id);
+ await apiResult(5,claim,'completed','## API fixture output\n\n**Visible result** <img src="/dots/should-not-load" onerror="window.testInjected=true">');
+ await apiResult(4,claim2,'failed');
+ await until(()=>js("!!document.querySelector('#transcript .dots-message h2')&&document.querySelector('#transcript').textContent.includes('API request failed · Served by Agent 4')"));
+ assert.equal(await js("document.querySelector('#transcript .dots-message h2').textContent==='API fixture output' && !document.querySelector('#transcript img') && !window.testInjected"),true);
+ assert.equal((await machine('create',{key:'api-private-chain',body:{model:'neo/dots',input:'do not expose',previous_response_id:claim.responseId,stream:false}}))[0],409);
+ assert.equal((await ownerPost('api-prompt',payload,login.session))[0],200);
+ const ownerSnapshot=await (await fetch(master+'/owner/state',{headers:localHeaders})).json();
+ assert.equal(ownerSnapshot.apiPrompts.length,2);
+ assert.deepEqual(ownerSnapshot.apiPrompts.map(j=>j.servingSlot),[5,4]);
+ for(const j of ownerSnapshot.apiPrompts)assert.ok(!['lease','key','fp','referenceAuthorization','viewSeatId'].some(k=>Object.hasOwn(j,k)));
+ assert.ok(!JSON.stringify(ownerSnapshot.apiPrompts).includes('machine separate'));
+ assert.equal((await ownerPost('api-prompt',{...payload,input:'界'.repeat(5334),requestId:'over-byte-limit'},login.session))[0],422);
+ assert.equal((await ownerPost('api-prompt',{...payload,model:'neo/not-a-real-pool'},login.session))[0],422);
+ for(let i=0;i<9;i++)assert.equal((await ownerPost('api-prompt',{...payload,requestId:'capacity-'+i},login.session))[0],202);
+ assert.equal((await ownerPost('api-prompt',{...payload,requestId:'over-queue-limit'},login.session))[0],429);
+ await js("document.querySelector('#seats .seat').click()");
+ assert.equal(await js("document.querySelector('#send-button').getAttribute('aria-label')"),'Send direction');
+ assert.equal(await js("document.querySelector('#transcript').textContent.includes('API fixture output')"),false);
+ assert.ok(promptRequests.length>=2&&promptRequests.every(h=>h.scoped&&!h.cookie&&h.origin==='null'));
+ if(nativeFront){
+  const proofHeaders=await js("({auth:'Seat '+session})");
+  const throughNative=(origin,extra={})=>new Promise((resolve,reject)=>{
+   // Raw loopback request preserves the canonical Host, unlike fetch.
+   const body=JSON.stringify({...payload,requestId:'must-not-queue'});
+   const req=http.request({host:'127.0.0.1',port:nativeFront,path:'/dots/api/prompt',method:'POST',
+    headers:{Host:hostname,'CF-Ray':'neo-dots-composer-fixture',Origin:origin,
+     'Content-Type':'application/json','Content-Length':Buffer.byteLength(body),...extra}
+   },res=>{res.resume();resolve(res.statusCode);});
+   req.on('error',reject);req.end(body);
+  });
+  assert.equal(await throughNative('null'),401);
+  assert.equal(await throughNative('https://example.invalid',{Authorization:proofHeaders.auth}),403);
+  assert.equal(await throughNative('https://'+hostname,{Authorization:proofHeaders.auth}),403);
+  console.log('PASS: native signed Dots composer (scoped proof only, no cookie, hostile origins rejected, normal Responses scheduler)');
+ } else {
+ console.log('PASS: scoped API composer, real Chromium multiline/paste/IME, offline draft retention, FIFO/duplicate isolation, rendered result and actual serving seat');
  const local=(await (await fetch(master+'/owner/state',{headers:localHeaders})).text());
  assert.ok(local.includes('qa-file.txt'));assert.ok(!local.includes('localPath'));
  assert.equal((await fetch(master+'/uploads/'+path.basename(got.files[0].localPath),{headers:localHeaders})).ok,false);
@@ -498,6 +629,7 @@ try{
  const proof=await until(()=>js('window.proof?.done?window.proof:null'));
  assert.deepEqual(proof,{read:403,write:403,frame:false,popup:false,done:true});
  console.log(JSON.stringify({opaqueOrigin:true,safeMarkdown:true,realLinkClickNoOpenerOrReferrer:true,realLinkKeyboard:true,providerTaskTitle:true,titleOnlyNoBubbleOrScroll:true,waitingAccessibleOnly:true,mermaidTypes:chartCases.length,localAndRemoteRich:true,invalidDiagramSourceFallback:true,anonymousNullDenied:true,sameSeatRead:true,unifiedComposer:true,staleModeConfirmation:true,reloadRequiresSignIn:true,authorizedAnswer:1,limits:true,closedRace:true,postAnswerSteeringBeforePoll:true,immutableAnsweredSnapshot:true,desktopAndMobilePill:true,fullHeight:{desktop:desktopHeight.list,mobile:mobileHeight.list,shortWithFiles:shortHeight.list},noTopBanner:true,screenReaderOnlyBylines:true,sidebarSignOutRevokes:true,fixedClosedHeight:true,independentSidebarClear:true,accessibleEraser:true,queuedDelete:true,fileOnlySteer:true,scrollAfterSend:true,scrollIncomingOnlyNearEnd:true,hostile:proof,tls:'isolated-test'}));
+ }
 }finally{
  ws?.close();for(const p of children.reverse())try{process.kill(-p.pid,'SIGTERM');}catch{}
  await wait(400);front?.closeAllConnections();front?.close();await fs.rm(d,{recursive:true,force:true});

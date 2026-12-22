@@ -198,10 +198,11 @@ fn api_history(rows: &[Value], x: &Value, now: i64) -> Result<Value> {
         .iter()
         .rev()
         .filter(|j| {
-            j["viewSeatId"] == x["id"]
-                || (j["viewSeatId"].is_null()
-                    && (j["lease"]["seatId"] == x["id"]
-                        || (!run.is_null() && j["receipt"]["runId"] == *run)))
+            j["browserPrompt"] != true
+                && (j["viewSeatId"] == x["id"]
+                    || (j["viewSeatId"].is_null()
+                        && (j["lease"]["seatId"] == x["id"]
+                            || (!run.is_null() && j["receipt"]["runId"] == *run))))
         })
         .take(15)
     {
@@ -220,6 +221,38 @@ fn api_history(rows: &[Value], x: &Value, now: i64) -> Result<Value> {
         if size > 56000 {
             break;
         }
+        view.push(row);
+    }
+    view.reverse();
+    Ok(view.into())
+}
+/// Browser-created responses are owner-only and pool-scoped on the page.
+/// No API caller's input, capability, lease or worker ID is included here.
+fn browser_history(rows: &[Value], now: i64) -> Result<Value> {
+    let cutoff = now.saturating_sub(86_400_000);
+    let mut counts = std::collections::HashMap::new();
+    let mut view = vec![];
+    for j in rows.iter().rev().filter(|j| j["browserPrompt"] == true) {
+        let Some(model) = j["model"].as_str() else {
+            continue;
+        };
+        if j["finishedAt"]
+            .as_i64()
+            .is_some_and(|t| t != 0 && t <= cutoff)
+        {
+            continue;
+        }
+        let (n, bytes) = counts.entry(model).or_insert((0, 0));
+        if *n >= 15 || *bytes >= 168_000 {
+            continue;
+        }
+        let mut row = json!({"id":j["id"],"input":j["input"],"status":j["status"],"at":j["at"],
+            "model":model,"servingSlot":j["servingSlot"],"finishedAt":j["finishedAt"]});
+        if matches!(j["status"].as_str(), Some("completed" | "requires_action")) {
+            row["output"] = j["result"].clone();
+        }
+        *n += 1;
+        *bytes += serde_json::to_vec(&row)?.len() + 1;
         view.push(row);
     }
     view.reverse();
@@ -328,6 +361,7 @@ fn web_seat(
         };
         if is_api {
             row["apiHistory"] = api_history(rows, x, now)?;
+            row["apiModel"] = json!(crate::api::browser_model(conn, x)?);
         }
     }
     Ok(row)
@@ -354,5 +388,8 @@ pub fn owner_state(conn: &Connection, now: i64) -> Result<Value> {
         }
     }
     current.sort_by_key(|s| s["slot"].as_u64().unwrap_or_default());
-    Ok(json!({"capacity":5,"seats":current,"archive":archive,"skills":[],"skillDescriptions":{}}))
+    Ok(
+        json!({"capacity":5,"seats":current,"archive":archive,"skills":[],"skillDescriptions":{},
+        "apiPrompts":browser_history(&rows, now)?}),
+    )
 }

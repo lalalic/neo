@@ -222,6 +222,7 @@ impl Backend {
                     | "/private/terminal"
                     | "/private/recover"
                     | "/owner/mode"
+                    | "/owner/api-prompt"
                     | "/owner/mobile-thread"
                     | "/owner/model"
                     | "/owner/sprite-concepts"
@@ -310,6 +311,10 @@ impl Backend {
             "/private/terminal" => convert(lifecycle::terminal(&mut self.db, &body, now)),
             "/private/recover" => convert(lifecycle::recover(&mut self.db, &body, now)),
             "/owner/mode" => convert(api::switch_mode(&mut self.db, &body, now)),
+            "/owner/api-prompt" => match api::browser_prompt(&mut self.db, &body, now) {
+                Ok(reply) => reply,
+                Err(e) => convert(Err(e)),
+            },
             "/owner/mobile-thread" => convert(views::mobile_thread(&self.db, &body)),
             #[cfg(unix)]
             "/owner/sprite-concepts" => {

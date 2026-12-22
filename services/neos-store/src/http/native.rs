@@ -409,7 +409,7 @@ async fn from_gateway(
             return edge_json(reject(429, "Too many requests in progress"), !machine);
         };
         _read_permit = permit;
-        let max = if bundle || route == "/owner/sprite-concepts" {
+        let max = if bundle || matches!(route, "/owner/sprite-concepts" | "/owner/api-prompt") {
             body_cap(route)
         } else {
             65_536
@@ -479,7 +479,11 @@ async fn from_gateway(
     };
     let reply = current.backend.serve(&mut wire, true);
     current.flush();
-    if !machine && (reply.0 >= 500 || reply.0 == 401) {
+    // The known scheduler rejection is useful UI feedback; never expose a
+    // general upstream 5xx (including another 503) to the browser.
+    let offline =
+        route == "/owner/api-prompt" && reply.0 == 503 && reply.1["error"] == crate::api::NO_WORKER;
+    if !machine && !offline && (reply.0 >= 500 || reply.0 == 401) {
         return fail();
     }
     edge_json(reply, !machine)

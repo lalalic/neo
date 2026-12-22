@@ -16,6 +16,7 @@ type Result<T> = std::result::Result<T, WorkerError>;
 const ORIGINAL_MODEL: &str = "neo/dots";
 /// A pool is a host name; `None` is the unnamed legacy pool.
 type Pool = Option<String>;
+pub(crate) const NO_WORKER: &str = "No Dots API worker online";
 fn pool_model(pool: &Pool) -> String {
     pool.as_deref()
         .map_or_else(|| ORIGINAL_MODEL.to_owned(), |d| format!("neo/{d}s"))
@@ -47,6 +48,11 @@ fn model_pool(tx: &Connection, model: &Value) -> Result<Option<Pool>> {
         return Ok(open.then_some(legacy));
     }
     Ok(None)
+}
+pub(crate) fn browser_model(tx: &Connection, x: &Value) -> Result<Option<String>> {
+    let pool = seat_pool(tx, x)?;
+    let alias = pool_model(&pool);
+    Ok((model_pool(tx, &Value::from(alias.as_str()))? == Some(pool)).then_some(alias))
 }
 fn job_pool(j: &Value, legacy: &Pool) -> Pool {
     j["pool"].as_str().map(str::to_owned).or_else(|| legacy.clone())
@@ -337,6 +343,30 @@ pub(crate) fn model_request_with_reference(
     at: i64,
     reference: Option<Value>,
 ) -> Result<(u16, Value)> {
+    admit_model(conn, a, at, reference, false)
+}
+
+/// The owner browser starts a fresh text response, never machine or Studio
+/// work and never a lease or a direct call to a selected worker.
+pub(crate) fn browser_prompt(conn: &mut Connection, a: &Value, at: i64) -> Result<(u16, Value)> {
+    if !a.as_object().is_some_and(|o| {
+        o.len() == 3 && o.contains_key("model") && key(&a["requestId"]) && text(&a["input"], 16000)
+    }) {
+        return fail(422, "Use a model, request ID and 1–16000 bytes of text");
+    }
+    let request = json!({"action":"create","key":a["requestId"],
+        "body":{"model":a["model"],"input":a["input"],"stream":false}});
+    let (status, result) = admit_model(conn, &request, at, None, true)?;
+    Ok((status, json!({"id":result["id"]})))
+}
+
+fn admit_model(
+    conn: &mut Connection,
+    a: &Value,
+    at: i64,
+    reference: Option<Value>,
+    browser: bool,
+) -> Result<(u16, Value)> {
     if !a.is_object() {
         return fail(422, "Invalid model request");
     }
@@ -352,6 +382,9 @@ pub(crate) fn model_request_with_reference(
             let Some(mut j) = next(&tx, &a["id"])? else {
                 return fail(404, "Response not found");
             };
+            if j["browserPrompt"] == true {
+                return fail(404, "Response not found");
+            }
             if a["action"] == "cancel" && !terminal(&j) {
                 finish(&mut j, "cancelled", at);
                 save(&tx, &j)?;
@@ -394,10 +427,10 @@ pub(crate) fn model_request_with_reference(
             } else {
                 fp(&json!([input, previous, b["model"]]))?
             };
-            if let Some(old) = a
-                .get("key")
-                .and_then(|key| rows.iter().find(|j| j["key"] == *key))
-            {
+            if let Some(old) = a.get("key").and_then(|key| {
+                rows.iter()
+                    .find(|j| j["key"] == *key && (j["browserPrompt"] == true) == browser)
+            }) {
                 if old["fp"] != digest {
                     return fail(409, "Idempotency key was already used");
                 }
@@ -407,6 +440,7 @@ pub(crate) fn model_request_with_reference(
                 if !previous.is_null() {
                     let Some(p) = rows.iter().find(|j| {
                         j["id"] == *previous
+                            && j["browserPrompt"] != true
                             && pool.as_ref().is_some_and(|p| job_pool(j, &legacy) == *p)
                             && j["spritePhoto"] != true
                             && j["referenceAuthorization"].is_null()
@@ -427,7 +461,7 @@ pub(crate) fn model_request_with_reference(
                 }
                 let pool = pool.unwrap_or_default();
                 if !pool_ready(&tx, &seats, &pool, at)? {
-                    return fail(503, "No Dots API worker online");
+                    return fail(503, NO_WORKER);
                 }
                 if rows.len() >= 120 || rows.iter().filter(|j| !terminal(j)).count() >= 10 {
                     return fail(429, "Dots queue or daily history capacity reached");
@@ -435,6 +469,9 @@ pub(crate) fn model_request_with_reference(
                 let id = format!("resp_dots_{}", new_id()?);
                 let mut j = json!({"id":id,"input":input,"context":context,"previous":previous,"fp":digest,"at":at,"status":"queued",
                     "model":b["model"]});
+                if browser {
+                    j["browserPrompt"] = true.into();
+                }
                 if let Some(p) = &pool {
                     j["pool"] = json!(p);
                 }
@@ -604,6 +641,9 @@ pub(crate) fn worker_poll_scoped(
             if j["lease"].is_null() {
                 j["status"] = "in_progress".into();
                 j["viewSeatId"] = x["id"].clone();
+                if j["browserPrompt"] == true {
+                    j["servingSlot"] = x["slot"].clone();
+                }
                 j["lease"] = json!({"id":new_id()?,"at":at,"seatId":x["id"],"runId":x["run"]["id"],"generation":x["generation"]});
                 save(&tx, &j)?;
             }

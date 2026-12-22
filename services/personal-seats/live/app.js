@@ -21,9 +21,9 @@ async function request(route,body){
  if(body!==undefined)headers['Content-Type']='application/json';
  const f=await fetch('/owner/'+route,{method:body===undefined?'GET':'POST',headers,
   body:body===undefined?undefined:JSON.stringify(body),signal:AbortSignal.timeout(['answer','steer'].includes(route)?90000:5000)});
- const value=await f.json();
  if(f.status===401&&route!=='login')clear();
- if(!f.ok)throw Object.assign(Error(words(value.error)),{status:f.status});
+ const value=f.ok?await f.json():await f.json().catch(()=>({}));
+ if(!f.ok)throw Object.assign(Error(words(value?.error)),{status:f.status});
  return value;
 }
 const make=(name,text)=>{const e=document.createElement(name);if(text!==undefined)e.textContent=text;return e;};
@@ -34,11 +34,12 @@ const chatPhase=s=>!s||s.mode==='api'?'unavailable':
  s.state==='waiting'&&s.pending?'wait-answer':
  s.canSteer&&['working','waiting'].includes(s.state)?'working':'unavailable';
 function paintProgress(s){
- const progress=s&&s.state!=='archived'?(sendFeedback.get(s.id)||s.ownerProgress):null;
+ const progress=s&&s.state!=='archived'?(sendFeedback.get(draftKey(s))||s.ownerProgress):null;
  const e=by('owner-progress'),value=words(progressLabels[progress]??(s&&s.state!=='archived'?label[s.state]??'':''));
  const phase=chatPhase(s);
  by('send').dataset.chatPhase=phase;
  by('send').classList.toggle('agent-running',phase==='working');
+ by('send').classList.toggle('api-sending',s?.mode==='api'&&progress==='sending');
  if(e.textContent!==value)e.textContent=value;
  e.dataset.progress=progress??'';
 }
@@ -121,10 +122,17 @@ function render(){
  const api=s.mode==='api';
  if(renderedSeat!==s.id)clearBubbles();
  const seen=new Set();
- const history=api?(s.apiHistory??[]).flatMap(j=>{
+ const browserJobs=(snapshot.apiPrompts??[]).filter(j=>j.model===s.apiModel).map(j=>({...j,browser:true}));
+ const history=api?[...(s.apiHistory??[]),...browserJobs].sort((a,b)=>a.at-b.at).flatMap(j=>{
   const output=j.status==='failed'?words('API request failed'):j.status==='cancelled'?words('API request cancelled'):j.output;
-  return [{id:j.id+':in',role:'user',kind:'api-request',text:j.input,at:j.at},
-   ...(typeof output==='string'?[{id:j.id+':out',role:'assistant',kind:j.status==='requires_action'?'api-question':'api-response',text:output,at:j.finishedAt}]:[])];
+  const stages={queued:'Queued for an API agent',in_progress:'API agent is working',completed:'API response complete',
+    requires_action:'API response needs more information',failed:'API request failed',cancelled:'API request cancelled'};
+  const actual=typeof j.servingSlot==='number'?words('Served by Agent {slot}',{slot:j.servingSlot}):'';
+  const state=j.browser&&stages[j.status]?[{id:j.id+':state:'+j.status+':'+actual,role:'status',
+   kind:'api-stage',text:[words(stages[j.status]),actual].filter(Boolean).join(' · ')}]:[];
+  return [{id:j.id+':in',role:'user',kind:'api-request',text:j.input,at:j.at},...state,
+   ...(typeof output==='string'&&!(j.browser&&['failed','cancelled'].includes(j.status))?
+     [{id:j.id+':out',role:'assistant',kind:j.status==='requires_action'?'api-question':'api-response',text:output,at:j.finishedAt}]:[])];
  }):s.messages;
  const key=s.id+':'+(api?'api':'chat');
  const switched=key!==historyKey;
@@ -138,7 +146,12 @@ function render(){
  const rows=history.slice(start).map(m=>{
   seen.add(m.id);
   if(bubbleNodes.has(m.id))return bubbleNodes.get(m.id);
-  const item=make('li'),who=make('span',m.role==='user'?words('You'):s.label);
+  const item=make('li');
+  if(m.role==='status'){
+   item.className='api-seat-status api-stage';item.dataset.kind=m.kind;item.setAttribute('role','status');
+   item.textContent=m.text;bubbleNodes.set(m.id,item);return item;
+  }
+  const who=make('span',m.role==='user'?words('You'):s.label);
   who.className='message-role';item.className=m.role==='user'?'owner':'agent';
   item.dataset.role=m.role;item.dataset.kind=m.kind;if(m.kind==='steer')who.textContent=words('You · Direction');item.append(who,renderDotsMessage(m.text));
   if(m.files?.length)item.append(make('small',words('Attachments: {files}',{files:m.files.map(f=>f.name).join(', ')})));
@@ -170,7 +183,7 @@ function render(){
   reportedScroll=transcript.scrollTop;
  };
  if(api){
-  by('pending-steers').hidden=true;drawComposer(null);by('send').hidden=true;
+  by('pending-steers').hidden=true;drawComposer(s);
   renderedSeat=s.id;restoreScroll();return;
  }
  drawComposer(s);
@@ -216,15 +229,19 @@ function perform(fn){
  fn().then(refresh).catch(e=>{by('notice').textContent=e.message;}).finally(()=>{busy=false;document.body.setAttribute('aria-busy','false');});
 }
 by('login-form').onsubmit=e=>{e.preventDefault();perform(async()=>{const v=await request('login',{key:by('key').value});session=v.session;sessionStorage.setItem('neo-live-session',session);by('key').value='';});};
-const modeOf=s=>!s||s.mode==='api'||['archived','closing','replacing','starting','resuming'].includes(s.state)?null:
+const modeOf=s=>!s||['archived','closing','replacing'].includes(s.state)?null:
+ s.mode==='api'?(s.apiModel?'api:'+s.apiModel:null):
+ ['starting','resuming'].includes(s.state)?null:
  s.pending?'answer:'+s.pending.id:s.canSteer?'steer':null;
+const draftKey=s=>s.mode==='api'?'api:'+s.apiModel:s.id;
 function draftOf(s){
- if(!drafts.has(s.id))drafts.set(s.id,{text:'',files:[],mode:modeOf(s),rid:crypto.randomUUID()});
- return drafts.get(s.id);
+ const k=draftKey(s);
+ if(!drafts.has(k))drafts.set(k,{text:'',files:[],mode:modeOf(s),rid:crypto.randomUUID()});
+ return drafts.get(k);
 }
 let skillMenuKey=null,skillClosedKey=null,skillChoice=0,skillOptions=[];
 function drawSkillMenu(s,mode){
- const menu=by('skill-menu'),prompt=by('prompt'),prefix=mode&&/^\/([a-z0-9_-]*)$/i.exec(prompt.value)?.[1];
+ const menu=by('skill-menu'),prompt=by('prompt'),prefix=mode&&!mode.startsWith('api:')&&/^\/([a-z0-9_-]*)$/i.exec(prompt.value)?.[1];
  const key=typeof prefix==='string'&&s?s.id+':'+prefix.toLowerCase():null;
  if(key!==skillMenuKey){skillMenuKey=key;skillClosedKey=null;skillChoice=0;}
  skillOptions=key&&skillClosedKey!==key?(snapshot.skills??[]).filter(n=>n.startsWith(prefix.toLowerCase())):[];
@@ -254,21 +271,41 @@ function pickSkill(name){
  const d=draftOf(s);d.text='/'+name+' ';d.mode=mode;d.rid=crypto.randomUUID();
  drawComposer(s);by('prompt').focus();
 }
+let composeFrame=0;
+function sizeComposer(){
+ cancelAnimationFrame(composeFrame);
+ composeFrame=requestAnimationFrame(()=>{
+  const prompt=by('prompt'),transcript=by('transcript');
+  if(prompt.offsetWidth===0)return;
+  const pinned=transcript.scrollHeight-transcript.scrollTop-transcript.clientHeight<=48;
+  const editTop=prompt.scrollTop;
+  prompt.style.height='auto';
+  prompt.style.height=prompt.scrollHeight+'px';
+  prompt.scrollTop=editTop;
+  if(pinned)transcript.scrollTop=transcript.scrollHeight;
+ });
+}
+addEventListener('resize',sizeComposer,{passive:true});
 function drawComposer(s){
- const d=s?draftOf(s):{text:'',files:[]},mode=modeOf(s),answer=mode?.startsWith('answer:'),content=d.text.trim()||d.files.length;
+ const d=s?draftOf(s):{text:'',files:[]},mode=modeOf(s),api=s?.mode==='api',answer=mode?.startsWith('answer:'),content=d.text.trim()||d.files.length;
  if(!content)d.mode=mode;
  const mismatch=!!content&&d.mode!==mode;
  by('send').hidden=false;
- const hint=words(answer?'Answer neo':chatPhase(s)==='working'?'Working, steer neo':s?'Neo unavailable':'Choose an agent');
+ const hint=words(api?(mode?'Send a prompt to {model}':'API pool unavailable'):
+  answer?'Answer neo':chatPhase(s)==='working'?'Working, steer neo':s?'Neo unavailable':'Choose an agent',
+  {model:s?.apiModel});
+ by('send').dataset.composeMode=api?'api':'chat';
  by('compose-mode').textContent=hint;
  by('prompt').placeholder=hint;
  by('prompt').disabled=!mode;
  if(by('prompt').value!==d.text)by('prompt').value=d.text;
+ sizeComposer();
  by('compose-changed').hidden=!mode||!mismatch;
- const sendLabel=words(answer?'Send answer':'Send direction');
+ const sendLabel=words(api?'Send API prompt':answer?'Send answer':'Send direction');
  by('send-button').setAttribute('aria-label',sendLabel);by('send-button').title=sendLabel;
  by('send-button').disabled=!mode||mismatch||!content;
- by('attach').disabled=!mode;
+ by('attach').disabled=!mode||api;
+ by('attach').hidden=api;
  by('queue-direction').hidden=!(answer&&s?.canContinueDirections);
  by('queue-direction').disabled=!content||mismatch;
  drawSkillMenu(s,mode);
@@ -278,12 +315,12 @@ function drawComposer(s){
   row.append(remove);return row;
  }));
 }
-by('prompt').oninput=()=>{const s=sel();if(!s)return;const d=draftOf(s);d.text=by('prompt').value;d.rid=crypto.randomUUID();if(sendFeedback.get(s.id)==='uncertain')sendFeedback.delete(s.id);paintProgress(s);drawComposer(s);};
+by('prompt').oninput=()=>{const s=sel();if(!s)return;const d=draftOf(s);d.text=by('prompt').value;d.rid=crypto.randomUUID();if(sendFeedback.get(draftKey(s))==='uncertain')sendFeedback.delete(draftKey(s));paintProgress(s);drawComposer(s);};
 by('confirm-mode').onclick=()=>{const s=sel();if(!s)return;const d=draftOf(s);d.mode=modeOf(s);d.rid=crypto.randomUUID();drawComposer(s);};
 by('attach').onclick=()=>{if(!busy)by('file-picker').click();};
 by('file-picker').onchange=e=>{
  const s=sel(),files=[...e.target.files];e.target.value='';
- if(!s||!modeOf(s)||busy||!files.length)return;
+ if(!s||s.mode==='api'||!modeOf(s)||busy||!files.length)return;
  const d=draftOf(s),batch=[...d.files,...files];
  if(batch.length>3||batch.some(f=>!f.size||f.size>5*1024*1024)||batch.reduce((n,f)=>n+f.size,0)>10*1024*1024){
   by('notice').textContent=words('Choose up to 3 non-empty files, 5 MiB each and 10 MiB total.');return;
@@ -303,12 +340,34 @@ by('continue-directions').onclick=()=>{
 };
 by('queue-direction').onclick=()=>submitDraft(true);
 by('send').onsubmit=e=>{e.preventDefault();submitDraft(false);};
+function submitApiDraft(s,d){
+ const {text,rid}=d,k=draftKey(s);
+ if(new TextEncoder().encode(text).length>16000){
+  by('notice').textContent=words('Dots accepts 1–16000 bytes of user text');return;
+ }
+ sendFeedback.set(k,'sending');paintProgress(s);
+ perform(async()=>{
+  try{
+   await request('prompt',{model:s.apiModel,input:text,requestId:rid});
+  }catch(e){
+   sendFeedback.delete(k);paintProgress(sel());throw e;
+  }
+  sendFeedback.delete(k);paintProgress(sel());
+  const current=sel();
+  if(current&&draftKey(current)===k)jumpSeat=current.id;
+  if(d.rid===rid){
+   drafts.delete(k);
+   if(current&&draftKey(current)===k)drawComposer(current);
+  }
+ });
+}
 function submitDraft(queue){
  const s=sel(),mode=modeOf(s);
  if(queue&&(!s?.canContinueDirections||!mode?.startsWith('answer:')))return;
  if(!s||!mode||by('send-button').disabled||busy)return;
  const d=draftOf(s),{text,rid}=d,picked=[...d.files];
  if(d.mode!==mode)return;
+ if(mode.startsWith('api:')){submitApiDraft(s,d);return;}
  sendFeedback.set(s.id,'sending');paintProgress(s);
  perform(async()=>{
   try{

@@ -163,6 +163,7 @@ impl Gateway {
             "/dots/api/delete-archive" => ("/owner/delete-archive", "POST"),
             "/dots/api/close" => ("/owner/close", "POST"),
             "/dots/api/mode" => ("/owner/mode", "POST"),
+            "/dots/api/prompt" => ("/owner/api-prompt", "POST"),
             _ => return Err((404, "Not found")),
         };
         if field(h, "origin") != Some("null") {
