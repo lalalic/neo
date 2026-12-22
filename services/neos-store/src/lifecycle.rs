@@ -802,7 +802,13 @@ pub fn intents(conn: &Connection) -> Result<Value> {
 pub fn delete_archive(conn: &mut Connection, a: &Value, at: i64) -> Result<(Value, Vec<Value>)> {
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let mut x = get(&tx, &a["seatId"])?;
+    // A seat whose worker is confirmed gone and that has no replacement in
+    // flight is retired here instead of waiting forever in `replacing`.
+    let retire = x["state"] == "replacing"
+        && !x["close"]["terminal"].is_null()
+        && x["candidateSeat"].is_null();
     let active = x["source"] == "dot-worker"
+        && !retire
         && !matches!(
             x["state"].as_str(),
             Some("closed" | "candidate" | "failed-candidate")
@@ -855,6 +861,10 @@ pub fn delete_archive(conn: &mut Connection, a: &Value, at: i64) -> Result<(Valu
     x["pending"] = Value::Null;
     remove(&mut x, "title");
     x["archiveDeletedAt"] = at.into();
+    if retire {
+        x["state"] = "closed".into();
+        x["closedAt"] = at.into();
+    }
     tx.execute(
         "UPDATE seats SET payload=?1,array_flags=15 WHERE seat_id=?2",
         params![serde_json::to_string(&x)?, x["id"].as_str()],
