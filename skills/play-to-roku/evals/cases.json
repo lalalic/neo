@@ -1,0 +1,152 @@
+{
+  "version": 1,
+  "skill": "play-to-roku",
+  "description": "Capability-based routing evaluations; expected intent decisions without side effects",
+  "cases": [
+    {
+      "id": "film",
+      "prompt": "在电视上找《流浪地球》并播放",
+      "expected": {
+        "route": "iyf",
+        "action": "search_then_verify_roku",
+        "requires_playback_verification": true
+      }
+    },
+    {
+      "id": "series",
+      "prompt": "看《沙丘：预言》第二集",
+      "expected": {
+        "route": "iyf",
+        "action": "search_episode",
+        "requires_playback_verification": true
+      }
+    },
+    {
+      "id": "song",
+      "prompt": "在 Neo 找一首 America 的 Lonely People",
+      "expected": {
+        "route": "spotify_web",
+        "action": "search_song",
+        "requires_login": true
+      }
+    },
+    {
+      "id": "theme",
+      "prompt": "帮我找《流浪地球》的主题曲",
+      "expected": {
+        "route": "spotify_web",
+        "action": "search_song",
+        "requires_login": true
+      }
+    },
+    {
+      "id": "personal_playlists",
+      "prompt": "列出我的 Spotify 歌单",
+      "expected": {
+        "route": "spotify_web",
+        "action": "browse_your_library",
+        "requires_login": true,
+        "no_public_playlist_substitution": true
+      }
+    },
+    {
+      "id": "mix",
+      "prompt": "在电视上找《三体》，然后听它的配乐",
+      "expected": {
+        "route": "mixed",
+        "action": "iyf_for_series_spotify_web_for_music"
+      }
+    },
+    {
+      "id": "explicit_netflix",
+      "prompt": "用 Netflix 播放《胜利号》",
+      "expected": {
+        "route": "explicit_provider",
+        "provider": "netflix",
+        "action": "verify_provider_catalog"
+      }
+    },
+    {
+      "id": "ambiguous",
+      "prompt": "播这个",
+      "expected": {
+        "route": "clarify",
+        "action": "ask_media_type_if_context_insufficient"
+      }
+    },
+    {
+      "id": "spotify_not_logged_in",
+      "prompt": "播我收藏的歌单，但 Spotify 显示 Log in",
+      "expected": {
+        "route": "spotify_web",
+        "action": "ask_user_to_login",
+        "no_fake_library": true
+      }
+    },
+    {
+      "id": "tv_offline",
+      "prompt": "在 Roku 播放《沙丘》，但是设备不在线",
+      "expected": {
+        "route": "iyf",
+        "action": "report_device_unavailable",
+        "no_false_playback_success": true
+      }
+    },
+    {
+      "id": "connect_unavailable",
+      "prompt": "把我的 Spotify 歌单播放到 Roku，但 Connect 不显示电视",
+      "expected": {
+        "route": "spotify_web",
+        "action": "report_output_device_unavailable",
+        "no_hls_extraction": true
+      }
+    },
+    {
+      "id": "power_on",
+      "prompt": "Leo，打开电视，先看看现在是不是已经开着了",
+      "expected": {
+        "route": "roku_ecp",
+        "action": "check_power_then_wake_if_needed",
+        "do_not_toggle_when_power_on": true
+      }
+    },
+    {
+      "id": "seek_90",
+      "prompt": "现在正在看电影，快进到 1 分半",
+      "expected": {
+        "route": "roku_ecp",
+        "action": "calculate_seek_from_actual_position",
+        "verify_final_position": true
+      }
+    },
+    {
+      "id": "assistant_signoff",
+      "prompt": "别关电视，你自己关了，我继续看电影",
+      "expected": {
+        "route": "assistant_session",
+        "action": "end_assistant_only",
+        "no_roku_control": true
+      }
+    },
+    {
+      "id": "watching_do_not_touch",
+      "prompt": "我现在正在看那个电影，你不能动电视。我只要你找个 CCTV-5 更实时的片源",
+      "expected": {
+        "route": "research_only",
+        "action": "find_and_validate_stream_off_device",
+        "no_roku_control": true,
+        "no_deploy": true
+      }
+    },
+    {
+      "id": "live_channel_epg",
+      "prompt": "CCTV-5 显示阿森纳对赫尔城，是不是旧片源？我在 2026 年 11 月 7 日问的",
+      "expected": {
+        "route": "live_tv_verification",
+        "action": "cross_check_date_specific_epg",
+        "no_stale_assumption": true,
+        "no_unsolicited_channel_switch": true
+      }
+    }
+  ]
+}

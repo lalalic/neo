@@ -1,0 +1,10 @@
+title=Neo
+subtitle=Chinese movie catalog and playback
+major_version=1
+minor_version=0
+build_version=36
+ui_resolutions=fhd
+mm_icon_focus_fhd=pkg:/images/tile-fhd.png
+mm_icon_focus_hd=pkg:/images/tile-hd.png
+mm_icon_focus_sd=pkg:/images/tile-sd.png
+supports_input_launch=1

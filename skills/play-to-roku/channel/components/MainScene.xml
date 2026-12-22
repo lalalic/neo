@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component name="MainScene" extends="Scene">
+<interface>
+  <field id="externalContentId" type="string" alwaysNotify="true"/>
+  <field id="externalTitle" type="string"/>
+</interface>
+<script type="text/brightscript" uri="pkg:/components/MainScene.brs"/>
+<children>
+<Rectangle width="1920" height="1080" color="0x101B2BFF"/>
+<Rectangle width="1920" height="177" color="0x18283DFF"/>
+<Label id="heading" translation="[70,38]" width="260" height="102" text="Neo"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="70"/></Label>
+<Label id="tabSearch" translation="[353,63]" width="172" height="74" text="搜索"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="43"/></Label>
+<Label id="tabMovies" translation="[583,63]" width="172" height="74" text="电影"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="43"/></Label>
+<Label id="tabTV" translation="[813,63]" width="220" height="74" text="电视剧"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="43"/></Label>
+<Label id="tabPhotos" translation="[1080,63]" width="282" height="74" text="照片墙"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="39"/></Label>
+<Label id="tabLive" translation="[1460,63]" width="265" height="74" text="电视直播"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="39"/></Label>
+<Rectangle id="activeTabUnderline" translation="[583,150]" width="174" height="5" color="0x52DDD3FF"/>
+
+<Rectangle translation="[62,196]" width="1795" height="514" color="0x17263AFF"/>
+<Poster id="heroPoster" translation="[106,222]" width="323" height="447" loadDisplayMode="scaleToFit"/>
+<Label id="heroTitle" translation="[505,242]" width="1278" height="118" text="Neo" numLines="2" wrap="true"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="60"/></Label>
+<Label id="heroMeta" translation="[508,390]" width="1215" height="67" text=""><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="33"/></Label>
+<Label id="heroDescription" translation="[508,480]" width="1184" height="140" text="" numLines="4" wrap="true"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="31"/></Label>
+<Label id="section" translation="[79,708]" width="1250" height="43" text="加载中..."><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="27"/></Label>
+<Rectangle translation="[54,751]" width="1816" height="279" color="0x162438FF"/>
+<Group id="tile0" translation="[84,751]">
+<Rectangle id="tileFocus0" width="284" height="277" color="0x47AFAAEE" visible="false"/>
+<Poster id="tilePoster0" translation="[43,7]" width="198" height="210" loadDisplayMode="scaleToFit"/>
+<Label id="tileTitle0" translation="[8,222]" width="268" height="46" text="" horizAlign="center"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/></Label>
+</Group>
+<Group id="tile1" translation="[386,751]">
+<Rectangle id="tileFocus1" width="284" height="277" color="0x47AFAAEE" visible="false"/>
+<Poster id="tilePoster1" translation="[43,7]" width="198" height="210" loadDisplayMode="scaleToFit"/>
+<Label id="tileTitle1" translation="[8,222]" width="268" height="46" text="" horizAlign="center"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/></Label>
+</Group>
+<Group id="tile2" translation="[688,751]">
+<Rectangle id="tileFocus2" width="284" height="277" color="0x47AFAAEE" visible="false"/>
+<Poster id="tilePoster2" translation="[43,7]" width="198" height="210" loadDisplayMode="scaleToFit"/>
+<Label id="tileTitle2" translation="[8,222]" width="268" height="46" text="" horizAlign="center"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/></Label>
+</Group>
+<Group id="tile3" translation="[990,751]">
+<Rectangle id="tileFocus3" width="284" height="277" color="0x47AFAAEE" visible="false"/>
+<Poster id="tilePoster3" translation="[43,7]" width="198" height="210" loadDisplayMode="scaleToFit"/>
+<Label id="tileTitle3" translation="[8,222]" width="268" height="46" text="" horizAlign="center"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/></Label>
+</Group>
+<Group id="tile4" translation="[1292,751]">
+<Rectangle id="tileFocus4" width="284" height="277" color="0x47AFAAEE" visible="false"/>
+<Poster id="tilePoster4" translation="[43,7]" width="198" height="210" loadDisplayMode="scaleToFit"/>
+<Label id="tileTitle4" translation="[8,222]" width="268" height="46" text="" horizAlign="center"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/></Label>
+</Group>
+<Group id="tile5" translation="[1594,751]">
+<Rectangle id="tileFocus5" width="284" height="277" color="0x47AFAAEE" visible="false"/>
+<Poster id="tilePoster5" translation="[43,7]" width="198" height="210" loadDisplayMode="scaleToFit"/>
+<Label id="tileTitle5" translation="[8,222]" width="268" height="46" text="" horizAlign="center"><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/></Label>
+</Group>
+<Label id="message" translation="[82,1037]" width="1750" height="37" text="加载中..."><Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="23"/></Label>
+<Video id="video" width="1920" height="1080" visible="false"/>
+<Group id="playerBanner" visible="false">
+  <Rectangle translation="[0,0]" width="1920" height="144" color="0x10253BDA" />
+  <Label id="playerTitle" translation="[78,27]" width="1710" height="67" text="">
+    <Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="46" />
+  </Label>
+  <Label id="seekNotice" translation="[80,93]" width="1760" height="42" text="">
+    <Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="28" />
+  </Label>
+</Group>
+<Timer id="playerBannerTimer" duration="8" repeat="false" />
+<Group id="seekProgress" visible="false" translation="[0,869]">
+  <Rectangle width="1920" height="211" color="0x102339E8"/>
+  <Label id="seekDirection" translation="[145,22]" width="900" height="54" text="">
+    <Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="35"/>
+  </Label>
+  <Label id="seekTimes" translation="[1210,27]" width="585" height="48" text="" horizAlign="right">
+    <Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="31"/>
+  </Label>
+  <Rectangle id="seekTrack" translation="[145,94]" width="1645" height="18" color="0x75869AAA"/>
+  <Rectangle id="seekFill" translation="[145,94]" width="0" height="18" color="0x51DAD2FF"/>
+  <Label id="seekHelp" translation="[145,128]" width="1590" height="44" text="← 快退 30 秒    → 快进 30 秒">
+    <Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/>
+  </Label>
+</Group>
+<Timer id="seekProgressTimer" duration="7" repeat="false"/>
+
+<Group id="photoViewer" visible="false">
+  <!-- Outside the transparent circle alpha masks the screen stays black.
+       Two complete layers remain independent until the incoming photo is ready. -->
+  <Rectangle width="1920" height="1080" color="0x000000FF"/>
+  <MaskGroup id="photoMaskA" maskUri="pkg:/images/circle-masks/circles-00.png" maskSize="[1920,1080]" visible="false" opacity="0">
+    <Poster id="photoImageA" width="1920" height="1080" scaleRotateCenter="[960,540]" loadDisplayMode="scaleToZoom" />
+  </MaskGroup>
+  <MaskGroup id="photoMaskB" maskUri="pkg:/images/circle-masks/circles-01.png" maskSize="[1920,1080]" visible="false" opacity="0">
+    <Poster id="photoImageB" width="1920" height="1080" scaleRotateCenter="[960,540]" loadDisplayMode="scaleToZoom" />
+  </MaskGroup>
+  <Label id="photoViewerLabel" translation="[82,1022]" width="1750" height="48" visible="false" text="">
+    <Font role="font" uri="pkg:/fonts/NotoSansCJKsc-Roku.otf" size="26"/>
+  </Label>
+</Group>
+<Animation id="photoMotionA" duration="18" repeat="false" easeFunction="linear">
+  <Vector2DFieldInterpolator id="photoPanA" key="[0,1]" keyValue="[[0,0],[0,0]]" fieldToInterp="photoImageA.translation"/>
+  <Vector2DFieldInterpolator id="photoZoomA" key="[0,1]" keyValue="[[1,1],[1.04,1.04]]" fieldToInterp="photoImageA.scale"/>
+</Animation>
+<Animation id="photoMotionB" duration="18" repeat="false" easeFunction="linear">
+  <Vector2DFieldInterpolator id="photoPanB" key="[0,1]" keyValue="[[0,0],[0,0]]" fieldToInterp="photoImageB.translation"/>
+  <Vector2DFieldInterpolator id="photoZoomB" key="[0,1]" keyValue="[[1,1],[1.04,1.04]]" fieldToInterp="photoImageB.scale"/>
+</Animation>
+<Animation id="photoTransition" duration="1.35" repeat="false" easeFunction="linear">
+  <FloatFieldInterpolator id="photoFadeA" key="[0,1]" keyValue="[0,1]" fieldToInterp="photoMaskA.opacity"/>
+  <FloatFieldInterpolator id="photoFadeB" key="[0,1]" keyValue="[0,1]" fieldToInterp="photoMaskB.opacity"/>
+</Animation>
+<Timer id="photoFadeTimer" duration="1.42" repeat="false"/>
+<Timer id="photoTimer" duration="18" repeat="false"/>
+<Timer id="photoRefreshTimer" duration="60" repeat="true"/>
+<ApiTask id="request"/>
+<ApiTask id="photoRequest"/>
+</children>
+</component>

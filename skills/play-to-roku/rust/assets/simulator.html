@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IYF Stream Player | Roku Browser Simulator</title>
+<script src="https://cdn.jsdelivr.net/npm/hls.js@1.6.13/dist/hls.min.js" defer></script>
+<style>
+:root{font-family:system-ui,-apple-system,BlinkMacSystemFont,sans-serif;color:#eef2fc;background:#0c1220}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
+.shell{width:min(1500px,100%)}.topline{display:flex;justify-content:space-between;gap:18px;align-items:center;margin-bottom:15px;color:#9aa8c1;font-size:13px;letter-spacing:.06em;text-transform:uppercase}
+.topline strong{color:#eef2fc}.screen{position:relative;aspect-ratio:16/9;min-height:420px;border:1px solid #34445b;border-radius:20px;overflow:hidden;background:radial-gradient(circle at 85% 0%,#183457,#101624 50%);box-shadow:0 28px 80px #0008}
+header{display:flex;align-items:center;justify-content:space-between;padding:4.8% 6% 2%}h1{font-size:clamp(25px,3.8vw,52px);margin:0;letter-spacing:-.05em}.brand{display:inline-block;color:#72c9e9;margin-right:.25em}.sub{color:#9eaeca;font-size:clamp(12px,1.25vw,18px)}main{padding:0 6% 6%;height:77%;display:flex;flex-direction:column}.toolbar{display:flex;align-items:center;gap:12px;margin-bottom:18px}
+input{background:#192439;border:1px solid #435573;border-radius:10px;color:white;padding:14px 16px;font-size:clamp(14px,1.2vw,19px);width:min(600px,80%);outline:none}input:focus{outline:3px solid #64d8fa}button{background:#314962;border:1px solid #526b8b;border-radius:10px;padding:14px 20px;color:#fff;cursor:pointer;font-weight:600;font-size:15px}button:hover,button:focus-visible{outline:3px solid #64d8fa;background:#425f82}
+.results{overflow-y:auto;flex:1;max-width:100%;padding:3px 8px 3px 3px}.item{display:flex;align-items:center;gap:13px;width:100%;padding:13px 20px;margin:0 0 7px;text-align:left;justify-content:space-between;background:#17253a;border:2px solid transparent;border-radius:11px;font-size:clamp(14px,1.2vw,18px);cursor:pointer}
+.item.selected,.item:focus-visible{background:#284966;border-color:#5ed2ec;outline:none}.item small{color:#aabbd3;font-size:13px}.footer{position:absolute;bottom:0;left:0;right:0;background:#101a2b;border-top:1px solid #2c3850;padding:15px 6%;font-size:clamp(12px,1.12vw,17px);color:#a2b2cc;display:flex;align-items:center;gap:14px}.dot{height:8px;width:8px;border-radius:50%;background:#73c2ed;flex-shrink:0}
+.overlay{position:absolute;inset:0;background:#05070b;display:none;z-index:3}.overlay.active{display:flex;flex-direction:column}.overlay video{width:100%;height:100%;object-fit:contain}.exit{position:absolute;right:24px;top:20px;z-index:4;background:#19273dbb}.hint{margin-top:12px;color:#899ab3;text-align:center;font-size:13px}.error{color:#ffbd9a}.empty{padding:15px;color:#aabbcc}
+@media(max-width:700px){body{padding:8px}.screen{min-height:480px;aspect-ratio:auto}header{padding:27px 20px 16px}main{padding:0 20px 75px;height:75%}.footer{padding:14px 20px}.toolbar{flex-wrap:wrap}input{width:100%}}
+</style>
+</head>
+<body>
+<div class="shell">
+<div class="topline"><strong>Roku UI simulator</strong><span>Chrome preview · shares Neo API · not a BrightScript emulator</span></div>
+<div class="screen" id="screen" aria-label="Simulated Roku television">
+<header><div><h1><span class="brand">IYF</span> Stream Player</h1><div class="sub">Find a show. Pick an episode. Play on your Roku.</div></div><span class="sub">16:9 · 1080p</span></header>
+<main><div class="toolbar"><input id="query" placeholder="Search movie / 电视剧 · e.g. 沙丘" aria-label="Search titles"><button id="search">Search</button><button id="demo">Test Streams</button></div><div id="results" class="results" role="listbox" aria-label="Episodes"></div></main>
+<div class="footer"><span class="dot"></span><span id="status">Loading catalog…</span></div>
+<div class="overlay" id="overlay"><video id="video" controls playsinline></video><button class="exit" id="exit">Back / Esc</button></div>
+</div>
+<div class="hint">Keyboard: ↑ ↓ select · Enter play · Esc back · / search. The Roku app uses the same search and playback API.</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+let items=__INITIAL_ITEMS__,selected=0,hls=null,mode='catalog';
+const initialQuery=__INITIAL_QUERY__;
+const autoPlay=__AUTO_PLAY__;
+function setStatus(msg,error=false){$('status').textContent=msg;$('status').classList.toggle('error',error)}
+function render(){
+ const host=$('results');host.replaceChildren();
+ if(!items.length){const el=document.createElement('div');el.className='empty';el.textContent='No items. Search a title or select Test Streams.';host.append(el);return;}
+ items.forEach((item,i)=>{const b=document.createElement('button');b.className='item'+(i===selected?' selected':'');b.setAttribute('role','option');b.setAttribute('aria-selected',String(i===selected));
+ const text=document.createElement('span');text.textContent=item.title;
+ const tag=document.createElement('small');tag.textContent=item.url?'PLAY':'EPISODE';b.append(text,tag);b.onclick=()=>{selected=i;render();play(item)};host.append(b)});
+ const el=host.children[selected];if(el)el.scrollIntoView({block:'nearest'});
+}
+async function get(path){
+ setStatus('Loading…');const res=await fetch(path);let data;try{data=await res.json()}catch{throw new Error('The Neo service did not return JSON')}
+ if(!res.ok||data.error)throw new Error(data.error||('HTTP '+res.status));return data;
+}
+async function load(path){
+ try{const d=await get(path);items=d.items||[];selected=0;render();setStatus(items.length+' results. Use ↑ ↓ and Enter.');}
+ catch(e){setStatus(e.message,true);}
+}
+async function play(item){
+ try{
+  let url=item.url,title=item.title;
+  if(!url){if(!item.show)throw new Error('Show ID unavailable.');location.assign('/simulator?play='+encodeURIComponent(item.id)+'&show='+encodeURIComponent(item.show));return;}
+  mode='playing';$('overlay').classList.add('active');const v=$('video');v.title=title;
+  if(hls){hls.destroy();hls=null;}v.pause();v.removeAttribute('src');v.load();
+  if(/\.m3u8(?:\?|$)/i.test(url)){
+   if(v.canPlayType('application/vnd.apple.mpegurl')){v.src=url;}
+   else if(window.Hls&&Hls.isSupported()){hls=new Hls();hls.loadSource(url);hls.attachMedia(v);}
+   else throw new Error('HLS playback unavailable in this browser');
+  }else v.src=url;
+  v.muted=true;v.load();await v.play();setStatus('Playing: '+title);
+ }catch(e){stop();setStatus('Cannot play: '+e.message,true)}
+}
+function stop(){const v=$('video');v.pause();v.removeAttribute('src');v.load();if(hls){hls.destroy();hls=null;}$('overlay').classList.remove('active');mode='catalog'}
+$('search').onclick=()=>location.assign('/simulator?q='+encodeURIComponent($('query').value.trim()));
+$('demo').onclick=()=>location.assign('/simulator?demo=1');
+$('exit').onclick=stop;
+$('query').onkeydown=e=>{if(e.key==='Enter'){$('search').click();e.preventDefault()}};
+document.addEventListener('keydown',e=>{
+ if(e.key==='Escape'){if(mode==='playing'){stop();e.preventDefault()}else $('query').blur();return;}
+ if(mode==='playing')return;
+ if(e.key==='/'&&document.activeElement!==$('query')){e.preventDefault();$('query').focus();return}
+ if(document.activeElement===$('query'))return;
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){selected=Math.max(0,Math.min(items.length-1,selected+(e.key==='ArrowDown'?1:-1)));render();e.preventDefault()}
+ if(e.key==='Enter'&&items[selected]){play(items[selected]);e.preventDefault()}
+});
+$('query').value=initialQuery;
+render();
+setStatus(items.length+' results. Select an episode with Enter.');
+if(autoPlay && items.length)play(items[0]);
+</script>
+</body></html>

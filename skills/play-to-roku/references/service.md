@@ -1,17 +1,8 @@
----
-name: roku-service
-description: Manage Roku Neo native Rust backend, WebHelm IYF Actions, and iPhone photo wall.
-requires:
-  skills:
-    - daemon-service-manage
----
-
 # Roku Service (Rust)
 
 The canonical service is one native Rust executable, supervised by Neo
 service management under the name roku-service/server (PM2-backed Neo CLI).
-The installed executable is:
-~/.local/lib/neo-roku-service/1.0.0/neo-roku-service
+Installed executables are versioned under `~/.local/lib/neo-roku-service/<version>/neo-roku-service`. Inspect the actual managed path before replacing a running version.
 
 Do not run the persistent process from a development checkout.
 
@@ -25,7 +16,7 @@ Do not run the persistent process from a development checkout.
 - iPhone photos through Neo Phone MCP media.albums, media.search,
   media.thumbnail and phone.transaction.start/end. Keep cached JPEG photos
   available when phone is offline. No cloud photo uploads.
-- Roku native app stays under ~/Workspace/iyf-roku/channel.
+- Roku native app stays under <skill-root>/channel.
 - Spotify playlist entry and backend are intentionally removed.
 
 ## Management
@@ -44,16 +35,11 @@ The photo endpoints allow only the Neo Master and Roku LAN addresses.
 
 ## Build and rollback
 
-Source directory: ~/Workspace/iyf-roku/rust/
-cargo fmt --check; cargo clippy --all-targets -- -D warnings;
-cargo test; cargo build --release
+Source directory: <skill-root>/rust/
+`scripts/stage-release.sh OUTPUT_DIR` builds the isolated Rust executable and channel ZIP. `cargo test --locked` runs Rust tests.
 
-Python comparison test: ~/Workspace/iyf-roku/tests/rust_parity_e2e.py
-Uses staging ports and a synthetic iPhone MCP. Run before retirement.
+Deploy only after the staging checks pass and the TV is confirmed idle. Never restart while viewing or when device state is unknown. The backend and channel can be built independently; source relocation alone does not require sideloading the existing app.
 
-The original Python wheel remains in
-~/Library/Application Support/NeoRoku/build/neo_roku_service-1.0.7-py3-none-any.whl
-as rollback only. Do not run Python and Rust on production port concurrently.
+Live channel configuration lives in `~/Library/Application Support/NeoRoku/live-tv.json` (override `NEO_ROKU_LIVE_CATALOG`); copy the existing live `/live` response into this private file before upgrade. Never commit signed stream URLs or real media/cache. The packaged `rust/assets/circle-masks` are generated layout assets; install them to `~/.local/share/neo-roku-service/circle-masks` before activating the new backend. The existing registry and photo cache remain in place.
 
-When changing a service, inspect PM2 existing definition, verify staging,
-and health-gate production replacement before saving PM2 state.
+Channel install is separately authorized: run `NEO_ROKU_CHANNEL_ZIP=/path/to/iyf-roku.zip python3 scripts/install_roku.py --apply` only with confirmed idle TV. `NEO_ROKU_TV_IP` overrides the target. No automatic install or backend restart is performed by staging.
