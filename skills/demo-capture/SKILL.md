@@ -71,6 +71,10 @@ MCP `tools/call` for `demo` to `http://127.0.0.1:6767/mcp`.
    - Page field or button: `click {"app":PID,"target":{"page":true,"label":NAME,"role":"AXTextArea"}}`.
      NAME is the accessible name or placeholder, e.g. Google `Search`,
      ChatGPT `Ask ChatGPT`. The lookup takes up to 5 s.
+   - Page state (split-view panes, a composer and its draft text, in-page
+     buttons): `computer.get_app_state {"app":PID,"page":true}` reads web
+     content too. Check a draft is empty before typing, and click its
+     elements by `state_id`/`element_index` soon after the snapshot.
    - `type {"app":PID,"text":...,"interval_ms":120}` types into the focused
      field at a readable pace; `"\n"` presses Return. Each keystroke becomes
      one timeline event; the text is not stored.
@@ -84,9 +88,11 @@ MCP `tools/call` for `demo` to `http://127.0.0.1:6767/mcp`.
 7. Close each prepared tab with `webhelm demo user_tab release --tab-id ID`.
    It refuses tabs it did not open. Delete rejected takes and their exports.
 
-Worked examples: the Market repo drivers
-`templates/capture/webhelm/.shortcuts/non-intrusive-capture-01.v2.mjs` and
-`real-site-dual-compose-preview-capture-01.v2.mjs`.
+Worked examples in the Market repo, `templates/capture/webhelm/.shortcuts/`:
+`non-intrusive-capture-01.v2.mjs` (tab group, page field),
+`real-site-dual-compose-preview-capture-01.v2.mjs` (ChatGPT, changing tab
+titles) and `xhs-trio/xhs-trio-capture.v2.mjs` (Design Mode split view, page
+state, setup before recording).
 
 Author `video.md` from that footage and timeline with the `markcut` Skill.
 
