@@ -64,8 +64,8 @@ Use, when relevant:
 - `value-proposition` and copywriting capabilities for positioning/message work;
 - shared UI expertise for screenshot/presentation quality;
 - `video-director` for demo narrative and semantic scene/shot intent;
-- `execution-director` and `demo-agent` for runtime demo execution and evidence;
-- Demo Agent's `manual_required` fallback when no controllable runtime exists;
+- `execution-director` for runtime demo execution and evidence;
+- manual execution when no controllable runtime exists;
 - image/media generation skills for graphics where authorized and appropriate;
 - `post` for promotional-content publication after authorization.
 
