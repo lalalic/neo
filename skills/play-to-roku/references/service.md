@@ -40,6 +40,8 @@ Source directory: <skill-root>/rust/
 
 Deploy only after the staging checks pass and the TV is confirmed idle. Never restart while viewing or when device state is unknown. The backend and channel can be built independently; source relocation alone does not require sideloading the existing app.
 
-Live channel configuration lives in `~/Library/Application Support/NeoRoku/live-tv.json` (override `NEO_ROKU_LIVE_CATALOG`); copy the existing live `/live` response into this private file before upgrade. Never commit signed stream URLs or real media/cache. The packaged `rust/assets/circle-masks` are generated layout assets; install them to `~/.local/share/neo-roku-service/circle-masks` before activating the new backend. The existing registry and photo cache remain in place.
+Live channel configuration lives in `~/Library/Application Support/NeoRoku/live-tv.json` (override `NEO_ROKU_LIVE_CATALOG`); copy the existing live `/live` response into this private file before upgrade. Never commit signed stream URLs or real media/cache. The packaged `channel/images/circle-masks` are generated layout assets; install them to `~/.local/share/neo-roku-service/circle-masks` before activating the new backend. The existing registry and photo cache remain in place.
 
 Channel install is separately authorized: run `NEO_ROKU_CHANNEL_ZIP=/path/to/iyf-roku.zip python3 scripts/install_roku.py --apply` only with confirmed idle TV. `NEO_ROKU_TV_IP` overrides the target. No automatic install or backend restart is performed by staging.
+
+Run `scripts/install-staged.sh OUTPUT_DIR` to install the verified version beside the running executable without restarting it. With explicit idle-TV confirmation, the operator must change the PM2 managed executable to that version, restart, verify `/service/status` and `/live`, and roll back to the previous managed path if health fails. Preserve the old PM2 definition and data; do not sideload an unchanged channel.
