@@ -40,7 +40,7 @@ webhelm session stop ID
 
 Use any normal Session helper while recording. `click`, `native_click`,
 `fill_input`, `type_text` and `press_key` also add timed events to the timeline.
-Typed text is not stored. `webhelm demo ID user_tab ...` only selects or
+Typed text is not stored. `webhelm demo user_tab ...` only selects or
 prepares the owner's tab; act on that tab with the Neo `demo` tool.
 
 ## Desktop: Neo demo
@@ -48,19 +48,32 @@ prepares the owner's tab; act on that tab with the Neo `demo` tool.
 Call the Neo `demo` tool with `command` and `args`. A local script can POST a
 MCP `tools/call` for `demo` to `http://127.0.0.1:6767/mcp`.
 
-1. `check_unlock`; stop if `ready` is false.
-2. `start_recording` with `{"mode":"separate"}` to keep overlays editable.
-3. `step`, then actions:
+1. `check_unlock`; stop if `ready` is false. Trust it over the macOS
+   frontmost process, which can still read `loginwindow` after unlock.
+2. Put the content on screen. For a Chrome tab:
+   `webhelm demo user_tab prepare --url URL` opens a Demo-owned tab and returns
+   its `tab_id`; `webhelm demo user_tab verify --url URL` checks it is in front.
+   Captures use the default Profile; add `--profile NAME` only when the owner
+   named one. If prepare cannot focus Chrome, retry once, then report it.
+3. `start_recording` with `{"mode":"separate"}` to keep overlays editable.
+4. `step`, then actions:
    - Chrome tab or tab group:
      `click {"app":"Google Chrome","target":{"label":"TITLE","role":"AXRadioButton"}}`
-     The match must be unique. `app` also accepts a pid. Drop `role` for a tab group and read the error
-     if nothing or several controls match.
+     The match must be unique. `app` also accepts a pid. Drop `role` for a tab
+     group and read the error if nothing or several controls match. Confirm
+     with `user_tab verify`.
    - Page or app element: take `state_id` and `element_index` from
      `computer.get_app_state`, then `click {"app":...,"target":{...}}`.
+   - Chrome often hides page form fields from that snapshot. Then focus the
+     field with `computer.key {"app":...,"key":"tab"}`, check the screenshot,
+     and `type {"app":...,"text":...}` with no target.
    - `type {"app":...,"text":...}` types into the focused field.
-4. `say`, `caption`, `highlight`, `cursor`, `wait` as the story needs.
-5. `stop_recording`. It returns the timeline and the `.mov` reference; the file
+5. `say`, `caption`, `highlight`, `cursor`, `wait` as the story needs.
+6. `stop_recording`. It returns the timeline and the `.mov` reference; the file
    and its `.events.json` are in `~/Library/Application Support/NeoY/exports`.
+   Each `click` and `type` appears as an `operation` event.
+7. Close each prepared tab with `webhelm demo user_tab release --tab-id ID`.
+   It refuses tabs it did not open. Delete rejected takes.
 
 Author `video.md` from that footage and timeline with the `markcut` Skill.
 
