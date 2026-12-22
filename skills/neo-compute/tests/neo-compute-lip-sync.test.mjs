@@ -27,3 +27,13 @@ test('generic Compute builds and plans both providers without spending or upload
     }
   } finally {rmSync(d,{recursive:true,force:true});}
 });
+
+test('hosted workflow accepts the native build correlation ID, retains the legacy ID, rejects malformed IDs',()=>{
+  const src=readFileSync(join(root,'.github/workflows/neo-compute-image.yml'),'utf8');
+  const validation=src.split('\n').map(x=>x.trim()).find(x=>x.startsWith('[[ "$BUILD_ID" =~ '));
+  assert.ok(validation);
+  for(const id of ['ncompute-1797963049206-3cd2f3005444f11a62','ngpu-123-abc']) {
+    execFileSync('bash',['-c',validation],{env:{...process.env,BUILD_ID:id}});
+  }
+  assert.throws(()=>execFileSync('bash',['-c',validation],{env:{...process.env,BUILD_ID:'wrong-id'}}));
+});
