@@ -56,24 +56,37 @@ MCP `tools/call` for `demo` to `http://127.0.0.1:6767/mcp`.
    Captures use the default Profile; add `--profile NAME` only when the owner
    named one. If prepare cannot focus Chrome, retry once, then report it.
 3. `start_recording` with `{"mode":"separate"}` to keep overlays editable.
-4. `step`, then actions:
-   - Chrome tab or tab group:
-     `click {"app":"Google Chrome","target":{"label":"TITLE","role":"AXRadioButton"}}`
-     The match must be unique. `app` also accepts a pid. Drop `role` for a tab
-     group and read the error if nothing or several controls match. Confirm
-     with `user_tab verify`.
-   - Page or app element: take `state_id` and `element_index` from
-     `computer.get_app_state`, then `click {"app":...,"target":{...}}`.
-   - Chrome often hides page form fields from that snapshot. Then focus the
-     field with `computer.key {"app":...,"key":"tab"}`, check the screenshot,
-     and `type {"app":...,"text":...}` with no target.
-   - `type {"app":...,"text":...}` types into the focused field.
+   `click` and `type` work only while recording; for setup before it, use
+   `computer.click` with a `state_id`/`element_index` target.
+4. `step`, then actions. Pass the app pid as `app`:
+   - Tab group: `click {"app":PID,"target":{"label":"group NAME","role":"AXTabGroup"}}`.
+   - Tab with a stable title: `click {"app":PID,"target":{"label":"TITLE","role":"AXRadioButton"}}`.
+     The match must be unique; the error says when nothing or several match.
+   - Tab whose title changes (progress counters): read
+     `computer.get_app_state`, find the tab by a stable title prefix, and
+     click `{"state_id":...,"element_index":...}` right away.
+   - Group state: in that snapshot the `AXTabGroup` title ends in
+     `- Collapsed` when closed, and grouped tab titles contain
+     `Part of group NAME`. Confirm expand and collapse after each click.
+   - Page field or button: `click {"app":PID,"target":{"page":true,"label":NAME,"role":"AXTextArea"}}`.
+     NAME is the accessible name or placeholder, e.g. Google `Search`,
+     ChatGPT `Ask ChatGPT`. The lookup takes up to 5 s.
+   - `type {"app":PID,"text":...,"interval_ms":120}` types into the focused
+     field at a readable pace; `"\n"` presses Return. Each keystroke becomes
+     one timeline event; the text is not stored.
 5. `say`, `caption`, `highlight`, `cursor`, `wait` as the story needs.
 6. `stop_recording`. It returns the timeline and the `.mov` reference; the file
    and its `.events.json` are in `~/Library/Application Support/NeoY/exports`.
-   Each `click` and `type` appears as an `operation` event.
+   Build click and key sounds, highlights and cursors from its `operation`
+   events. Note each call's start and end time and match events by operation
+   inside that window; expect one event per click and per character, and
+   reject the take when counts differ.
 7. Close each prepared tab with `webhelm demo user_tab release --tab-id ID`.
-   It refuses tabs it did not open. Delete rejected takes.
+   It refuses tabs it did not open. Delete rejected takes and their exports.
+
+Worked examples: the Market repo drivers
+`templates/capture/webhelm/.shortcuts/non-intrusive-capture-01.v2.mjs` and
+`real-site-dual-compose-preview-capture-01.v2.mjs`.
 
 Author `video.md` from that footage and timeline with the `markcut` Skill.
 
