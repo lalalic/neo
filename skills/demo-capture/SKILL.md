@@ -45,15 +45,15 @@ prepares the owner's tab; act on that tab with the Neo `demo` tool.
 
 ## Desktop: Neo demo
 
-Call the Neo `demo` tool with `command` and `args`. From a script, use
-`neo mcp call demo --args-file FILE`, where FILE holds `{"command":...,"args":{...}}`.
+Call the Neo `demo` tool with `command` and `args`. A local script can POST a
+MCP `tools/call` for `demo` to `http://127.0.0.1:6767/mcp`.
 
 1. `check_unlock`; stop if `ready` is false.
 2. `start_recording` with `{"mode":"separate"}` to keep overlays editable.
 3. `step`, then actions:
    - Chrome tab or tab group:
      `click {"app":"Google Chrome","target":{"label":"TITLE","role":"AXRadioButton"}}`
-     The match must be unique. Drop `role` for a tab group and read the error
+     The match must be unique. `app` also accepts a pid. Drop `role` for a tab group and read the error
      if nothing or several controls match.
    - Page or app element: take `state_id` and `element_index` from
      `computer.get_app_state`, then `click {"app":...,"target":{...}}`.
