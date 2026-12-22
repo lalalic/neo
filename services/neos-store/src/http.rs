@@ -55,7 +55,7 @@ impl WireRequest for Request {
         self.as_reader()
     }
 }
-const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; img-src blob:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
+const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; worker-src blob:; img-src blob: 'self' https:; media-src 'self' https:; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'";
 fn body_cap(route: &str) -> usize {
     if matches!(route, "/owner/answer" | "/owner/steer") {
         14_050_000

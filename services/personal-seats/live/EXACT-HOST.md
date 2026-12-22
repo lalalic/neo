@@ -65,8 +65,13 @@ sandboxed. The renderer emits only allowlisted anchor URLs with
 `target="_blank" rel="noopener noreferrer"` and no automatic navigation.
 The opened page receives neither the Dots window handle nor a referrer.
 
-Markdown uses allowlisted DOM nodes and no message HTML. Images are always
-shown as text without loading them. Links are limited to HTTP, HTTPS and
+Markdown uses allowlisted DOM nodes and no message HTML. Media Markdown
+(`![alt](url)`) renders an inert player or image only for HTTP/HTTPS URLs
+without credentials whose path ends in a known audio, video or image
+extension (at most eight per message, `preload="metadata"`, no autoplay,
+no referrer); anything else stays text. The CSP additions are
+`img-src blob: https:` and `media-src https:` (plus `'self'` on the local
+page) so those embeds can load. Links are limited to HTTP, HTTPS and
 mailto; raw HTML and unsafe URLs do not become interactive markup. Mermaid
 13.0.0 components cover common flowchart, sequence, class, state, ER, Gantt,
 pie and XY charts. No theme/config directive, interactive, embedded asset,

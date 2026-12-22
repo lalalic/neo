@@ -99,7 +99,7 @@ impl Gateway {
             &format!("<script>{script}</script></body>"),
         )?;
         let hash = |s: &str| STANDARD.encode(Sha256::digest(s.as_bytes()));
-        let csp = format!("sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'sha256-{}'; style-src 'sha256-{}'; worker-src blob:; img-src blob:; connect-src https://{HOST}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", hash(&script), hash(CSS));
+        let csp = format!("sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'sha256-{}'; style-src 'sha256-{}'; worker-src blob:; img-src blob: https:; media-src https:; connect-src https://{HOST}; base-uri 'none'; form-action 'none'; frame-ancestors 'none'", hash(&script), hash(CSS));
         Ok(Self {
             local_host,
             key,
