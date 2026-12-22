@@ -68,7 +68,7 @@ impl Fixture {
 }
 
 #[test]
-fn staged_compute_assets_use_service_layout() {
+fn staged_compute_assets_use_skill_layout() {
     let f = Fixture::new();
     let stage = f.stage();
     assert!(
@@ -79,17 +79,47 @@ fn staged_compute_assets_use_service_layout() {
     let manifest: Value = serde_json::from_slice(&stage.stdout).unwrap();
     assert_eq!(manifest["computeContainerRuntimeAssets"], 4);
     for file in ["Cargo.toml", "Cargo.lock", "src/main.rs", "Dockerfile.wrap"] {
-        let rel = Path::new("services/compute/runtime").join(file);
+        let rel = Path::new("skills/neo-compute/runtime").join(file);
         assert_eq!(
             fs::read(f.package.join(&rel)).unwrap(),
             fs::read(f.root.join(&rel)).unwrap()
         );
     }
     assert!(!f.package.join("compute").exists());
+    assert!(!f.package.join("services/compute").exists());
+    assert!(f.package.join("skills/neo-compute/SKILL.md").is_file());
+    assert!(f
+        .package
+        .join("skills/neo-compute/examples/hello/Dockerfile")
+        .is_file());
+    let plan = f.bundled(&[
+        "compute",
+        "build",
+        "--project",
+        f.root.to_str().unwrap(),
+        "--dockerfile",
+        "skills/neo-compute/examples/hello/Dockerfile",
+        "--builder",
+        "local",
+        "--dry-run",
+    ]);
+    assert!(
+        plan.status.success(),
+        "{}",
+        String::from_utf8_lossy(&plan.stderr)
+    );
+    let plan: Value = serde_json::from_slice(&plan.stdout).unwrap();
+    assert_eq!(plan["runtimeHash"].as_str().unwrap().len(), 64);
+    let old = f.bundled(&["gpu", "--help"]);
+    assert!(!old.status.success());
+    assert!(String::from_utf8_lossy(&old.stderr).contains("neo compute"));
     for dir in [
         "agents/tests",
         "skills/neo-project/tests",
         "skills/elevenlabs-stt/tests",
+        "skills/neo-compute/tests",
+        "skills/neo-compute/cli",
+        "skills/neo-compute/runtime/tests",
     ] {
         assert!(
             !f.package.join(dir).exists(),
@@ -120,10 +150,10 @@ fn clean_mac_candidate_bootstraps_and_discovers_skills_without_node_or_source_ch
     assert!(f.package.join("skills/neo-compute/SKILL.md").is_file());
     assert_eq!(manifest["computeContainerRuntimeAssets"], 4);
     for file in [
-        "services/compute/runtime/Cargo.toml",
-        "services/compute/runtime/Cargo.lock",
-        "services/compute/runtime/src/main.rs",
-        "services/compute/runtime/Dockerfile.wrap",
+        "skills/neo-compute/runtime/Cargo.toml",
+        "skills/neo-compute/runtime/Cargo.lock",
+        "skills/neo-compute/runtime/src/main.rs",
+        "skills/neo-compute/runtime/Dockerfile.wrap",
     ] {
         assert!(
             f.package.join(file).is_file(),
@@ -134,10 +164,10 @@ fn clean_mac_candidate_bootstraps_and_discovers_skills_without_node_or_source_ch
         "scripts/eval-project-worker-prompts.mjs",
         "scripts/audit-project-worker-evals.mjs",
         "gpu/cli.mjs",
-        "services/compute/cli.mjs",
-        "services/compute/runtime/service.mjs",
-        "services/compute/runtime/web.mjs",
-        "services/compute/runtime/launcher.mjs",
+        "skills/neo-compute/cli.mjs",
+        "skills/neo-compute/runtime/service.mjs",
+        "skills/neo-compute/runtime/web.mjs",
+        "skills/neo-compute/runtime/launcher.mjs",
     ] {
         assert!(
             !f.package.join(obsolete).exists(),
@@ -281,9 +311,15 @@ fn package_manifest_uses_only_tracked_assets_and_no_live_user_state() {
                 "agents/tests/",
                 "skills/neo-project/tests/",
                 "skills/elevenlabs-stt/tests/",
+                "skills/neo-compute/tests/",
+                "skills/neo-compute/cli/",
+                "skills/neo-compute/runtime/tests/",
             ]
             .iter()
             .any(|prefix| path.starts_with(prefix))
+                && !["Cargo.toml", "Cargo.lock", "src/main.rs", "Dockerfile.wrap"]
+                    .iter()
+                    .any(|file| path == format!("skills/neo-compute/runtime/{file}"))
         })
         .map(|s| s.split(' ').next().unwrap())
         .collect::<Vec<_>>();

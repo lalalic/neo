@@ -31,3 +31,15 @@ toml = "0.8"
 toml_edit = "0.22"
 
 [dev-dependencies]
+
+[[test]]
+name = "compute_native"
+path = "../../skills/neo-compute/tests/compute_native.rs"
+
+[[test]]
+name = "compute_gateway"
+path = "../../skills/neo-compute/tests/compute_gateway.rs"
+
+[[test]]
+name = "compute_transport"
+path = "../../skills/neo-compute/tests/compute_transport.rs"

@@ -53,3 +53,6 @@ web-chatgpt/
 
 # Rust Harness build artifacts
 /target/
+
+# Standalone Neo Compute container runtime build artifacts
+/skills/neo-compute/runtime/target/

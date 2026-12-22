@@ -5,7 +5,7 @@ The public gateway is `https://compute.qili2.com`. The former
 `https://gpu.qili2.com` hostname has been retired.
 
 A **project-owned Dockerfile** is all that is needed to define the application
-runtime. Neo adds its shared Node.js service entrypoint and dispatches the
+runtime. Neo adds its shared native Rust container service entrypoint and dispatches the
 resulting image to GPU providers. The project does **not** implement HTTP,
 a provider adapter, or a separate GPU-specific package.
 
@@ -17,13 +17,13 @@ In the Dockerfile, define a `CMD` or `ENTRYPOINT` that terminates once:
 - Outputs: files in `/neo/output/`; returned by `--output NAME=LOCAL_PATH`.
 - Environment: `NEO_GPU_INPUT_DIR` and `NEO_GPU_OUTPUT_DIR` expose the paths.
 - Log progress to stdout/stderr. Exit **0** only when all outputs are ready.
-- The image must run on Linux/amd64 and support the injected Node 22 binary
-  (glibc-based CUDA/Ubuntu/Debian images are supported; Alpine/musl is not).
+- The image must run on Linux/amd64 and support the injected static Rust wrapper
+  and POSIX shell; existing immutable images retain their original runtime.
 - Jobs may run without network access; include required libraries in the image
   or use provider-specific read-only model mounts when available.
 
 Neo builds the project Dockerfile, reads its `CMD`/`ENTRYPOINT`, then wraps the
-image with `services/compute/runtime/Dockerfile.wrap` and the statically linked Linux/amd64 Rust executable built from `services/compute/runtime/src/main.rs`. New images contain no injected Node runtime. Existing immutable images remain supported by the provider launch shim. The wrapper uses a POSIX shell for provider startup compatibility; application dependencies are unchanged. The
+image with `skills/neo-compute/runtime/Dockerfile.wrap` and the statically linked Linux/amd64 Rust executable built from `skills/neo-compute/runtime/src/main.rs`. New images contain no injected Node runtime. Existing immutable images remain supported by the provider launch shim. The wrapper uses a POSIX shell for provider startup compatibility; application dependencies are unchanged. The
 container exposes `GET /health`, `POST /inputs/NAME`, `POST /start`,
 `GET /status`, and `GET /outputs/NAME`. HF Jobs provides a **token-authenticated**
 proxy. Vast.ai uses SSH port forwarding; the HTTP port is not made public.
@@ -63,24 +63,19 @@ Vast.ai has a separate Neo watchdog that destroys the rental at its deadline.
 
 ## Architecture
 
-- `image.mjs`: builds/publishes images; service registry kept under
-  `~/.config/neo/compute/services.json` (private local metadata only).
-- `runtime/`: the standard container service contract.
-- `providers/hf.mjs`: HF Jobs scheduling and cleanup using the official `hf`
-  CLI; uses authenticated HTTPS with no SSH or persistent Bucket.
-- `providers/vast.mjs`: Vast.ai offer selection and cleanup using the official
-  `vastai` CLI; uses SSH loopback forwarding, no public media endpoint.
-- `transport.mjs`: input/output validation, transfer, and result checks.
-- `watchdog.mjs`: independent Vast.ai cleanup if the invoking CLI exits.
+- `cli/compute.rs`: native image building, registry, HF/Vast provider orchestration, and cleanup watchdog; private service metadata stays under `~/.config/neo/compute/services.json`.
+- `cli/compute_transport.rs`: input/output validation, authenticated transfer, and result checks.
+- `cli/compute_web.rs` and `cli/compute_gateway.rs`: bounded web session lifecycle and authenticated gateway.
+- `runtime/`: standard native Rust container service wrapper.
+- `examples/`, `e2e/`, and `tests/`: project examples and verification fixtures.
 
-Provider CLIs are external service utilities, **not** a separate Neo Compute package.
-Neo Compute orchestration is native Rust. The isolated container entrypoint remains JavaScript.
+The host CLI remains compiled into `neo` and is invoked as `neo compute`. Provider CLIs are external service utilities, **not** a separate Neo Compute package. The new container entrypoint is Rust; existing immutable images remain supported.
 
 ## Testing
 
 ```sh
 cargo test --locked -p neo-harness-cli --test compute_native --test compute_gateway --test compute_transport
-neo compute build --dockerfile services/compute/examples/hello/Dockerfile --dry-run
+neo compute build --dockerfile skills/neo-compute/examples/hello/Dockerfile --dry-run
 ```
 
 Build execution on GitHub Actions and real HF/Vast GPU inference must be
@@ -94,23 +89,23 @@ batch and web versions that run a native PTX kernel (`40 + 2 = 42`) via the
 provider's `libcuda.so.1`, then verify the result. On Neo Master:
 
 ```sh
-node services/compute/examples/hello-neo/e2e.mjs                          # no rental
-node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend --build  # HF T4; publish once
-node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend      # HF, reuse images
-node services/compute/examples/hello-neo/e2e.mjs --live --allow-spend --vast # Vast.ai, verified provider-specific image
+node skills/neo-compute/examples/hello-neo/e2e.mjs                          # no rental
+node skills/neo-compute/examples/hello-neo/e2e.mjs --live --allow-spend --build  # HF T4; publish once
+node skills/neo-compute/examples/hello-neo/e2e.mjs --live --allow-spend      # HF, reuse images
+node skills/neo-compute/examples/hello-neo/e2e.mjs --live --allow-spend --vast # Vast.ai, verified provider-specific image
 ```
 
 The test registers `hello-neo-job` and `hello-neo-web`, verifies real GPU
 computation in batch and the token-guarded public Web URL, then stops paid
 resources. `hello-neo-web` remains registered but stopped for later use.
-This differs from the CPU-only tiny E2E in `services/compute/e2e/`, which validates
+This differs from the CPU-only tiny E2E in `skills/neo-compute/e2e/`, which validates
 orchestration and transport without a CUDA device.
 
 ## Interactive web applications (`--mode web`)
 
 A project may expose Gradio, Streamlit, ComfyUI or its own web UI. The project
 Dockerfile's `CMD` must start a long-running HTTP server listening on the
-configured port (default **7860**). Neo adds an internal Node wrapper on port
+configured port (default **7860**). Neo adds an internal Rust wrapper on port
 8000, handles the container lifecycle, and proxies HTTP and WebSocket traffic.
 For example:
 
@@ -190,20 +185,20 @@ provider-enforced session expiration. No automated idle-time extension exists.
 
 ## Automated tiny Dockerfile E2E (batch + web)
 
-One `services/compute/e2e/Dockerfile` builds two service modes from the same dependency-free
+One `skills/neo-compute/e2e/Dockerfile` builds two service modes from the same dependency-free
 Node.js fixture. Run the local, non-billing unit and dry-run verification first:
 
 ```sh
-node --test services/compute/tests/neo-compute-e2e.test.mjs
-node services/compute/e2e/run.mjs
-node services/compute/e2e/container-smoke.mjs   # local Docker Buildx; no HF/Vast rental
+node --test skills/neo-compute/tests/neo-compute-e2e.test.mjs
+node skills/neo-compute/e2e/run.mjs
+node skills/neo-compute/e2e/container-smoke.mjs   # local Docker Buildx; no HF/Vast rental
 ```
 
 For a **real** HF Jobs provider E2E, including image publication, input/output,
 HTTPS browser token guard, web proxy, and verified cleanup:
 
 ```sh
-node services/compute/e2e/run.mjs --live --allow-spend --build
+node skills/neo-compute/e2e/run.mjs --live --allow-spend --build
 ```
 
 Later reruns may omit `--build` when the immutable image matches the current

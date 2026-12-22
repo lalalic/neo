@@ -515,7 +515,7 @@ pub fn image_plan(args: &[String]) -> Result<Value, String> {
     if port == 8000 {
         return Err("Web app port conflicts with internal service".into());
     }
-    let runtime = root()?.join("services/compute/runtime");
+    let runtime = root()?.join("skills/neo-compute/runtime");
     let mut hasher = Sha256::new();
     for filename in COMPUTE_RUNTIME_FILES {
         hasher.update(
@@ -657,7 +657,7 @@ fn native_build(plan: &Value) -> Result<(), String> {
     if command.is_empty() {
         return Err("Project Dockerfile needs executable CMD or ENTRYPOINT".into());
     }
-    let runtime = root()?.join("services/compute/runtime");
+    let runtime = root()?.join("skills/neo-compute/runtime");
     let wrap = runtime.join("Dockerfile.wrap");
     let runtime_arg = format!("neo-runtime={}", runtime.display());
     let base_arg = format!("NEO_BASE_IMAGE={base}");

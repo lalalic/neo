@@ -11,7 +11,7 @@ import {nativeCli,imagePlan,findService,atomicJson,token} from '../../e2e/native
 import {gatewayCredentialReady} from '../../e2e/gateway-prereq.mjs';
 import {reusableFixtureImage} from '../../e2e/reuse.mjs';
 const root=resolve(fileURLToPath(new URL('../../../../',import.meta.url)));
-const dockerfile='services/compute/examples/hello-neo/Dockerfile';
+const dockerfile='skills/neo-compute/examples/hello-neo/Dockerfile';
 const args=new Set(process.argv.slice(2));
 const allowed=new Set(['--live','--allow-spend','--build','--batch-only','--web-only','--help','--vast']);
 const provider=args.has('--vast')?'vast':'hf';
@@ -20,7 +20,7 @@ const gpu=provider==='hf'?['--flavor','t4-small']:['--gpu','RTX 4090'];
 const origin=process.env.NEO_COMPUTE_WEB_ORIGIN||'https://compute.qili2.com';
 const print=(event,fields={})=>console.log(JSON.stringify({event,...fields}));
 if([...args].some(x=>!allowed.has(x))){console.error('Unknown Hello Neo option');process.exit(2);}
-if(args.has('--help')){console.log('node services/compute/examples/hello-neo/e2e.mjs [--live --allow-spend --build] [--vast] [--batch-only|--web-only]');process.exit(0);}
+if(args.has('--help')){console.log('node skills/neo-compute/examples/hello-neo/e2e.mjs [--live --allow-spend --build] [--vast] [--batch-only|--web-only]');process.exit(0);}
 const live=args.has('--live')&&args.has('--allow-spend');
 if(args.has('--live')!==args.has('--allow-spend')||(args.has('--build')&&!live)||
    (args.has('--batch-only')&&args.has('--web-only'))){console.error('Live execution requires both --live and --allow-spend.');process.exit(2);}
@@ -65,8 +65,8 @@ async function images(){
     }
     const saved=findService(name);
     const unchanged=reusableFixtureImage(saved,plan,root,[
-      'services/compute/examples/hello-neo/Dockerfile','services/compute/examples/hello-neo/cuda-probe.c',
-      'services/compute/examples/hello-neo/app.mjs','services/compute/runtime/']);
+      'skills/neo-compute/examples/hello-neo/Dockerfile','skills/neo-compute/examples/hello-neo/cuda-probe.c',
+      'skills/neo-compute/examples/hello-neo/app.mjs','skills/neo-compute/runtime/']);
     if(!saved||!saved.published||saved.mode!==mode||
        (saved.image!==plan.image&&!unchanged))
       throw Error(`No published ${name} image matches this fixture. Run with --build after pushing the commit.`);

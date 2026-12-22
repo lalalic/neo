@@ -13,9 +13,9 @@ shared Node HTTP/WebSocket proxy, serving ComfyUI on internal port `8188`.
 Run from the Neo Git root, after commit + push:
 
 ```sh
-neo compute build --dockerfile services/compute/examples/comfyui/Dockerfile \
+neo compute build --dockerfile skills/neo-compute/examples/comfyui/Dockerfile \
   --mode web --port 8188 --name comfyui --dry-run
-neo compute build --dockerfile services/compute/examples/comfyui/Dockerfile \
+neo compute build --dockerfile skills/neo-compute/examples/comfyui/Dockerfile \
   --mode web --port 8188 --name comfyui
 neo compute web update comfyui  # existing service: preserve token/provider/budget
 # For a fresh installation, use: neo compute web add comfyui --provider hf --budget 2
@@ -56,7 +56,7 @@ hostname or a prefix-aware frontend/proxy. Do not weaken Neo's token gate.
 ## No-spend regression
 
 ```sh
-node --test services/compute/tests/neo-compute-comfyui.test.mjs services/compute/tests/neo-compute-container-web.test.mjs
-neo compute build --dockerfile services/compute/examples/comfyui/Dockerfile \
+node --test skills/neo-compute/tests/neo-compute-comfyui.test.mjs skills/neo-compute/tests/neo-compute-container-web.test.mjs
+neo compute build --dockerfile skills/neo-compute/examples/comfyui/Dockerfile \
   --mode web --port 8188 --name comfyui --dry-run
 ```

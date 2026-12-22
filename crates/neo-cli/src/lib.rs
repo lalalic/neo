@@ -11,9 +11,13 @@ pub mod run_live;
 pub mod project_rerun;
 pub mod workspace;
 
+#[path = "../../../skills/neo-compute/cli/compute.rs"]
 pub mod compute;
+#[path = "../../../skills/neo-compute/cli/compute_gateway.rs"]
 pub mod compute_gateway;
+#[path = "../../../skills/neo-compute/cli/compute_transport.rs"]
 pub mod compute_transport;
+#[path = "../../../skills/neo-compute/cli/compute_web.rs"]
 pub mod compute_web;
 pub mod escalation_contract;
 pub mod escalation_experience;

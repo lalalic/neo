@@ -3,15 +3,13 @@ on:
   push:
     branches: [main]
     paths:
-      - 'services/compute/**'
-      - 'crates/neo-cli/**'
       - 'skills/neo-compute/**'
+      - 'crates/neo-cli/**'
       - '.github/workflows/neo-compute-e2e.yml'
   pull_request:
     paths:
-      - 'services/compute/**'
-      - 'crates/neo-cli/**'
       - 'skills/neo-compute/**'
+      - 'crates/neo-cli/**'
       - '.github/workflows/neo-compute-e2e.yml'
   workflow_dispatch:
 permissions:
@@ -32,11 +30,11 @@ jobs:
         run: cargo test --locked -p neo-harness-cli --test compute_native --test compute_gateway --test compute_transport --test package
       - name: Native container runtime contracts
         run: |
-          cargo test --locked --manifest-path services/compute/runtime/Cargo.toml --target-dir target
-          cargo build --locked --manifest-path services/compute/runtime/Cargo.toml --target-dir target
-          python3 services/compute/runtime/tests/runtime_fixture.py "$GITHUB_WORKSPACE/target/debug/neo-compute-runtime"
+          cargo test --locked --manifest-path skills/neo-compute/runtime/Cargo.toml --target-dir target
+          cargo build --locked --manifest-path skills/neo-compute/runtime/Cargo.toml --target-dir target
+          python3 skills/neo-compute/runtime/tests/runtime_fixture.py "$GITHUB_WORKSPACE/target/debug/neo-compute-runtime"
       - name: Independent container workload tests
-        run: NEO_CLI_BIN="$GITHUB_WORKSPACE/target/debug/neo-rs" NEO_COMPUTE_RUNTIME_BIN="$GITHUB_WORKSPACE/target/debug/neo-compute-runtime" node --test services/compute/tests/*.test.mjs
+        run: NEO_CLI_BIN="$GITHUB_WORKSPACE/target/debug/neo-rs" NEO_COMPUTE_RUNTIME_BIN="$GITHUB_WORKSPACE/target/debug/neo-compute-runtime" node --test skills/neo-compute/tests/*.test.mjs
       - uses: docker/setup-buildx-action@v3
       - name: Real Dockerfile to native Neo batch and web HTTP E2E (no cloud spend)
-        run: node services/compute/e2e/container-smoke.mjs
+        run: node skills/neo-compute/e2e/container-smoke.mjs

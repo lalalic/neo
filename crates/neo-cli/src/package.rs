@@ -70,9 +70,19 @@ fn write_committed_assets(root: &Path, out: &Path) -> Result<(usize, Vec<String>
             "agents/tests/",
             "skills/neo-project/tests/",
             "skills/elevenlabs-stt/tests/",
+            "skills/neo-compute/tests/",
+            "skills/neo-compute/cli/",
+            "skills/neo-compute/runtime/tests/",
         ]
         .iter()
         .any(|prefix| rel.starts_with(prefix))
+        {
+            continue;
+        }
+        // Required Compute wrapper files are validated and copied separately.
+        if crate::compute::COMPUTE_RUNTIME_FILES
+            .iter()
+            .any(|name| rel == format!("skills/neo-compute/runtime/{name}"))
         {
             continue;
         }
@@ -108,7 +118,7 @@ fn write_committed_assets(root: &Path, out: &Path) -> Result<(usize, Vec<String>
 /// Ship the exact native container build inputs, not a host Node runtime.
 fn write_container_assets(root: &Path, out: &Path) -> Result<usize, String> {
     for name in crate::compute::COMPUTE_RUNTIME_FILES {
-        let rel = &format!("services/compute/runtime/{name}");
+        let rel = &format!("skills/neo-compute/runtime/{name}");
         let record = git(root, &["ls-files", "--stage", "--", rel])?;
         let line = String::from_utf8(record).map_err(|e| e.to_string())?;
         if !line.starts_with("100644 ") && !line.starts_with("100755 ") {
@@ -193,7 +203,7 @@ pub fn stage(target: &Path) -> Result<Value, String> {
             serde_json::to_string_pretty(&manifest).map_err(|e| e.to_string())? + "\n",
         )
         .map_err(|e| e.to_string())?;
-        fs::write(destination.join("README.md"),"# Neo Harness native Rust CLI\n\nRun `bin/neo --help`. This is a local staged candidate, not an installation or production cutover. `manifest.json` lists external Git-link Skills intentionally omitted because their targets are outside the tracked Harness checkout. Compute and Eval CLI command routing is native Rust. Bootstrap and Eval require the independently installed Agents Relay CLI on PATH (or an absolute NEO_RELAY_EXECUTABLE override). Project-specific JS test cases and optional JS preflight scripts require their explicitly declared project Node runner. Container images still use a separately bundled internal JS runtime.\n").map_err(|e|e.to_string())?;
+        fs::write(destination.join("README.md"),"# Neo Harness native Rust CLI\n\nRun `bin/neo --help`. This is a local staged candidate, not an installation or production cutover. `manifest.json` lists external Git-link Skills intentionally omitted because their targets are outside the tracked Harness checkout. Compute and Eval CLI command routing is native Rust. Bootstrap and Eval require the independently installed Agents Relay CLI on PATH (or an absolute NEO_RELAY_EXECUTABLE override). Project-specific JS test cases and optional JS preflight scripts require their explicitly declared project Node runner. New Compute images use the bundled Rust container runtime; legacy immutable images remain compatible.\n").map_err(|e|e.to_string())?;
         Ok(manifest)
     })();
     if written.is_err() {

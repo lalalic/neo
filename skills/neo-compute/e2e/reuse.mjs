@@ -2,7 +2,7 @@
 // is unchanged between its published source commit and current checkout.
 import {spawnSync} from 'node:child_process';
 export function reusableFixtureImage(saved,plan,project,fixturePaths=[
-  'services/compute/e2e/Dockerfile','services/compute/e2e/fixture.mjs','services/compute/runtime/']){
+  'skills/neo-compute/e2e/Dockerfile','skills/neo-compute/e2e/fixture.mjs','skills/neo-compute/runtime/']){
   if(!saved?.published||saved.mode!==plan.mode||saved.appPort!==plan.appPort||
      !/^ghcr\.io\/[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+:sha-[a-f0-9]{12}$/.test(saved.image||'')||
      !/^[0-9a-f]{40}$/.test(saved.sourceCommit||''))return false;
