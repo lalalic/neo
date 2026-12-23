@@ -261,6 +261,10 @@ def main(job):
     kind, joints, neck, notes = body_info["kind"], body_info["joints"], body_info["neck"], list(body_info["notes"])
 
     feat = features.resolve(found, read_image(os.path.join(work, "face-flat.png")), body_info["view"])
+    apart = kind == "biped" and skin.welded(joints, neck, body_info["trunk"], common.coords(body.data),
+                                            common.triangles(body.data), vox)
+    if apart:
+        skin.free_arms(body, joints, neck, body_info["trunk"], vox)
     shapes, first_part = [], len(body.data.vertices)
     if feat and kind == "toy" and feat.get("mouth") is not None and body_info["notes"]:
         neck = float(np.clip(feat["mouth"][:, 1].mean() - 0.36 * feat["width"], 0.32, 0.80))
@@ -271,7 +275,7 @@ def main(job):
     else:
         notes.append("没有找到可靠的五官，只生成身体动作")
     rig = skin.skeleton(kind, joints)
-    names, w = skin.bind(body, rig, kind, joints, neck, body_info["trunk"], vox, first_part)
+    names, w = skin.bind(body, rig, kind, joints, neck, body_info["trunk"], vox, first_part, apart)
     reach = 1.0
     if kind == "biped":
         points, tris = common.coords(body.data), common.triangles(body.data)

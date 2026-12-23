@@ -25,7 +25,7 @@ def cli(*args):
 
 
 def accessor(path, index):
-    """Dense float accessor values, for independent checks of the GLB."""
+    """Dense accessor values, for independent checks of the GLB."""
     data = Path(path).read_bytes()
     n = struct.unpack_from("<I", data, 12)[0]
     doc = json.loads(data[20:20 + n])
@@ -33,7 +33,8 @@ def accessor(path, index):
     width = {"SCALAR": 1, "VEC3": 3, "VEC4": 4}[a["type"]]
     v = doc["bufferViews"][a["bufferView"]]
     at = 28 + n + v.get("byteOffset", 0) + a.get("byteOffset", 0)
-    flat = struct.unpack_from(f"<{width * a['count']}f", data, at)
+    kind = {5121: "B", 5123: "H", 5125: "I", 5126: "f"}[a["componentType"]]
+    flat = struct.unpack_from(f"<{width * a['count']}{kind}", data, at)
     return [flat[i:i + width] for i in range(0, len(flat), width)]
 
 
@@ -106,6 +107,23 @@ class Character(unittest.TestCase):
             self.assertAlmostEqual(usd["start"], cursor / 30, places=3)
             self.assertAlmostEqual(usd["end"], (cursor + count) / 30, places=3)
             cursor += count + 16
+
+    def test_hands_welded_to_the_hips_come_free(self):
+        code, result = cli("build", self.dir / "stuck.glb", "--out", self.dir / "stuck", "--no-preview")
+        self.assertEqual(code, 0, result)
+        made = json.loads((self.dir / "stuck" / "manifest.json").read_text())
+        self.assertEqual(made["kind"], "biped")
+        # The hips must not follow a raised hand (0.44 before they were cut apart).
+        path = self.dir / "stuck" / "avatar.glb"
+        doc = live3d.glb(path)
+        attributes = doc["meshes"][0]["primitives"][0]["attributes"]
+        names = [doc["nodes"][j]["name"] for j in doc["skins"][0]["joints"]]
+        arm = {i for i, name in enumerate(names) if "arm" in name or "hand" in name}
+        rows = zip(*(accessor(path, attributes[k]) for k in ("POSITION", "JOINTS_0", "WEIGHTS_0")))
+        pull = [sum(w for j, w in zip(joints, weights) if j in arm) for at, joints, weights in rows
+                if abs(at[0]) < 0.115 and 0.24 < at[1] < 0.36]
+        self.assertGreater(len(pull), 100)
+        self.assertLess(max(pull), 0.2)
 
     def test_faceless_detection_is_honest(self):
         manifest = json.loads((self.dir / "plain" / "manifest.json").read_text())

@@ -80,15 +80,17 @@ def save(ob, name):
 
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
-doll = [ball(0, 0, 0.76, 0.22, 0.20, 0.24), ball(0, 0, 0.52, 0.055, 0.055, 0.06), ball(0, 0, 0.37, 0.115, 0.085, 0.14)]
-for s in (-1, 1):
-    doll += limb((s * 0.10, 0, 0.45), (s * 0.27, -0.01, 0.26), 0.036)
-    doll += limb((s * 0.065, 0, 0.27), (s * 0.075, 0, 0.045), 0.047)
-    doll.append(ball(s * 0.075, -0.035, 0.034, 0.05, 0.085, 0.034))
-doll = fuse(doll, "doll", 0.011)
-paint(doll, True)
-save(doll, "doll.glb")
-bpy.data.objects.remove(doll)
+# "stuck" is the same doll with both hands welded to its hips.
+for name, wrist in (("doll", (0.27, 0.26)), ("stuck", (0.165, 0.21))):
+    doll = [ball(0, 0, 0.76, 0.22, 0.20, 0.24), ball(0, 0, 0.52, 0.055, 0.055, 0.06), ball(0, 0, 0.37, 0.115, 0.085, 0.14)]
+    for s in (-1, 1):
+        doll += limb((s * 0.10, 0, 0.45), (s * wrist[0], -0.01, wrist[1]), 0.036)
+        doll += limb((s * 0.065, 0, 0.27), (s * 0.075, 0, 0.045), 0.047)
+        doll.append(ball(s * 0.075, -0.035, 0.034, 0.05, 0.085, 0.034))
+    doll = fuse(doll, name, 0.011)
+    paint(doll, True)
+    save(doll, name + ".glb")
+    bpy.data.objects.remove(doll)
 toy = fuse([ball(0, 0, 0.30, 0.34, 0.30, 0.30), ball(0, -0.02, 0.70, 0.29, 0.27, 0.30),
             ball(-0.2, -0.2, 0.10, 0.14, 0.18, 0.10), ball(0.2, -0.2, 0.10, 0.14, 0.18, 0.10)], "toy", 0.014)
 paint(toy, False)
