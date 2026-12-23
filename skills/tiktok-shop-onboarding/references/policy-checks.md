@@ -19,6 +19,11 @@ Recheck official requirements before every filing. This reusable reference conta
 - Academy https://seller.tiktokshopglobalselling.com/university/essay?knowledge_id=6399543257237250 (2026-09-02) and https://seller.tiktokglobalshop.com/university/essay?default_language=zh-CN&knowledge_id=1087248770762497 (2026-09-02) cover onboarding and potential order limits. Confirm online-only license and cross-border fulfillment eligibility before applying.
 - Official registration link https://seller.tiktokshopglobalselling.com/account/register/sea . Browser on Neo Master reached Chrome error page during probe, so not an authenticated registration test.
 
+## Hong Kong enterprise fallback
+- Official Companies Registry https://www.cr.gov.hk/en/faq/local-company/incorporation.htm confirms non-residents may incorporate and electronic filing is available. Require a genuine Hong Kong registered office and eligible company secretary; a non-resident can be director, but sole director cannot also be secretary: https://www.cr.gov.hk/en/faq/local-company/directors-secretary.htm .
+- Official incorporation fee HKD 1,545 electronically, plus business registration/levy HKD 2,350 for the one-year certificate in 2026-04-01 to 2027-03-31, total HKD 3,895 in government charges, excluding registered office, secretary, accounting, audit, bank and tax. Source https://www.ird.gov.hk/eng/pdf/brfee_table.pdf . Recheck payment date and all fees.
+- Do not form a company merely to circumvent requirements. Confirm operational and payout eligibility, annual compliance, Canadian tax treatment and owner approval before selecting or paying for this more expensive route.
+
 ## Verification and stop gates
 - Test read-only portals with `scripts/probe-portals.sh` (explicit authorized profile). A reachable page is not eligibility, authentication, submission or approval.
 - No confirmed lawful jurisdiction, real premises or TikTok license compatibility: do not file; ask authorized registrar/platform for specific determination. Consider legitimate alternative entity only after requirements and costs are verified.
