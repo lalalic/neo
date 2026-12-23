@@ -13,8 +13,6 @@ pub mod workspace;
 
 #[path = "../../../skills/neo-compute/cli/compute.rs"]
 pub mod compute;
-#[path = "../../../skills/neo-compute/cli/compute_colab.rs"]
-pub mod compute_colab;
 #[path = "../../../skills/neo-compute/cli/compute_gateway.rs"]
 pub mod compute_gateway;
 #[path = "../../../skills/neo-compute/cli/compute_transport.rs"]

@@ -147,6 +147,26 @@ fn native_compute_run_dry_run_matches_provider_plan_and_performs_no_rental() {
     assert!(!f.temp.path().join("leases").exists());
 }
 #[test]
+fn native_compute_rejects_removed_colab_provider_without_side_effects() {
+    let f = Fixture::new();
+    let output = f.temp.path().join("result.mp4");
+    let result = f.run(&[
+        "compute",
+        "run",
+        "--image",
+        "ghcr.io/test-owner/demo:v1",
+        "--provider",
+        "colab",
+        "--output",
+        output.to_str().unwrap(),
+        "--dry-run",
+    ]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("Provider must be hf or vast"));
+    assert!(!output.exists());
+    assert!(!f.temp.path().join("leases").exists());
+}
+#[test]
 fn native_compute_rejects_invalid_cost_and_remote_job_before_any_provider_action() {
     let f = Fixture::new();
     f.fake("hf", "echo CALLED > \"$HOME/provider-called\"; exit 0");
@@ -743,102 +763,4 @@ exit 25
     assert!(String::from_utf8_lossy(&request.stderr).contains("No verified Vast GPU offer"));
     assert!(!f.home.join("vast-created").exists());
     assert!(!f.temp.path().join("leases").exists());
-}
-
-#[test]
-fn colab_interactive_notebook_round_trip_and_rejection() {
-    let f = Fixture::new();
-    let script = f.root.join("skills/neo-compute/colab/hello.py");
-    let job = f.temp.path().join("job");
-    let input = f.temp.path().join("message.txt");
-    let output = f.temp.path().join("result.txt");
-    let response = f.temp.path().join("response.json");
-    fs::write(&input, "fixture\n").unwrap();
-    let binding = format!("message.txt={}", input.display());
-    let out_binding = format!("result.txt={}", output.display());
-    let args = [
-        "compute",
-        "run",
-        "--provider",
-        "colab",
-        "--colab-script",
-        script.to_str().unwrap(),
-        "--colab-job",
-        job.to_str().unwrap(),
-        "--input",
-        &binding,
-        "--output",
-        &out_binding,
-    ];
-    let mut dry = args.to_vec();
-    dry.push("--dry-run");
-    assert_eq!(f.json(&dry)["mode"], "dry_run");
-    assert!(!job.exists());
-    assert!(!f.run(&args).status.success());
-    let mut authorized = args.to_vec();
-    authorized.push("--allow-upload");
-    let mut paid = authorized.clone();
-    paid.push("--allow-spend");
-    assert!(!f.run(&paid).status.success());
-    assert_eq!(f.json(&authorized)["phase"], "awaiting_notebook");
-    // Execute actual generated notebook cells with only Colab UI file functions
-    // replaced by local fixtures, so Rust/Python wire compatibility is tested.
-    let py = r#"
-import json, pathlib, sys, types, getpass
-job, response = map(pathlib.Path, sys.argv[1:])
-nb = json.loads((job / 'job.ipynb').read_text())
-google = types.ModuleType('google')
-colab = types.ModuleType('google.colab')
-colab.files = types.SimpleNamespace(upload=lambda: {'request.json': (job/'request.json').read_bytes()},
-    download=lambda path: response.write_bytes(pathlib.Path(path).read_bytes()))
-sys.modules['google'] = google
-sys.modules['google.colab'] = colab
-getpass.getpass = lambda prompt: (job/'token.txt').read_text()
-ns = {}
-for cell in nb['cells']:
-    if cell['cell_type'] == 'code':
-        exec(''.join(cell['source']), ns)
-try:
-    ns['execute']((job/'request.json').read_bytes(), '00'*32, ns['WORKLOAD_SOURCE'])
-    raise AssertionError('wrong key accepted')
-except ValueError:
-    pass
-try:
-    ns['execute']((job/'request.json').read_bytes(), (job/'token.txt').read_text(), 'wrong source')
-    raise AssertionError('wrong source accepted')
-except ValueError:
-    pass
-"#;
-    let run = Command::new("python3")
-        .arg("-c")
-        .arg(py)
-        .arg(&job)
-        .arg(&response)
-        .current_dir(f.temp.path())
-        .output()
-        .unwrap();
-    assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stderr)
-    );
-    let collect = [
-        "compute",
-        "colab",
-        "collect",
-        "--job",
-        job.to_str().unwrap(),
-        "--result",
-        response.to_str().unwrap(),
-    ];
-    let original = fs::read(&response).unwrap();
-    let mut tampered: Value = serde_json::from_slice(&original).unwrap();
-    tampered["mac"] = json!("0".repeat(64));
-    fs::write(&response, serde_json::to_vec(&tampered).unwrap()).unwrap();
-    assert!(!f.run(&collect).status.success());
-    assert!(!output.exists());
-    fs::write(&response, original).unwrap();
-    assert_eq!(f.json(&collect)["provider"], "colab");
-    assert_eq!(fs::read_to_string(&output).unwrap(), "Hello Neo: fixture\n");
-    assert!(!f.run(&collect).status.success());
 }

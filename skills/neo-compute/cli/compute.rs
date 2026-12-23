@@ -30,7 +30,7 @@ pub(crate) fn runtime_onstart(web: bool) -> String {
         RUNTIME_EXEC
     )
 }
-pub const HELP:&str="Neo Compute — native Rust CLI\n  neo compute build [--project ROOT] [--dockerfile Dockerfile] [--name SERVICE]\n                [--builder github|local] [--image ghcr.io/OWNER/NAME:TAG]\n                [--push] [--dry-run]\n  neo compute run SERVICE [--provider hf|vast] --input NAME=PATH ...\n                --output NAME=PATH ... --allow-spend --allow-upload\n                [--budget USD] [--max-seconds 1200] [--dry-run]\n  neo compute run --image ghcr.io/OWNER/NAME:TAG [options]\n  neo compute run --provider colab --colab-script FILE --colab-job DIR --output NAME=PATH ... [--input NAME=PATH --allow-upload] [--dry-run]\n  neo compute colab collect --job DIR --result FILE\n  neo compute services\n  neo compute web add|remove|token|rotate|status|start|stop|serve ...\n  neo compute doctor\n  neo compute cleanup --lease PATH\n";
+pub const HELP:&str="Neo Compute — native Rust CLI\n  neo compute build [--project ROOT] [--dockerfile Dockerfile] [--name SERVICE]\n                [--builder github|local] [--image ghcr.io/OWNER/NAME:TAG]\n                [--push] [--dry-run]\n  neo compute run SERVICE [--provider hf|vast] --input NAME=PATH ...\n                --output NAME=PATH ... --allow-spend --allow-upload\n                [--budget USD] [--max-seconds 1200] [--dry-run]\n  neo compute run --image ghcr.io/OWNER/NAME:TAG [options]\n  neo compute services\n  neo compute web add|remove|token|rotate|status|start|stop|serve ...\n  neo compute doctor\n  neo compute cleanup --lease PATH\n";
 fn err(s: &str) -> String {
     s.into()
 }
@@ -46,20 +46,12 @@ pub(crate) fn home() -> Result<PathBuf, String> {
 pub(crate) fn registry() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_REGISTRY_FILE")
         .map(PathBuf::from)
-        .unwrap_or(
-            neo_paths::NeoPaths::resolve()?
-                .service_config()
-                .join("compute/services.json"),
-        ))
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.service_config().join("compute/services.json")))
 }
 pub(crate) fn state_dir() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_STATE_DIR")
         .map(PathBuf::from)
-        .unwrap_or(
-            neo_paths::NeoPaths::resolve()?
-                .harness_state()
-                .join("compute"),
-        ))
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_state().join("compute")))
 }
 pub(crate) fn read_json(path: &Path, default: Value) -> Result<Value, String> {
     if !path.exists() {
@@ -230,8 +222,6 @@ pub fn plan_run(args: &[String]) -> Result<Value, String> {
             "--max-hourly",
             "--countries",
             "--ssh-key",
-            "--colab-script",
-            "--colab-job",
         ],
         &["--input", "--output"],
         &["--allow-spend", "--allow-upload", "--dry-run"],
@@ -250,66 +240,6 @@ pub fn plan_run(args: &[String]) -> Result<Value, String> {
             service.unwrap_or_default()
         ));
     }
-    let provider = opt.get("--provider", "hf");
-    if provider == "colab" {
-        if opt.flag("--allow-spend")
-            || [
-                "--image",
-                "--flavor",
-                "--gpu",
-                "--disk",
-                "--budget",
-                "--max-hourly",
-                "--countries",
-                "--ssh-key",
-            ]
-            .iter()
-            .any(|key| opt.values.contains_key(*key))
-        {
-            return Err(
-                "Colab is interactive notebook-only; no rental, image or paid-provider options"
-                    .into(),
-            );
-        }
-        if saved.is_some_and(|row| row["mode"] == "web") {
-            return Err("Colab supports batch jobs only".into());
-        }
-        let script = absolute(
-            opt.values
-                .get("--colab-script")
-                .ok_or("Colab requires a reviewed Python --colab-script")?,
-        )?;
-        let meta = fs::symlink_metadata(&script).map_err(|_| "Colab adapter missing")?;
-        if !meta.is_file()
-            || meta.file_type().is_symlink()
-            || meta.len() == 0
-            || meta.len() > 256 * 1024
-        {
-            return Err("Colab adapter must be a 1..256KiB regular Python file".into());
-        }
-        let job = absolute(
-            opt.values
-                .get("--colab-job")
-                .ok_or("Colab requires a new --colab-job directory")?,
-        )?;
-        if fs::symlink_metadata(&job).is_ok() || !job.parent().is_some_and(Path::is_dir) {
-            return Err("Colab job directory must be new with an existing parent".into());
-        }
-        let inputs = parse_bindings(&opt.mult("--input"), true)?;
-        let outputs = parse_bindings(&opt.mult("--output"), false)?;
-        if outputs.is_empty() {
-            return Err("At least one --output NAME=PATH is required".into());
-        }
-        let seconds = number(opt.get("--max-seconds", "1200"), "--max-seconds", 180, 1800)?;
-        return Ok(
-            json!({"provider":"colab","service":service,"colabScript":script,"colabJob":job,
-            "inputs":inputs,"outputs":outputs,"maxSeconds":seconds,"allowUpload":opt.flag("--allow-upload"),
-            "dryRun":opt.flag("--dry-run"),"interactive":true,"provisioned":false}),
-        );
-    }
-    if opt.values.contains_key("--colab-script") || opt.values.contains_key("--colab-job") {
-        return Err("Colab options require --provider colab".into());
-    }
     let image = opt
         .values
         .get("--image")
@@ -319,8 +249,9 @@ pub fn plan_run(args: &[String]) -> Result<Value, String> {
     if !versioned_image(&image) {
         return Err("A versioned GHCR image is required".into());
     }
+    let provider = opt.get("--provider", "hf");
     if !matches!(provider, "hf" | "vast") {
-        return Err("Provider must be hf, vast or colab".into());
+        return Err("Provider must be hf or vast".into());
     }
     let inputs = parse_bindings(&opt.mult("--input"), true)?;
     let outputs = parse_bindings(&opt.mult("--output"), false)?;
@@ -381,7 +312,7 @@ pub fn doctor() -> Result<Value, String> {
     Ok(
         json!({"native":"rust","localContainerRuntime":tool_ok(&env::var("NEO_COMPUTE_CONTAINER_ENGINE")
         .unwrap_or_else(|_|"docker".into())),"hfCli":tool_ok("hf"),"vastCli":tool_ok("vastai"),
-        "githubCli":tool_ok("gh"),"colab":"interactive-notebook","serviceCount":service_registry()?["services"].as_object().map_or(0,|v|v.len())}),
+        "githubCli":tool_ok("gh"),"serviceCount":service_registry()?["services"].as_object().map_or(0,|v|v.len())}),
     )
 }
 fn output(data: &Value) {
@@ -414,15 +345,6 @@ pub fn run(args: &[String]) -> Result<i32, String> {
                     let mut result = plan;
                     result["mode"] = json!("dry_run");
                     output(&result);
-                    return Ok(0);
-                }
-                if plan["provider"] == "colab" {
-                    if plan["inputs"].as_array().is_some_and(|a| !a.is_empty())
-                        && plan["allowUpload"] != true
-                    {
-                        return Err(err("Colab input package requires --allow-upload"));
-                    }
-                    output(&crate::compute_colab::prepare(&plan)?);
                     return Ok(0);
                 }
                 if plan["allowSpend"] != true {
@@ -461,10 +383,6 @@ pub fn run(args: &[String]) -> Result<i32, String> {
                     &json!({"event":"neo_gpu_service_built","service":plan["name"],
                     "image":plan["image"],"published":plan["push"]}),
                 );
-                Ok(0)
-            }
-            "colab" if rest.first().is_some_and(|v| v == "collect") => {
-                output(&crate::compute_colab::collect(&rest[1..])?);
                 Ok(0)
             }
             "web" => crate::compute_web::run(rest),
