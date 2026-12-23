@@ -162,7 +162,7 @@ def verify(folder, manifest):
     try:
         with zipfile.ZipFile(folder / "avatar.usdz") as z:
             pictures = [n for n in z.namelist() if n.lower().endswith((".png", ".jpg", ".jpeg"))]
-        if len(pictures) != len(doc.get("images", [])):
+        if len(pictures) < len(doc.get("images", [])):
             problems.append("USDZ 贴图不完整")
     except zipfile.BadZipFile:
         problems.append("USDZ 无效")
@@ -172,6 +172,50 @@ def verify(folder, manifest):
         if done.returncode:
             problems.append("usdchecker: " + (done.stdout + done.stderr).strip()[-240:])
     return problems
+
+
+def look_marks(job, work):
+    """A look file may say where the eyes and mouth are, in body units."""
+    look = job["look"]
+    if not look.get("eyes") and not look.get("mouth"):
+        return None
+    view = json.loads((work / "anatomy.json").read_text())["view"]
+    size, scale, (cx, _, cz) = view["size"], view["scale"], view["centre"]
+    place = lambda x, z: [((x - cx) / scale + 0.5) * size, (0.5 - (z - cz) / scale) * size]
+    marks = {}
+    if look.get("eyes"):
+        both = look["eyes"]
+        if "at" in both:                       # one eye, mirrored
+            (x, z), r = both["at"], both["r"]
+            both = {"L": {"at": [x, z], "r": r}, "R": {"at": [-x, z], "r": r}}
+        marks["eyes"] = {k: [*place(*e["at"]), e["r"][0] / scale * size, e["r"][1] / scale * size] for k, e in both.items()}
+    if look.get("mouth"):
+        marks["mouth"] = [place(*q) for q in look["mouth"]]
+    if look.get("width"):
+        marks["width"] = look["width"] / scale * size
+    path = work / "marks.json"
+    path.write_text(json.dumps(marks))
+    return path
+
+
+def look_at(photos, job, work, engine, log):
+    """Work out the toy's materials and parts from its photos. Returns a note
+    when that was not possible; the toy is then built as generated."""
+    files = [Path(p).expanduser().resolve() for p in photos]
+    if any(not f.is_file() for f in files):
+        raise Failure("找不到照片文件")
+    ready = "import sys; sys.path.insert(0, sys.argv[1]); import observe; sys.exit(not (observe.weights() and observe.server()))"
+    if subprocess.run([str(python()), "-c", ready, str(ENGINE)], capture_output=True).returncode:
+        return "本机没有看图模型，外观保持生成时的样子"
+    try:
+        run([*engine, ENGINE / "views.py", "--", work / "job.json"], 300, log)
+        run([python(), ENGINE / "observe.py", work, *files], 600, log)
+        job["look"] = json.loads((work / "look.json").read_text())
+    except (Failure, ValueError, OSError):
+        return "没能看懂照片，外观保持生成时的样子"
+    job["look"]["map"] = str(work / job["look"]["map"])
+    (work / "job.json").write_text(json.dumps(job))
+    return None
 
 
 def build(args):
@@ -199,14 +243,24 @@ def build(args):
         log = work / "engine.log"
         job = {"input": str(source), "work": str(work), "output": str(out), "triangles": args.triangles,
                "texture": args.texture, "yaw": args.yaw}
+        if args.look:
+            file = Path(args.look).expanduser().resolve()
+            job["look"] = json.loads(file.read_text())
+            if job["look"].get("map"):
+                job["look"]["map"] = str(file.parent / job["look"]["map"])
         (work / "job.json").write_text(json.dumps(job))
         engine = [blender(), "-b", "--factory-startup", "--python-exit-code", "1", "--python"]
+        skipped = None
         try:
+            if args.photos and not args.look:
+                say("looking")
+                skipped = look_at(args.photos, job, work, engine, log)
             say("measuring")
             run([*engine, ENGINE / "prepare.py", "--", work / "job.json"], 300, log)
             say("finding-face")
-            if args.marks:
-                run([python(), ENGINE / "marks.py", Path(args.marks).expanduser().resolve(), work / "face.json"], 60, log)
+            marks = look_marks(job, work) if job.get("look") and not args.marks else args.marks
+            if marks:
+                run([python(), ENGINE / "marks.py", Path(marks).expanduser().resolve(), work / "face.json"], 60, log)
             else:
                 run([python(), ENGINE / "landmarks.py", work, root() / "face_landmarker.task"], 120, log)
             say("animating")
@@ -221,6 +275,8 @@ def build(args):
                 shutil.copytree(work, keep, dirs_exist_ok=True)
         info = json.loads((work / "character.json").read_text())
         shutil.copy(work / "face.png", out / "face.png")
+        if (work / "seen.png").exists():
+            shutil.copy(work / "seen.png", out / "seen.png")
         files = {p.name: {"bytes": p.stat().st_size, "sha256": sha(p)} for p in sorted(out.iterdir())}
         manifest = {
             "contract": CONTRACT, "name": (args.name or source.stem)[:60], "kind": info["kind"],
@@ -229,7 +285,8 @@ def build(args):
             "vertices": info["vertices"], "triangles": info["triangles"], "fps": info["fps"],
             "bones": info["bones"], "shapes": info["shapes"], "clips": info["clips"], "arm_reach": info["reach"],
             "visemes": {k: v for k, v in VISEMES.items()} if "jawOpen" in info["shapes"] else {},
-            "quality": info["quality"], "notes": info["notes"], "seconds": round(time.monotonic() - begin, 1)}
+            "look": (job.get("look") or {}).get("seen"),
+            "quality": info["quality"], "notes": info["notes"] + ([skipped] if skipped else []), "seconds": round(time.monotonic() - begin, 1)}
         (out / "manifest.json").write_text(json.dumps(manifest, indent=1, ensure_ascii=False))
         say("checking")
         problems = verify(out, manifest)
@@ -295,6 +352,8 @@ def main(argv=None):
     b.add_argument("--texture", type=int, default=1024, choices=(512, 1024, 2048))
     b.add_argument("--replace", action="store_true")
     b.add_argument("--no-preview", action="store_true")
+    b.add_argument("--look", help="likeness file: photo-measured paint, surface detail and fur (see SKILL.md)")
+    b.add_argument("--photos", nargs="+", help="the owner's photos, front first: materials, fur, parts and face are found automatically")
     b.add_argument("--keep-work", help="copy engine work files here for diagnosis")
     b.set_defaults(go=build)
     args = p.parse_args(argv)

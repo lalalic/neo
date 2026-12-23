@@ -208,7 +208,35 @@ def export_head(path, body, neck, first_part, kind):
     return count
 
 
-def export_usdz(path, rig, body, names, shapes, clips):
+def gaze(body, eyes, first_part):
+    """Two named points, from the eyes to where the face looks. A player turns
+    the toy so that it opens looking at its owner."""
+    p, tris = common.coords(body.data), common.triangles(body.data)
+    tris = tris[(tris < first_part).all(1)]
+    side = np.cross(p[tris[:, 1]] - p[tris[:, 0]], p[tris[:, 2]] - p[tris[:, 0]])
+    mid = p[tris].mean(1)
+    at, look = [], []
+    for e in eyes.values():
+        ring = np.r_[e["upper"], e["lower"]]
+        c, r = ring.mean(0), max(np.ptp(ring[:, 0]), np.ptp(ring[:, 1])) / 2
+        near = (np.linalg.norm(mid[:, [0, 2]] - c, axis=1) < 2.2 * r) & (side[:, 1] < 0)
+        if not near.any():
+            return []
+        front = near & (mid[:, 1] < np.percentile(mid[near, 1], 60) + r)
+        at.append([c[0], float(np.median(mid[front, 1])), c[1]])
+        n = side[front].sum(0)
+        look.append(n / np.linalg.norm(n))
+    start, way = np.mean(at, 0), np.sum(look, 0)
+    out = []
+    for name, q in (("view_from", start), ("view_to", start + 0.2 * way / np.linalg.norm(way))):
+        ob = bpy.data.objects.new(name, None)
+        ob.location = q
+        bpy.context.scene.collection.objects.link(ob)
+        out.append(ob)
+    return out
+
+
+def export_usdz(path, rig, body, names, shapes, clips, coat=None, extra=()):
     """RealityKit plays one USD timeline: lay every clip end to end."""
     owners = [rig] + ([body.data.shape_keys] if body.data.shape_keys else [])
     solo(owners, None)
@@ -235,7 +263,7 @@ def export_usdz(path, rig, body, names, shapes, clips):
         keys.animation_data.action, keys.animation_data.action_slot = act2, slot2
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end = 0, cursor - 1
-    select(rig, body)
+    select(*filter(None, (rig, body, coat)), *extra)
     bpy.ops.wm.usd_export(filepath=path, selected_objects_only=True, export_animation=True, export_armatures=True,
                           export_shapekeys=True, export_materials=True, generate_preview_surface=True,
                           export_textures_mode="NEW", convert_orientation=True, export_global_forward_selection="NEGATIVE_Z",
@@ -270,6 +298,7 @@ def main(job):
         neck = float(np.clip(feat["mouth"][:, 1].mean() - 0.36 * feat["width"], 0.32, 0.80))
         settle_toy(joints, neck)
     if feat:
+        feat["teeth"] = (job.get("look") or {}).get("teeth", True)
         shapes, extra, first_part = face.animate_face(body, feat, neck)
         notes += extra
     else:
@@ -299,7 +328,18 @@ def main(job):
     for k in body.data.shape_keys.key_blocks if shapes else []:
         k.value = 0
     head = export_head(os.path.join(out, "head.glb"), body, neck, first_part, kind) if shapes else 0
-    ranges = export_usdz(os.path.join(out, "avatar.usdz"), rig, body, names, shapes, clips)
+    look = job.get("look")
+    coat = None
+    if look:                                  # RealityKit only; the web and desktop files stay light
+        import look as likeness
+        if look.get("smooth") and shapes:
+            likeness.calm_normals(body, look, first_part)
+        if look.get("beads"):
+            likeness.beads(body, look, first_part, names)
+        if look.get("fur"):
+            coat = likeness.grow(body, rig, look, first_part, names, w)
+    ranges = export_usdz(os.path.join(out, "avatar.usdz"), rig, body, names, shapes, clips, coat,
+                         gaze(body, feat["eyes"], first_part) if feat and feat.get("eyes") else ())
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(work, "character.blend"), compress=True)
     info = {"kind": kind, "neck": neck, "joints": joints, "bones": names, "shapes": shapes, "notes": notes,
             "vertices": len(body.data.vertices), "triangles": len(body.data.polygons), "head_vertices": head,

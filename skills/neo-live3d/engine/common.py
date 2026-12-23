@@ -99,14 +99,21 @@ def normalise(body, budget, yaw=0.0):
     if "custom_normal" in mesh.attributes:
         mesh.attributes.remove(mesh.attributes["custom_normal"])
     source = len(mesh.polygons)
+    reduce(body, budget)
+    return source
+
+
+def reduce(body, budget):
+    """Fewer triangles, same picture coordinates."""
+    source = len(body.data.polygons)
     if source > budget:
+        bpy.context.view_layer.objects.active = body
         mod = body.modifiers.new("budget", "DECIMATE")
         mod.ratio = budget / source
         bpy.ops.object.modifier_apply(modifier=mod.name)
     for poly in body.data.polygons:
         poly.use_smooth = True
     body.data.update()
-    return source
 
 
 def base_image(material):
