@@ -87,14 +87,14 @@ class Helm:
     def frame(self, frame, expression):
         return self.execute("console.log(await js_in_frame(" + json.dumps(frame) + "," + json.dumps(expression) + "));")
 
-    def wait_for(self, fn, timeout=25):
+    def wait_for(self, fn, timeout=45, stage="merchant UI"):
         until = time.monotonic() + timeout
         while time.monotonic() < until:
             v = fn()
             if v:
                 return v
             time.sleep(1)
-        raise RuntimeError("Merchant UI not ready or changed; do not guess target")
+        raise RuntimeError(stage + " not ready or changed; do not guess target")
 
     def open(self, url, shop):
         gid = item(url)
@@ -102,7 +102,7 @@ class Helm:
         q = json.dumps(shop, ensure_ascii=False)
         # Customer service is a visible product-page control, not a private API.
         visible = """(()=>{const a=[...document.querySelectorAll('a')];return a.some(e=>e.innerText.includes(%s))&&a.filter(e=>e.innerText.trim()==='客服').length===1})()""" % q
-        self.wait_for(lambda: self.execute("console.log(await js(" + json.dumps(visible) + "));"))
+        self.wait_for(lambda: self.execute("console.log(await js(" + json.dumps(visible) + "));"),stage="product merchant link")
         selector = """(()=>{const a=[...document.querySelectorAll('a')].filter(e=>e.innerText.trim()==='客服');return a.length===1&&a[0].classList.contains('button--vyee3AWi')})()"""
         if not self.execute("console.log(await js(" + json.dumps(selector) + "));"):
             raise RuntimeError("Merchant contact control changed")
@@ -117,15 +117,15 @@ class Helm:
                      urlsplit(t["url"]).netloc == "market.m.taobao.com" and
                      parse_qs(urlsplit(t["url"]).query).get("gid") == [gid]]
             return found[0]["targetId"] if len(found) == 1 else None
-        tid = self.wait_for(chat)
+        tid = self.wait_for(chat, stage="exact merchant popup")
         self.call("exec", self.sid, code="await switch_tab(" + json.dumps(tid) + ");")
         def core():
             frames = self.execute("console.log(await list_frames());")
             found = [f for f in frames if urlsplit(f["url"]).netloc == "market.m.taobao.com"
                      and "/app/im/chat-core/" in urlsplit(f["url"]).path]
             return found[0]["id"] if len(found) == 1 else None
-        frame = self.wait_for(core)
-        self.wait_for(lambda: self.frame(frame, "document.querySelector('.conversation-header .name')?.innerText.trim()===" + q))
+        frame = self.wait_for(core, stage="merchant chat frame")
+        self.wait_for(lambda: self.frame(frame, "document.querySelector('.conversation-header .name')?.innerText.trim()===" + q), stage="exact merchant header")
         return frame
 
     def close(self):
@@ -228,7 +228,7 @@ def main():
                     output.append({"shop":row["shop"],"status":"unverified"})
                 save(ledger,d)
             except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
-                output.append({"shop":row["shop"],"status":"blocked","reason":type(e).__name__})
+                output.append({"shop":row["shop"],"status":"blocked","reason":str(e) if isinstance(e,RuntimeError) else type(e).__name__})
             finally:
                 h.close()
         print(json.dumps(output,ensure_ascii=False))
