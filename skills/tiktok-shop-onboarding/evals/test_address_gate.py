@@ -31,3 +31,12 @@ class AddressGate(unittest.TestCase):
     def test_no_boolean_fees(self):
         with self.assertRaises(ValueError):
             gate.evaluate({"first_year_total_cny": False}, 300)
+
+    def test_full_service(self):
+        c = self.complete(); c["independent_hosting_confirmed"] = False
+        for g in ("registration_service_scope_confirmed", "no_unapproved_mandatory_addons"):
+            c[g] = True; c[g + "_evidence"] = "fixture"
+        self.assertEqual(gate.evaluate(c, 300, "full_service")["status"], "qualified")
+        self.assertEqual(gate.evaluate(c, 300)["status"], "rejected")
+        c["no_unapproved_mandatory_addons"] = False
+        self.assertEqual(gate.evaluate(c, 300, "full_service")["status"], "rejected")
