@@ -40,3 +40,15 @@ class AddressGate(unittest.TestCase):
         self.assertEqual(gate.evaluate(c, 300)["status"], "rejected")
         c["no_unapproved_mandatory_addons"] = False
         self.assertEqual(gate.evaluate(c, 300, "full_service")["status"], "rejected")
+
+    def test_payout_route_blocks_registration_spend(self):
+        c = self.complete()
+        self.assertEqual(gate.evaluate(c, 300, require_payout_route=True)["status"], "pending")
+        c["bank_opening_route_verified"] = False
+        self.assertEqual(gate.evaluate(c, 300, require_payout_route=True)["status"], "rejected")
+        c["bank_opening_route_verified"] = True
+        c["bank_opening_route_verified_evidence"] = "fixture: branch, documents, remote eligibility, fees"
+        c["platform_account_compatibility_verified"] = True
+        c["platform_account_compatibility_verified_evidence"] = "fixture: exact legal account holder and permitted payout"
+        self.assertEqual(gate.evaluate(c, 300, require_payout_route=True)["status"], "qualified")
+        self.assertFalse(gate.evaluate(c, 300, require_payout_route=True)["contract_authorized"])
