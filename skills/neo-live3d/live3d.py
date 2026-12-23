@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 ENGINE = HERE / "engine"
@@ -158,7 +159,12 @@ def verify(folder, manifest):
         for key, limit in LIMITS.items():
             if q[key] > limit and not (key == "loop_gap" and not manifest["clips"][clip]["loop"]):
                 problems.append(f"动作 {clip} 的 {key}={q[key]} 超过 {limit}")
-    if (folder / "avatar.usdz").read_bytes()[:4] != b"PK\x03\x04":
+    try:
+        with zipfile.ZipFile(folder / "avatar.usdz") as z:
+            pictures = [n for n in z.namelist() if n.lower().endswith((".png", ".jpg", ".jpeg"))]
+        if len(pictures) != len(doc.get("images", [])):
+            problems.append("USDZ 贴图不完整")
+    except zipfile.BadZipFile:
         problems.append("USDZ 无效")
     checker = shutil.which("usdchecker")
     if checker:

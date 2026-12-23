@@ -67,6 +67,7 @@ class Pose:
         self.lift = 0.0     # whole body leaves the ground
         self.feet = {"L": (0.0, 0.0, 0.0, 0.0), "R": (0.0, 0.0, 0.0, 0.0)}  # dx, dy, dz, pitch
         self.squash = 1.0
+        self.sit = 0.0      # 1 sits on the ground with the legs out
         self.face = {}
 
     def add(self, bone, x=0.0, y=0.0, z=0.0):
@@ -326,9 +327,28 @@ def walk(t, n):
     return p
 
 
+def sit(t, n):
+    p = Pose()
+    p.sit = 1.0
+    breathe(p, t, n / 2)
+    s = sin(TAU * t / n)
+    p.add("spine", -3, 1.4 * s)
+    p.add("chest", 2, 0, 2.0 * s)
+    p.look(-2 + 1.2 * sin(TAU * t / (n / 2)), 4 * sin(TAU * t / n - 0.5), 9 * s)
+    p.gaze(0.35 * s, 0.1)
+    for side in "LR":
+        p.aim[f"upper_arm.{side}"] = ((S[side] * .52, -.10, -.85), 0.8)
+        p.aim[f"forearm.{side}"] = ((S[side] * .20, -.62, -.76), 0.8)
+        swing = 7 * sin(TAU * t / (n / 3) + (0 if side == "L" else 1.9))
+        p.feet[side] = (0, 0, 0, swing)
+    p.show(mouthSmile=0.24 + 0.08 * s, eyeBlink=blinks(t, 1.3, 3.9))
+    return p
+
+
 CLIPS = {  # name: (function, seconds, loops, meaning)
     "idle": (idle, 7.0, True, "待机"), "talk": (talk, 5.8, True, "说话"), "listen": (listen, 4.4, True, "倾听"),
-    "think": (think, 5.0, True, "思考"), "walk": (walk, 0.9333333, True, "走路"), "dance": (dance, 4.0, True, "跳舞"),
+    "think": (think, 5.0, True, "思考"), "sit": (sit, 6.0, True, "坐下"),
+    "walk": (walk, 0.9333333, True, "走路"), "dance": (dance, 4.0, True, "跳舞"),
     "wave": (wave, 3.0, False, "挥手"), "nod": (nod, 1.3, False, "点头"), "shake": (shake, 1.4, False, "摇头"),
     "hop": (hop, 1.4333333, False, "跳一下"), "cheer": (cheer, 2.7, False, "欢呼"), "bow": (bow, 2.3, False, "鞠躬"),
 }
@@ -366,6 +386,11 @@ class Solver:
             return self.translate(p), Vector((0, 0, 0)), Vector((0, 0, max(0.0, z))), stretch
         world, at, local = {}, {}, {}
         p.hips.z -= 0.007           # soft knees: legs never lock straight
+        if p.sit:
+            # Rest on the seat: the hip joints come down to the thighs' own
+            # half thickness, which the measured foot height tells well.
+            low = self.rest["foot.L"].z * 2.0
+            p.hips.z -= p.sit * (self.rest["thigh.L"].z - low)
         offset = Vector((0, 0, p.lift))
         for b, parent, _, _ in self.bones:
             if parent is None:
@@ -399,6 +424,8 @@ class Solver:
         ankle0, toe0 = self.rest[foot], self.tip[foot]
         turn = rot(pitch)
         # Pitch about the toe when pushing off, about the heel when reaching.
+        if p.sit:
+            return self.seated(s, pitch, world, at, local)
         pivot = toe0 if pitch > 0 else Vector((ankle0.x, ankle0.y + 0.6 * (ankle0.y - toe0.y) * 0.4, 0))
         goal = pivot + turn @ (ankle0 - pivot) + Vector((dx, dy, dz + p.lift))
         base = world["hips"]
@@ -417,6 +444,21 @@ class Solver:
         world[shin] = (ankle0 - self.rest[shin]).rotation_difference(end - knee)
         world[foot] = turn
         at[thigh], at[shin], at[foot] = hip, knee, end
+        local[thigh] = base.inverted() @ world[thigh]
+        local[shin] = world[thigh].inverted() @ world[shin]
+        local[foot] = world[shin].inverted() @ world[foot]
+
+    def seated(self, s, wag, world, at, local):
+        """Legs straight out in front, a little apart, toes up and idly wagging."""
+        thigh, shin, foot = f"thigh.{s}", f"shin.{s}", f"foot.{s}"
+        base = world["hips"]
+        at[thigh] = at["hips"] + base @ (self.rest[thigh] - self.rest["hips"])
+        out = rot(0, 0, S[s] * 11)
+        world[thigh] = out @ rot(-84)
+        at[shin] = at[thigh] + world[thigh] @ (self.rest[shin] - self.rest[thigh])
+        world[shin] = out @ rot(-91)
+        at[foot] = at[shin] + world[shin] @ (self.rest[foot] - self.rest[shin])
+        world[foot] = out @ rot(-78 + 0.5 * wag, 0, S[s] * wag)
         local[thigh] = base.inverted() @ world[thigh]
         local[shin] = world[thigh].inverted() @ world[shin]
         local[foot] = world[shin].inverted() @ world[foot]

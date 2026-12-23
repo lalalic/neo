@@ -238,7 +238,7 @@ def export_usdz(path, rig, body, names, shapes, clips):
     select(rig, body)
     bpy.ops.wm.usd_export(filepath=path, selected_objects_only=True, export_animation=True, export_armatures=True,
                           export_shapekeys=True, export_materials=True, generate_preview_surface=True,
-                          export_textures_mode="NEW", convert_orientation=True, export_global_forward_selection="Z",
+                          export_textures_mode="NEW", convert_orientation=True, export_global_forward_selection="NEGATIVE_Z",
                           export_global_up_selection="Y", root_prim_path="/Character", export_cameras=False,
                           export_lights=False, triangulate_meshes=True, only_deform_bones=False)
     for o in owners:

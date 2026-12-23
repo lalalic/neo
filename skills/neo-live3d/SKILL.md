@@ -1,6 +1,6 @@
 ---
 name: neo-live3d
-description: Turn a static 3D model (Rodin or any GLB, USDZ, FBX, OBJ) into a living character with skeleton, real facial morphs, twelve clips and lip-sync shapes. Use to rig, animate or export characters for Studio Live, Sprite Studio or ToyAlive.
+description: Turn a static 3D model (Rodin or any GLB, USDZ, FBX, OBJ) into a living character with skeleton, real facial morphs, thirteen clips and lip-sync shapes. Use to rig, animate or export characters for Studio Live, Sprite Studio or ToyAlive.
 ---
 
 # Neo Live3D

@@ -128,13 +128,63 @@ def base_image(material):
     return None
 
 
-def limit_images(edge):
-    for image in bpy.data.images:
-        w, h = image.size
-        if max(w, h) > edge:
-            f = edge / max(w, h)
-            image.scale(max(1, round(w * f)), max(1, round(h * f)))
-            image.pack()
+def simplify_materials(body):
+    """One plain painted surface per material. Source graphs differ by importer
+    and lose their picture in some exporters; every player reads this one."""
+    for slot in body.material_slots:
+        old = slot.material
+        image, tone = base_image(old), (0.8, 0.8, 0.8, 1.0)
+        shader = next((n for n in old.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None) if old and old.node_tree else None
+        if shader and not image:
+            tone = tuple(shader.inputs["Base Color"].default_value)
+        mat = bpy.data.materials.new("Skin")
+        if mat.node_tree is None:
+            mat.use_nodes = True
+        tree = mat.node_tree
+        plain = next(n for n in tree.nodes if n.type == "BSDF_PRINCIPLED")
+        plain.inputs["Roughness"].default_value = 0.75
+        plain.inputs["Metallic"].default_value = 0.0
+        plain.inputs["Base Color"].default_value = tone
+        if image:
+            tex = tree.nodes.new("ShaderNodeTexImage")
+            tex.image = image
+            tree.links.new(tex.outputs["Color"], plain.inputs["Base Color"])
+        slot.material = mat
+    for mat in [m for m in bpy.data.materials if not m.users]:
+        bpy.data.materials.remove(mat)
+    for image in [i for i in bpy.data.images if not i.users]:
+        bpy.data.images.remove(image)
+
+
+def own_images(body, edge):
+    """Bounded, packed copies of every picture. Importers leave paths into
+    temporary folders, and exporters silently skip a file that is gone."""
+    copies = {}
+    for slot in body.material_slots:
+        for node in slot.material.node_tree.nodes:
+            if node.type != "TEX_IMAGE" or not node.image:
+                continue
+            old = node.image
+            if old.name not in copies:
+                w, h = old.size
+                if not w or not h:
+                    raise Unsupported("模型的贴图读不出来")
+                f = min(1.0, edge / max(w, h))
+                if f < 1:
+                    old.scale(max(1, round(w * f)), max(1, round(h * f)))
+                    w, h = old.size
+                px = np.empty(w * h * old.channels, np.float32)
+                old.pixels.foreach_get(px)
+                px = px.reshape(-1, old.channels)
+                full = np.ones((w * h, 4), np.float32)
+                full[:, :3] = px[:, :3] if old.channels >= 3 else px[:, :1]
+                new = bpy.data.images.new(f"Surface_{len(copies)}", w, h)
+                new.pixels.foreach_set(full.ravel())
+                new.pack()
+                copies[old.name] = new
+            node.image = copies[old.name]
+    for image in [i for i in bpy.data.images if not i.users]:
+        bpy.data.images.remove(image)
 
 
 def render(path, center, scale, size=768, angle=0.0, lit=True, elevation=0.0):

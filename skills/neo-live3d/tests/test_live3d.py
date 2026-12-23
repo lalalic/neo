@@ -95,6 +95,18 @@ class Character(unittest.TestCase):
             if self.manifest["clips"][clip]["loop"]:
                 self.assertLessEqual(q["loop_gap"], live3d.LIMITS["loop_gap"], clip)
 
+    def test_usd_timeline_is_the_published_contract(self):
+        # ToyAlive cuts clips by this table; changing it needs neo-live3d/2.
+        frames = dict(idle=210, talk=174, listen=132, think=150, sit=180, walk=28, dance=120, wave=90, nod=39, shake=42,
+                      hop=43, cheer=81, bow=69)
+        cursor = 0
+        self.assertEqual(list(self.manifest["clips"]), list(frames))
+        for name, count in frames.items():
+            usd = self.manifest["clips"][name]["usd"]
+            self.assertAlmostEqual(usd["start"], cursor / 30, places=3)
+            self.assertAlmostEqual(usd["end"], (cursor + count) / 30, places=3)
+            cursor += count + 16
+
     def test_faceless_detection_is_honest(self):
         manifest = json.loads((self.dir / "plain" / "manifest.json").read_text())
         if not manifest["shapes"]:

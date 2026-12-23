@@ -14,7 +14,8 @@ import common
 def main(job):
     body = common.load(job["input"])
     source = common.normalise(body, job["triangles"], job.get("yaw", 0))
-    common.limit_images(job["texture"])
+    common.simplify_materials(body)
+    common.own_images(body, job["texture"])
     points, tris = common.coords(body.data), common.triangles(body.data)
     vox = anatomy.voxelise(points, tris)
     found = anatomy.analyse(vox)
