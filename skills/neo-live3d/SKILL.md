@@ -22,6 +22,34 @@ The model must stand or sit upright. Use `--yaw` when it does not face front.
 Characters are often private likenesses: write them to a private folder, never
 under `~/Workspace/.tmp`, which is a public mount.
 
+## Make a toy look like its photos
+
+```bash
+python3 "$LIVE3D" build toy.usdz --out /private/toy --photos front.jpg back.jpg
+```
+
+This works for any toy, with one to four photos, front first. A small vision
+model on this Mac (Qwen3.5-4B through `llama-server`, about a minute) names the
+material and points at the eyes, nose, mouth or beak and attached parts. It only
+suggests: each answer must match the picture and the 3D shape, or it is dropped.
+Then the engine
+
+- grows a coat only on plush, short beside eyes, bows and flowers;
+- gives rubber and plastic their shine and leaves their paint alone;
+- brightens white plush, and evens out sides nobody photographed;
+- blinks bead eyes by squashing them, and never adds teeth;
+- stores `view_from` and `view_to`, so ToyAlive opens at eye level.
+
+`seen.png` shows what was recognised: blue is not fur, yellow is glossy, red dots
+are the mouth. Look at it before accepting. Without the model files, or when the
+pictures make no sense, the toy is built as generated and a note says so. The
+model files are never downloaded silently.
+
+The coat goes only into `avatar.usdz`. Every hair has one outward face and wears
+the colour and normal of its root: a second face or brighter hair sparkles on a
+phone. `--look look.json` replaces the automatic answer with a hand-written one
+(format at the top of `engine/look.py`). Photos and `seen.png` stay private.
+
 ## Give each product its file
 
 | Product | File | How it is used |

@@ -487,6 +487,7 @@ def add_mouth(parts, atlas, shapes, rim, rim_morphs):
     arch = np.stack([np.interp(u, even, calm[:, i]) for i in range(3)], 1)
     depth = np.array([0, 0.035, 0.10, 0.20, 0.30, 0.36]) * mw
     follow = np.array([1, 0.97, 0.86, 0.66, 0.42, 0.22])
+    ends = []
     for which, sgn in ((0, 1), (1, -1)):
         rest = np.stack([rim + (arch - rim) * min(1, d / (0.09 * mw)) + np.array([0, d, 0]) for d in depth])
         rest[..., 0] = shapes.mx + (rest[..., 0] - shapes.mx) * (1 - 0.30 * (depth / depth[-1])[:, None] ** 2)
@@ -498,6 +499,14 @@ def add_mouth(parts, atlas, shapes, rim, rim_morphs):
         moves["jawOpen"][..., 2] += sgn * 0.20 * D * np.sin(np.pi * np.clip(depth / depth[-1], 0, 1))[:, None] * room
         uv = unit_uv(len(depth), n)
         parts.grid(rest, uv, "cavity", moves, rest + moves["jawOpen"], (0, -0.7, -sgn))
+        ends.append((rest[-1], {name: d[-1] for name, d in moves.items()}))
+    # Close the throat, or an open mouth shows what is behind the toy.
+    (top, up), (low, down) = ends
+    wall = np.stack([top, low])
+    wall[..., 1] += 0.0004
+    moves = {name: np.stack([up[name], down[name]]) for name in up}
+    parts.grid(wall, np.stack([np.tile(np.linspace(0, 1, n), (2, 1)), np.zeros((2, n))], -1), "cavity", moves,
+               wall + moves["jawOpen"], (0, -1, 0))
     # Teeth: a gently curved band tucked behind the upper lip.
     m = 33
     t = np.linspace(-0.74, 0.74, m)
@@ -517,7 +526,8 @@ def add_mouth(parts, atlas, shapes, rim, rim_morphs):
         d[..., 1] = np.interp(t, u, inward)[None]
         ride[name] = d
     ride["jawOpen"] = lift
-    parts.grid(rest, unit_uv(4, m), "teeth", ride, rest, (0, -1, 0))
+    if shapes.teeth:
+        parts.grid(rest, unit_uv(4, m), "teeth", ride, rest, (0, -1, 0))
     # Tongue: a low dome riding on the jaw.
     a, b = 9, 13
     v = np.linspace(0, 1, a)[:, None]
@@ -564,6 +574,19 @@ def attach(body, parts, atlas, moves, rims):
     tex = tree.nodes.new("ShaderNodeTexImage")
     tex.image = image
     tree.links.new(tex.outputs["Color"], shader.inputs["Base Color"])
+    # A plain surface mirrors a few percent of a bright room, which turns the
+    # dark inside of a mouth grey. Tinted metal reflects only its own dark red.
+    wet = bpy.data.images.new("FaceWet", 64, 64)
+    wet.colorspace_settings.name = "Non-Color"
+    full = np.zeros((64, 64, 4), np.float32)
+    full[..., 3] = 1
+    x0, y0, x1, y1 = (int(round(c * 64)) for c in CELL["cavity"])
+    full[y0:y1, x0:x1, :3] = 1
+    wet.pixels.foreach_set(full.ravel())
+    wet.pack()
+    mask = tree.nodes.new("ShaderNodeTexImage")
+    mask.image = wet
+    tree.links.new(mask.outputs["Color"], shader.inputs["Metallic"])
     mat.use_backface_culling = False
 
     mesh = body.data
@@ -615,6 +638,34 @@ def attach(body, parts, atlas, moves, rims):
     return names, first
 
 
+def disc(eye):
+    ring = np.r_[eye["upper"], eye["lower"]]
+    return (ring.min(0) + ring.max(0)) / 2, np.ptp(ring, axis=0) / 2
+
+
+def bulge(surface, eye):
+    """How far an eye stands out of the face, in eye radii."""
+    c, r = disc(eye)
+    t = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+    ring = [surface.y(c[0] + 1.25 * r[0] * np.cos(a), c[1] + 1.25 * r[1] * np.sin(a)) for a in t]
+    ring = [y for y in ring if y is not None]
+    top = surface.y(*c)
+    return (np.median(ring) - top) / r.min() if ring and top is not None else 0
+
+
+def squash(moves, p, eyes, surface):
+    """Blink for bead eyes: the bead itself flattens to a soft line."""
+    for key, eye in eyes.items():
+        c, r = disc(eye)
+        name = "eyeBlinkLeft" if key == "L" else "eyeBlinkRight"
+        d = np.linalg.norm((p[:, [0, 2]] - c) / r, axis=1)
+        w = 1 - smooth(1.05, 1.45, d)
+        w[p[:, 1] > surface.y(*c) + 2.5 * r.max()] = 0
+        out = np.zeros_like(p)
+        out[:, 2] = w * ((c[1] - 0.20 * r[1] + 0.12 * (p[:, 2] - c[1])) - p[:, 2])
+        moves[name] = out
+
+
 def animate_face(body, feat, neck):
     """Returns (shape names, notes, first part vertex)."""
     notes = []
@@ -640,6 +691,7 @@ def animate_face(body, feat, neck):
     else:
         notes.append("没有看清嘴的位置，嘴不会张开；可以在 face.png 上标出嘴线后重做")
     shapes = Shapes(feat, surface, neck)
+    shapes.teeth = feat.get("teeth", True)      # soft toys have none
     p = common.coords(body.data)
     side = np.zeros(len(p), int)
     if rims:
@@ -655,7 +707,9 @@ def animate_face(body, feat, neck):
     parts = Parts()
     atlas = np.ones((ATLAS, ATLAS, 4))
     atlas[..., :3] = 0.5
-    if len(eyes) == 2:
+    if len(eyes) == 2 and all(bulge(surface, e) > 0.45 for e in eyes.values()):
+        squash(moves, p, eyes, surface)       # sewn-on beads: a lid would cut through them
+    elif len(eyes) == 2:
         add_lids(parts, atlas, shapes, surface)
     if rims:
         rim = p[upper]
