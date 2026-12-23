@@ -25,3 +25,8 @@ These are initial references, not perpetual facts. Recheck before submitting.
 - SAMR Article 9-13: online-only registration uses operator's residence jurisdiction and must show legitimate marketplace online trading location; check the overseas-residence vs Guangzhou-hukou issue with the responsible Guangzhou registration authority before filing.
 - TikTok official individual-business admission: https://seller.tiktokshopglobalselling.com/university/essay?identity=1&knowledge_id=6399543257237250&role=1 ; eligibility of license marked online-only for overseas cross-border fulfilment remains unconfirmed.
 - Gate: do not create a fake store, invent sales, or purchase address service; verify lawful route and platform compatibility before spending or filing.
+
+## Existing AliExpress seller account (2026-12-23)
+- Applicant reports an existing AliExpress seller account. Prioritize validating its actual shop URL, seller entity type and whether AliExpress can issue a network-business-premises certificate acceptable to Guangzhou; do not create a redundant storefront.
+- Official Network Transaction Supervision Measures Article 10: https://www.samr.gov.cn/wljys/gzzd/art/2023/art_09c394cce74f424a8d82dbc4811a11ec.html requires platform to provide network-premises material compliant with registrar requirements; not proof that every platform supports the form.
+- Confirm account's registered entity and whether an existing Chinese license is already tied to it; do not change ownership or submit new registration without approval.
