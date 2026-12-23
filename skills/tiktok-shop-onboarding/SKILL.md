@@ -29,6 +29,7 @@ Before any registration UI, use `references/registration-fast-path.md` to reuse 
 9. **Verify.** Record actual official acknowledgements, IDs in redacted form, dates and unresolved blockers. Report `not_started`, `prepared`, `submitted`, `approved` separately. Run fixture tests before live actions.
 
 ## Integrations and boundaries
+- On explicit Design Mode request, follow the human-input/parallel-progress section of `references/registration-fast-path.md`; hand off only the specific required human step and continue other lawful read-only probes, verify live state before resuming.
 - WebHelm: browser observation and approved form actions; follow `webhelm` Session lifecycle and official Actions.
 - iPhoneHelm: approved phone UI and identity flow, not remote identity impersonation.
 - WeChat Bro: use a running authorized account for an explicitly approved business inquiry to an exact existing verified contact; if the contact is missing, use supported iPhone UI or ask owner to add it. Do not guess identity, bypass search or enable a persistent watch without authorization. Use an approved public email or marketplace message fallback.
