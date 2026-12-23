@@ -13,9 +13,23 @@ import common
 
 def main(job):
     body = common.load(job["input"])
-    source = common.normalise(body, job["triangles"], job.get("yaw", 0))
+    look = job.get("look")
+    source = common.normalise(body, 10 ** 9 if look else job["triangles"], job.get("yaw", 0))
+    high = None
+    if look:
+        import look as likeness
+        high = body.copy()              # full detail, only for baking
+        high.data = body.data.copy()
+        bpy.context.scene.collection.objects.link(high)
+        common.reduce(body, job["triangles"])
     common.simplify_materials(body)
     common.own_images(body, job["texture"])
+    if look:
+        likeness.dress(body, high, look, job["texture"])
+        bpy.data.objects.remove(high)
+        for spare in (bpy.data.meshes, bpy.data.materials, bpy.data.images):
+            for block in [x for x in spare if not x.users]:
+                spare.remove(block)
     points, tris = common.coords(body.data), common.triangles(body.data)
     vox = anatomy.voxelise(points, tris)
     found = anatomy.analyse(vox)

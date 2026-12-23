@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zipfile
 
 HERE = Path(__file__).resolve().parent
 CLI = HERE.parent / "live3d.py"
@@ -124,6 +125,24 @@ class Character(unittest.TestCase):
                 if abs(at[0]) < 0.115 and 0.24 < at[1] < 0.36]
         self.assertGreater(len(pull), 100)
         self.assertLess(max(pull), 0.2)
+
+    def test_look_adds_a_coat_only_where_it_belongs(self):
+        look = self.dir / "look.json"
+        look.write_text(json.dumps({
+            "fur": {"length": 0.05, "strands": 6000}, "zones": [{"at": [0, -0.3, 0.7], "r": 0.15, "fur": 0}],
+            "clear": {"at": [0, -0.25, 0.72], "r": 0.2, "colour": [0.9, 0.8, 0.7]},
+            "paint": [{"line": [[0.08, 0.8], [0.14, 0.75]], "width": [0.03], "colour": [0, 0, 0], "mirror": True}],
+            "beads": {"at": [0.1, 0.78], "r": 0.015}, "eyes": {"at": [0.1, 0.78], "r": [0.02, 0.02]},
+            "mouth": [[-0.05, 0.68], [0, 0.67], [0.05, 0.68]]}))
+        code, result = cli("build", self.dir / "toy.glb", "--out", self.dir / "furry", "--look", look, "--no-preview")
+        self.assertEqual(code, 0, result)
+        self.assertEqual(json.loads((self.dir / "furry" / "manifest.json").read_text())["kind"], "toy")
+        with zipfile.ZipFile(self.dir / "furry" / "avatar.usdz") as z:
+            names = " ".join(z.namelist())
+        self.assertIn("SkinGlow", names)          # fur for RealityKit
+        self.assertIn("Detail", names)
+        materials = [m["name"] for m in live3d.glb(self.dir / "furry" / "avatar.glb")["materials"]]
+        self.assertNotIn("Fur", materials)        # web and desktop stay light
 
     def test_faceless_detection_is_honest(self):
         manifest = json.loads((self.dir / "plain" / "manifest.json").read_text())
