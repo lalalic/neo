@@ -836,3 +836,83 @@ esac"#,
     assert_eq!(data["phase"], "destroyed");
     assert_eq!(data["terminalStatus"], "CANCELED");
 }
+
+#[test]
+fn lip_sync_shortcut_prepares_two_inputs_and_local_background_without_provider_calls() {
+    let f = Fixture::new();
+    fs::write(f.temp.path().join("services.json"), r#"{"version":1,"services":{"lip-sync":{"image":"ghcr.io/test-owner/lip:sha-abcdef012345"}}}"#).unwrap();
+    for file in ["portrait.jpg", "voice.mp3", "shot.mp4", "background.png"] {
+        fs::write(f.project.join(file), b"fixture").unwrap();
+    }
+    f.fake("ffprobe", r#"for last in "$@"; do :; done
+case "$last" in
+    *.jpg|*.png) echo '{"streams":[{"codec_type":"video"}],"format":{}}';;
+    *.mp3|*.wav) echo '{"streams":[{"codec_type":"audio"}],"format":{"duration":"3.5"}}';;
+    *.mp4) echo '{"streams":[{"codec_type":"video"},{"codec_type":"audio"}],"format":{"duration":"5"}}';;
+    *) exit 1;;
+esac"#);
+    f.fake(
+        "ffmpeg",
+        r#"for last in "$@"; do :; done; printf normalized > "$last""#,
+    );
+    f.fake("hf", r#"touch "$HOME/provider-called"; exit 99"#);
+    for background in [None, Some("background.png"), Some("shot.mp4")] {
+        let mut args = vec![
+            "compute",
+            "lip-sync",
+            "portrait.jpg",
+            "voice.mp3",
+            "talking.mp4",
+            "--dry-run",
+        ];
+        if let Some(bg) = background {
+            args.extend(["--background", bg]);
+        }
+        let j = f.json(&args);
+        assert_eq!(j["image"], "ghcr.io/test-owner/lip:sha-abcdef012345");
+        assert_eq!(j["maxSeconds"], 1800);
+        assert_eq!(j["budget"], 1);
+        assert_eq!(j["allowSpend"], false);
+        assert_eq!(j["allowUpload"], false);
+        assert_eq!(j["inputs"].as_array().unwrap().len(), 2);
+        assert_eq!(j["inputs"][0]["name"], "portrait.png");
+        assert_eq!(j["inputs"][1]["name"], "speech.wav");
+        let scene = j["markcutScene"].as_str().unwrap();
+        assert!(scene.contains("## SpeakingPortrait"));
+        assert!(scene.contains("talking.mp4"));
+        if let Some(bg) = background {
+            assert!(scene.contains(bg));
+            assert!(scene.contains("isBackground:true"));
+            if bg.ends_with(".mp4") {
+                assert!(scene.contains("volume:0"));
+            }
+        }
+        assert!(!f.project.join("talking.mp4").exists());
+    }
+    assert!(!f.home.join("provider-called").exists());
+    assert!(!f.temp.path().join("leases").exists());
+    let denied = f.run(&[
+        "compute",
+        "lip-sync",
+        "portrait.jpg",
+        "voice.mp3",
+        "talking.mp4",
+        "--allow-spend",
+    ]);
+    assert!(!denied.status.success());
+    assert!(String::from_utf8_lossy(&denied.stderr)
+        .contains("explicit --allow-spend and --allow-upload"));
+    assert!(!f.home.join("provider-called").exists());
+    fs::write(f.project.join("talking.mp4"), b"keep").unwrap();
+    let denied = f.run(&[
+        "compute",
+        "lip-sync",
+        "portrait.jpg",
+        "voice.mp3",
+        "talking.mp4",
+        "--dry-run",
+    ]);
+    assert!(!denied.status.success());
+    assert_eq!(fs::read(f.project.join("talking.mp4")).unwrap(), b"keep");
+    assert!(!f.home.join("provider-called").exists());
+}
