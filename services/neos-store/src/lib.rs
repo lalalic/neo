@@ -2,10 +2,10 @@
 
 pub mod api;
 pub mod catalog;
-pub mod http;
 pub mod hosts;
-mod roster;
+pub mod http;
 pub mod lifecycle;
+mod roster;
 mod runtime;
 #[cfg(unix)]
 mod startup;
@@ -584,6 +584,65 @@ mod tests {
         let src_before = fs::read(&source).unwrap();
         assert!(import(&snapshot(&b), &source).is_err());
         assert_eq!(fs::read(&source).unwrap(), src_before);
+    }
+    #[test]
+    fn mobile_lists_api_and_other_host_seats_but_never_closed_or_archived() {
+        let d = private();
+        let dest = d.path().join("store.db");
+        let mut v = fixture();
+        let mut muse = v["seats"][4].clone();
+        muse["id"] = "seat-muse".into();
+        muse["slot"] = 1001.into();
+        muse["label"] = "muse.1".into();
+        muse["run"]["id"] = "run-muse".into();
+        muse["run"]["worker"] = "/root/fixture_muse".into();
+        let mut closed = v["seats"][0].clone();
+        closed["id"] = "seat-closed".into();
+        closed["state"] = "closed".into();
+        closed["run"]["id"] = "run-closed".into();
+        closed["run"]["worker"] = "/root/fixture_closed".into();
+        for seat in [&mut muse, &mut closed] {
+            let id = seat["id"].as_str().unwrap().to_owned();
+            for (i, m) in seat["messages"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .enumerate()
+            {
+                m["id"] = format!("{id}-m{i}").into();
+            }
+            seat["reports"][0]["requestId"] = format!("{id}-r").into();
+            seat["reports"][0]["receipt"]["id"] = format!("{id}-rr").into();
+        }
+        v["seats"].as_array_mut().unwrap().extend([muse, closed]);
+        import(&snapshot(&v), &dest).unwrap();
+        let c = Connection::open(&dest).unwrap();
+        let agents = views::mobile_agents(&c).unwrap()["agents"].clone();
+        let ids: Vec<_> = agents
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            ids,
+            [
+                "seat-1",
+                "seat-2",
+                "seat-3",
+                "seat-4",
+                "seat-5",
+                "seat-muse"
+            ]
+        );
+        assert_eq!(agents[4]["mode"], "api");
+        assert_eq!(agents[0]["mode"], "chat");
+        assert_eq!(agents[5]["title"], "muse.1");
+        assert!(agents
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|a| a.get("run").is_none()));
     }
     #[test]
     fn checks_transcript_relationships_before_import() {

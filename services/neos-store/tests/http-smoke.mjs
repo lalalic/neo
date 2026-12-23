@@ -48,8 +48,12 @@ try{
  const {session}=await call('/owner/login',200,{data:{key},headers:{Origin:origin}});
  const access=auth(session), ownerCall=(p,data,code=200)=>call(p,code,{headers:access,data});
  const agents=await call('/owner/mobile-agents',200,{headers:access});
- assert.equal(agents.agents.length,4);
- assert.ok(agents.agents.every(s=>!('runId'in s)&&s.id!==api.seatId));
+ assert.equal(agents.agents.length,5);
+ assert.ok(agents.agents.every(s=>!('runId'in s)&&!('run'in s)));
+ assert.equal(agents.agents.find(s=>s.id===api.seatId)?.mode,'api');
+ const apiView=await call('/owner/mobile-thread',200,{headers:access,data:tuple(api)});
+ assert.equal(apiView.canSteer,false);
+ assert.equal(apiView.pending,null);
  const ask={...bind(a),requestId:'question',action:'open',question:'Fictional question?'};
  await call('/private/tool',401,{data:tool('dot.ask-questions',ask),headers:access});
  await call('/private/tool',401,{data:tool('dot.ask-questions',ask),

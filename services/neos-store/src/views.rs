@@ -11,9 +11,17 @@ fn active(x: &Value) -> bool {
             Some("closed" | "candidate" | "failed-candidate")
         )
 }
+/// Every public seat number fits under this, across all host bands.
+const MAX_MOBILE_SLOT: i64 = 99_999;
+fn mobile_slot(x: &Value) -> bool {
+    x["slot"]
+        .as_i64()
+        .is_some_and(|n| (1..=MAX_MOBILE_SLOT).contains(&n))
+}
 fn visible_agent(x: &Value) -> Value {
     json!({"id":x["id"],"slot":x["slot"],"generation":x["generation"],
-    "title":x.get("title").filter(|v|!v.is_null()).unwrap_or(&x["label"]),"state":x["state"]})
+    "title":x.get("title").filter(|v|!v.is_null()).unwrap_or(&x["label"]),"state":x["state"],
+    "mode":if x["mode"]=="api" {"api"} else {"chat"}})
 }
 pub fn mobile_agents(conn: &Connection) -> Result<Value> {
     let rows = json_rows(
@@ -22,7 +30,7 @@ pub fn mobile_agents(conn: &Connection) -> Result<Value> {
         None,
     )?;
     Ok(
-        json!({"agents": rows.iter().filter(|x|active(x)&&x["mode"]!="api"&&x["slot"].as_i64().is_some_and(|n|(1..=5).contains(&n))).map(visible_agent).collect::<Vec<_>>() }),
+        json!({"agents": rows.iter().filter(|x|active(x)&&mobile_slot(x)).map(visible_agent).collect::<Vec<_>>() }),
     )
 }
 fn not_null(v: &Value) -> bool {
@@ -115,7 +123,7 @@ pub fn mobile_thread(conn: &Connection, a: &Value) -> Result<Value> {
         .ok_or(WorkerError::Reject(404, "Seat not found"))?;
     let x: Value = serde_json::from_str(&raw)?;
     if !active(&x)
-        || x["mode"] == "api"
+        || !mobile_slot(&x)
         || x["slot"] != a["slot"]
         || x["generation"] != a["generation"]
     {
@@ -124,7 +132,10 @@ pub fn mobile_thread(conn: &Connection, a: &Value) -> Result<Value> {
             "Dots seat changed; choose it again",
         ));
     }
-    let pending = if x["pending"]["status"] == "waiting" {
+    // A seat in model API mode is listed and readable, but chat input is off
+    // until the owner switches it back, exactly as on the Neos page.
+    let is_api = x["mode"] == "api";
+    let pending = if !is_api && x["pending"]["status"] == "waiting" {
         json!({"id":x["pending"]["id"],"question":x["pending"]["question"]})
     } else {
         Value::Null
@@ -164,12 +175,18 @@ pub fn mobile_thread(conn: &Connection, a: &Value) -> Result<Value> {
         bytes += size;
     }
     messages.reverse();
-    let can_steer = x["close"].is_null()
+    let can_steer = !is_api
+        && x["close"].is_null()
         && x["pending"]["status"] != "waiting"
         && (x["state"] == "working"
             || (x["state"] == "waiting" && x["pending"]["status"] == "answered"));
+    let progress = if is_api {
+        Value::Null
+    } else {
+        owner_progress(conn, id, &x)?
+    };
     Ok(
-        json!({"agent":visible_agent(&x),"pending":pending,"canSteer":can_steer,"ownerProgress":owner_progress(conn,id,&x)?,
+        json!({"agent":visible_agent(&x),"pending":pending,"canSteer":can_steer,"ownerProgress":progress,
         "hasOlder":messages.len()<available,"messages":messages}),
     )
 }
