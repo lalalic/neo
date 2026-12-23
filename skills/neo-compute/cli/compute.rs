@@ -9,7 +9,7 @@ use std::{
     env, fs,
     path::{Path, PathBuf},
     process::Command,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 /// Ordered build inputs. The hosted builder must hash exactly these bytes.
@@ -728,19 +728,58 @@ fn validate_lease(raw: &str) -> Result<PathBuf, String> {
     Ok(file)
 }
 fn hf_status(job: &str) -> Result<String, String> {
-    let status = capture(
-        "hf",
-        &["jobs", "inspect", job, "--json"],
-        None,
-        Duration::from_secs(25),
-    )?;
+    hf_status_with_timeout(job, Duration::from_secs(25))
+}
+fn hf_status_with_timeout(job: &str, timeout: Duration) -> Result<String, String> {
+    let status = capture("hf", &["jobs", "inspect", job, "--json"], None, timeout)?;
     let row: Value = serde_json::from_str(&status).map_err(|_| "Invalid HF status JSON")?;
     let row = if row.is_array() { &row[0] } else { &row };
-    Ok(row["status"]["stage"]
+    row["status"]["stage"]
         .as_str()
         .or_else(|| row["status"].as_str())
-        .unwrap_or("")
-        .into())
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .ok_or_else(|| "Missing HF Job stage".into())
+}
+
+fn hf_startup_deadline(deadline: Instant, seconds: u64) -> Instant {
+    // Reserve time for the actual batch, including its output transfer.
+    // Allocation and image startup share the remaining overall budget, not
+    // a fixed seven-minute window that starts while still in the queue.
+    deadline - Duration::from_secs(seconds / 3)
+}
+
+fn wait_for_hf_allocation(
+    until: Instant,
+    poll_interval: Duration,
+    mut inspect: impl FnMut(Duration) -> Result<String, String>,
+) -> Result<(), String> {
+    let mut last = "status unavailable";
+    while let Some(remaining) = until.checked_duration_since(Instant::now()) {
+        if remaining.is_zero() {
+            break;
+        }
+        match inspect(remaining.min(Duration::from_secs(25))) {
+            Ok(stage) => match stage.as_str() {
+                "RUNNING" => {
+                    if Instant::now() < until {
+                        return Ok(());
+                    }
+                    break;
+                }
+                "SCHEDULING" => last = "SCHEDULING (waiting for hardware)",
+                "CANCELED" | "COMPLETED" | "FAILED" | "ERROR" | "TIMED_OUT" => {
+                    return Err(format!("HF Job became {stage} before service startup"));
+                }
+                _ => last = "unrecognized provider stage",
+            },
+            Err(_) => last = "provider status unavailable",
+        }
+        std::thread::sleep(poll_interval.min(until.saturating_duration_since(Instant::now())));
+    }
+    Err(format!(
+        "HF allocation deadline reached; last observed stage: {last}"
+    ))
 }
 pub(crate) fn hf_cancel(job: &str) -> Result<String, String> {
     if !rx(r"^[a-f0-9]{24}$").is_match(job) {
@@ -963,6 +1002,7 @@ fn run_hf(plan: &Value) -> Result<Value, String> {
     if rate * seconds as f64 / 3600.0 + 0.25 > budget {
         return Err("HF estimated cost exceeds budget; no Job created".into());
     }
+    let deadline = Instant::now() + Duration::from_secs(seconds);
     let (lease, mut data) = lease_new("hf", plan)?;
     let mut job_id: Option<String> = None;
 
@@ -1022,13 +1062,20 @@ fn run_hf(plan: &Value) -> Result<Value, String> {
         data["jobId"] = json!(id);
         data["label"] = json!(label);
         write_private_state(&lease, &data)?;
+        let readiness = hf_startup_deadline(deadline, seconds);
+        eprintln!("HF Job submitted; waiting for hardware allocation");
+        wait_for_hf_allocation(readiness, Duration::from_secs(5), |timeout| {
+            hf_status_with_timeout(&id, timeout)
+        })?;
+        eprintln!("HF Job allocated; waiting for container readiness");
         let endpoint = crate::compute_transport::Endpoint::hf(&id)?;
-        let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
         let inputs = plan["inputs"].as_array().ok_or("Invalid Compute inputs")?;
         let outputs = plan["outputs"]
             .as_array()
             .ok_or("Invalid Compute outputs")?;
-        let files = crate::compute_transport::run_service(&endpoint, inputs, outputs, deadline)?;
+        let files = crate::compute_transport::run_service_with_readiness(
+            &endpoint, inputs, outputs, deadline, readiness,
+        )?;
         Ok(
             json!({"event":"NEO_GPU_RUN_PASS","provider":"hf","jobId":id,"outputs":files,"lease":lease}),
         )
@@ -1548,5 +1595,77 @@ fn build_github(plan: &Value) -> Result<(), String> {
             }
         }
         std::thread::sleep(Duration::from_secs(8));
+    }
+}
+
+#[cfg(test)]
+mod hf_startup_tests {
+    use super::*;
+
+    #[test]
+    fn longer_batch_allows_allocation_and_cold_start_beyond_seven_minutes() {
+        let now = Instant::now();
+        let deadline = now + Duration::from_secs(1800);
+        let ready = hf_startup_deadline(deadline, 1800);
+        assert_eq!(ready.duration_since(now), Duration::from_secs(1200));
+        assert_eq!(deadline.duration_since(ready), Duration::from_secs(600));
+        let short = now + Duration::from_secs(180);
+        assert_eq!(
+            short.duration_since(hf_startup_deadline(short, 180)),
+            Duration::from_secs(60)
+        );
+    }
+
+    #[test]
+    fn scheduling_is_not_service_failure_and_transient_inspect_is_retried() {
+        let mut sequence = [
+            Ok("SCHEDULING"),
+            Err("temporary"),
+            Ok("SCHEDULING"),
+            Ok("RUNNING"),
+        ]
+        .into_iter();
+        wait_for_hf_allocation(
+            Instant::now() + Duration::from_secs(1),
+            Duration::ZERO,
+            |timeout| {
+                assert!(timeout <= Duration::from_secs(1));
+                sequence
+                    .next()
+                    .unwrap()
+                    .map(str::to_owned)
+                    .map_err(str::to_owned)
+            },
+        )
+        .unwrap();
+        assert!(sequence.next().is_none());
+    }
+
+    #[test]
+    fn terminal_provider_failure_stops_without_health_probe() {
+        let mut calls = 0;
+        let error = wait_for_hf_allocation(
+            Instant::now() + Duration::from_secs(1),
+            Duration::ZERO,
+            |_| {
+                calls += 1;
+                Ok("FAILED".into())
+            },
+        )
+        .unwrap_err();
+        assert_eq!(calls, 1);
+        assert!(error.contains("FAILED"));
+    }
+
+    #[test]
+    fn exhausted_allocation_reports_hardware_wait_not_contract_failure() {
+        let error = wait_for_hf_allocation(
+            Instant::now() + Duration::from_millis(20),
+            Duration::from_millis(5),
+            |_| Ok("SCHEDULING".into()),
+        )
+        .unwrap_err();
+        assert!(error.contains("allocation deadline"));
+        assert!(error.contains("waiting for hardware"));
     }
 }

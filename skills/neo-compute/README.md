@@ -60,6 +60,11 @@ Real GPU usage requires `--allow-spend`; uploading local inputs additionally
 requires `--allow-upload`. The `--budget` check is advisory and **not** a
 provider-enforced hard billing cap. HF Jobs has a server-side `--timeout`;
 Vast.ai has a separate Neo watchdog that destroys the rental at its deadline.
+For HF batch runs, the overall deadline begins before Job creation. Neo first
+waits for provider allocation, then checks the authenticated container health
+endpoint with the remaining startup time, reserving one third of the requested time (60–600 seconds) for the
+batch and output. Allocation timeout and service-readiness failures are
+reported separately; the lease watchdog and provider timeout remain in force.
 
 ## Architecture
 

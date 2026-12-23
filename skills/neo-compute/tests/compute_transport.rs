@@ -1,4 +1,4 @@
-use neo_harness_cli::compute_transport::{run_service, Endpoint};
+use neo_harness_cli::compute_transport::{run_service, run_service_with_readiness, Endpoint};
 use serde_json::json;
 use std::{
     fs,
@@ -7,12 +7,16 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-fn server(reply_size: Option<usize>) -> (Endpoint, thread::JoinHandle<Vec<String>>) {
+fn server(
+    reply_size: Option<usize>,
+    warming: usize,
+) -> (Endpoint, thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = thread::spawn(move || {
         let mut paths = Vec::new();
-        for index in 0..5 {
+        for attempt in 0..(warming + 5) {
+            let index = attempt.saturating_sub(warming);
             let (mut socket, _) = listener.accept().unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
@@ -37,6 +41,11 @@ fn server(reply_size: Option<usize>) -> (Endpoint, thread::JoinHandle<Vec<String
             reader.read_exact(&mut body).unwrap();
             if index == 1 {
                 assert_eq!(body, b"SYNTHETIC_INPUT");
+            }
+            if attempt < warming {
+                assert_eq!(path, "/health");
+                socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                continue;
             }
             let response = match index {
                 0 => json!({"ok":true,"service":"neo-gpu-v1"})
@@ -66,7 +75,7 @@ fn native_compute_service_uploads_and_atomically_publishes_verified_output() {
     let input = temp.path().join("input.bin");
     let output = temp.path().join("output.bin");
     fs::write(&input, "SYNTHETIC_INPUT").unwrap();
-    let (endpoint, server) = server(None);
+    let (endpoint, server) = server(None, 0);
     let result = run_service(
         &endpoint,
         &[json!({"name":"media","file":input})],
@@ -94,7 +103,7 @@ fn native_compute_rejects_truncated_download_and_never_publishes_partial_output(
     let input = temp.path().join("input.bin");
     let output = temp.path().join("output.bin");
     fs::write(&input, "SYNTHETIC_INPUT").unwrap();
-    let (endpoint, server) = server(Some(20));
+    let (endpoint, server) = server(Some(20), 0);
     let result = run_service(
         &endpoint,
         &[json!({"name":"media","file":input})],
@@ -110,4 +119,43 @@ fn native_compute_rejects_truncated_download_and_never_publishes_partial_output(
         .filter(|name| name.contains("neo-compute-part"))
         .collect::<Vec<_>>();
     assert!(extra.is_empty(), "partial output should be removed");
+}
+
+#[test]
+fn allocated_job_warms_up_before_any_input_is_uploaded() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("input.bin");
+    let output = temp.path().join("output.bin");
+    fs::write(&input, "SYNTHETIC_INPUT").unwrap();
+    let (endpoint, handle) = server(None, 2);
+    let now = Instant::now();
+    run_service_with_readiness(
+        &endpoint,
+        &[json!({"name":"media","file":input})],
+        &[json!({"name":"result","file":output})],
+        now + Duration::from_secs(95),
+        now + Duration::from_secs(15),
+    )
+    .unwrap();
+    assert_eq!(fs::read(output).unwrap(), b"SYNTHETIC_OUTPUT");
+    assert_eq!(
+        handle.join().unwrap(),
+        vec![
+            "/health",
+            "/health",
+            "/health",
+            "/inputs/media",
+            "/start",
+            "/status",
+            "/outputs/result"
+        ]
+    );
+}
+#[test]
+fn expired_startup_deadline_does_not_upload_or_start() {
+    let endpoint = Endpoint::local(1).unwrap();
+    let now = Instant::now();
+    let e = run_service_with_readiness(&endpoint, &[], &[], now + Duration::from_secs(60), now)
+        .unwrap_err();
+    assert!(e.contains("readiness deadline reached"));
 }
