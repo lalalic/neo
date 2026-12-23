@@ -6,27 +6,65 @@ runtime. No separate GPU CLI or provider-specific HTTP server. The production
 Docker CMD always selects GPU; the upstream test backend is for local transport
 verification only and does not animate the lips.
 
-## Build and run
+## Agent workflow: one command, then Markcut
 
-From the Neo Git root (the hosted builder needs the exact public source commit):
+Run from the folder owning `video.md`. Put authorized portrait and voice assets
+under its `assets/` directory, and pick a new output name.
+
+```sh
+neo compute lip-sync assets/portrait.jpg assets/voice.mp3 assets/talking.mp4 --dry-run
+# If a background image or moving shot is desired:
+neo compute lip-sync assets/portrait.jpg assets/voice.mp3 assets/talking.mp4 \
+  --background assets/shot.mp4 --dry-run
+```
+
+The command normalizes PNG/JPEG/WebP to RGB PNG and speech to mono 24 kHz PCM WAV
+locally; supports audio up to 120 seconds. Requires ffmpeg/ffprobe. Default:
+HF L4, 1800 seconds, US$1 advisory budget. Optional provider/flavor/budget/deadline
+overrides use the existing Compute contract. Dry-run validates and prepares
+inputs temporarily without renting or uploading; it returns source paths and
+a ready-to-use `markcutScene`. After explicit spend/upload authorization, repeat
+the same command with `--allow-spend --allow-upload` in place of `--dry-run`.
+On success the output is checked for H.264/AAC and comparable duration, written
+atomically without overwriting, and the returned JSON includes the scene.
+
+Paste `markcutScene` into the active Markdown; keep the MP4 with the project
+assets. Example (video supplies its existing voice track):
+
+```md
+## SpeakingPortrait
+- video src:assets/talking.mp4
+```
+
+Optional `--background` uses a separate local background image or shot video
+with a bottom-right speaking-portrait inset. The background is never uploaded;
+a video background is muted and must be at least the speech duration (prepare an
+intentional loop first if shorter).
+Editable layering stays in Markcut, not baked into the generated MP4. This is
+picture-in-picture, **not** background removal or video-to-video lip retiming.
+Do not add a second copy of the same narration/audio to the scene. Verify and
+render the actual Markdown, inspect real playback and speech, and verify the
+GPU lease ended. Use material you own or have permission to animate. Do not
+claim success from dry-run, job acceptance or container readiness.
+
+## Advanced: build or direct batch API
+
+Usually no rebuild is needed. When changing the model adapter, run from the
+Neo Git root:
 
 ```sh
 neo compute build --dockerfile skills/neo-compute/examples/lip-sync/Dockerfile --name lip-sync --dry-run
 neo compute build --dockerfile skills/neo-compute/examples/lip-sync/Dockerfile --name lip-sync --push
-neo compute run lip-sync --provider hf --flavor a10g-small \
+neo compute run lip-sync --provider hf --flavor l4x1 \
   --input portrait.png=/absolute/path/portrait.png \
   --input speech.wav=/absolute/path/speech.wav \
   --output result.mp4=/absolute/path/result.mp4 \
-  --max-seconds 1800 --budget 2 --dry-run
+  --max-seconds 1800 --budget 1 --dry-run
 ```
 
-Only after owner authorization repeat the run with `--allow-upload --allow-spend`
-instead of `--dry-run`. `--budget` is an estimate, not a hard billing limit.
-Use material you own or are authorized to animate. The same image can run via
-`--provider vast --gpu 'RTX 4090'`; select provider/price and verify cleanup before
-claiming completion. The adapter reads exactly `portrait.png` and `speech.wav`
-(up to 120 seconds), and writes `result.mp4` only after validating H.264/AAC
-streams and duration. Never overwrite an existing result.
+Only after authorization repeat the run with `--allow-upload --allow-spend`.
+The same image can run via `--provider vast --gpu 'RTX 4090'`. No second model
+service or GPU CLI is required.
 
 ## Runtime and models
 

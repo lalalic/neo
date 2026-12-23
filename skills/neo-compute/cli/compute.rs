@@ -1,6 +1,8 @@
 //! Native Neo Compute control-plane. Provider calls are explicit and paid
 //! work remains fail-closed without owner spend/upload consent.
 use crate::process_guard;
+#[path = "compute_lip_sync.rs"]
+mod lip_sync;
 use regex::Regex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -30,7 +32,7 @@ pub(crate) fn runtime_onstart(web: bool) -> String {
         RUNTIME_EXEC
     )
 }
-pub const HELP:&str="Neo Compute — native Rust CLI\n  neo compute build [--project ROOT] [--dockerfile Dockerfile] [--name SERVICE]\n                [--builder github|local] [--image ghcr.io/OWNER/NAME:TAG]\n                [--push] [--dry-run]\n  neo compute run SERVICE [--provider hf|vast] --input NAME=PATH ...\n                --output NAME=PATH ... --allow-spend --allow-upload\n                [--budget USD] [--max-seconds 1200] [--dry-run]\n  neo compute run --image ghcr.io/OWNER/NAME:TAG [options]\n  neo compute services\n  neo compute web add|remove|token|rotate|status|start|stop|serve ...\n  neo compute doctor\n  neo compute cleanup --lease PATH\n";
+pub const HELP:&str="Neo Compute — native Rust CLI\n  neo compute lip-sync PORTRAIT AUDIO OUTPUT.mp4 [--background IMAGE_OR_VIDEO]\n                [--budget USD] [--max-seconds 1800] [--dry-run]\n                [--allow-spend --allow-upload]\n  neo compute build [--project ROOT] [--dockerfile Dockerfile] [--name SERVICE]\n                [--builder github|local] [--image ghcr.io/OWNER/NAME:TAG]\n                [--push] [--dry-run]\n  neo compute run SERVICE [--provider hf|vast] --input NAME=PATH ...\n                --output NAME=PATH ... --allow-spend --allow-upload\n                [--budget USD] [--max-seconds 1200] [--dry-run]\n  neo compute run --image ghcr.io/OWNER/NAME:TAG [options]\n  neo compute services\n  neo compute web add|remove|token|rotate|status|start|stop|serve ...\n  neo compute doctor\n  neo compute cleanup --lease PATH\n";
 fn err(s: &str) -> String {
     s.into()
 }
@@ -347,25 +349,16 @@ pub fn run(args: &[String]) -> Result<i32, String> {
                     output(&result);
                     return Ok(0);
                 }
-                if plan["allowSpend"] != true {
-                    return Err(err("Paid GPU rental requires --allow-spend"));
+                output(&execute_batch(&plan)?);
+                Ok(0)
+            }
+            "lip-sync" => {
+                if rest.len() == 1 && matches!(rest[0].as_str(), "--help" | "-h" | "help") {
+                    print!("{HELP}");
+                    return Ok(0);
                 }
-                if plan["inputs"].as_array().is_some_and(|a| !a.is_empty())
-                    && plan["allowUpload"] != true
-                {
-                    return Err(err("Private inputs require --allow-upload"));
-                }
-                match plan["provider"].as_str() {
-                    Some("hf") => {
-                        output(&run_hf(&plan)?);
-                        Ok(0)
-                    }
-                    Some("vast") => {
-                        output(&run_vast(&plan)?);
-                        Ok(0)
-                    }
-                    _ => Err(err("Unknown Compute rental provider")),
-                }
+                output(&lip_sync::run(rest)?);
+                Ok(0)
             }
             "build" => {
                 let plan = image_plan(rest)?;
@@ -392,6 +385,22 @@ pub fn run(args: &[String]) -> Result<i32, String> {
             }
             _ => Err(format!("Unknown neo compute command: {command}")),
         },
+    }
+}
+
+fn execute_batch(plan: &Value) -> Result<Value, String> {
+    if plan["allowSpend"] != true {
+        return Err(err("Paid GPU rental requires --allow-spend"));
+    }
+    if plan["inputs"].as_array().is_some_and(|a| !a.is_empty())
+        && plan["allowUpload"] != true
+    {
+        return Err(err("Private inputs require --allow-upload"));
+    }
+    match plan["provider"].as_str() {
+        Some("hf") => run_hf(plan),
+        Some("vast") => run_vast(plan),
+        _ => Err(err("Unknown Compute rental provider")),
     }
 }
 
