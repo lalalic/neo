@@ -764,3 +764,75 @@ exit 25
     assert!(!f.home.join("vast-created").exists());
     assert!(!f.temp.path().join("leases").exists());
 }
+
+#[test]
+fn hf_batch_checks_hardware_queue_before_health_and_cleans_terminal_failure() {
+    let f = Fixture::new();
+    // Every provider command hits this local stub, never the real provider.
+    f.fake(
+        "hf",
+        r#"set -eu
+case "$1:$2" in
+    jobs:hardware) echo '[{"name":"l4x1","cost/hour":0.8}]';;
+    jobs:run)
+        printf 'create\n' >> "$HOME/trace"
+        echo '123456789012345678901234';;
+    jobs:inspect)
+        test "$3" = '123456789012345678901234'
+        if test -f "$HOME/canceled"; then
+            echo '[{"status":{"stage":"CANCELED"}}]'
+        elif test -f "$HOME/scheduled"; then
+            printf 'failed\n' >> "$HOME/trace"
+            echo '[{"status":{"stage":"FAILED"}}]'
+        else
+            touch "$HOME/scheduled"
+            printf 'scheduling\n' >> "$HOME/trace"
+            echo '[{"status":{"stage":"SCHEDULING"}}]'
+        fi;;
+    jobs:cancel)
+        test "$3" = '123456789012345678901234'
+        touch "$HOME/canceled"
+        printf 'cancel\n' >> "$HOME/trace";;
+    *) exit 99;;
+esac"#,
+    );
+    let output = f.temp.path().join("result.mp4");
+    let result = f.run(&[
+        "compute",
+        "run",
+        "--image",
+        "ghcr.io/test-owner/demo:v1",
+        "--provider",
+        "hf",
+        "--flavor",
+        "l4x1",
+        "--max-seconds",
+        "1800",
+        "--budget",
+        "1",
+        "--output",
+        output.to_str().unwrap(),
+        "--allow-spend",
+    ]);
+    assert!(!result.status.success());
+    assert!(
+        String::from_utf8_lossy(&result.stderr)
+            .contains("HF Job became FAILED before service startup"),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    assert_eq!(
+        fs::read_to_string(f.home.join("trace")).unwrap(),
+        "create\nscheduling\nfailed\ncancel\n"
+    );
+    assert!(!output.exists());
+    let lease = fs::read_dir(f.temp.path().join("leases"))
+        .unwrap()
+        .next()
+        .unwrap()
+        .unwrap()
+        .path();
+    let data: Value = serde_json::from_slice(&fs::read(lease).unwrap()).unwrap();
+    assert_eq!(data["phase"], "destroyed");
+    assert_eq!(data["terminalStatus"], "CANCELED");
+}

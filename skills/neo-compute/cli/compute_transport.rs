@@ -136,9 +136,9 @@ impl Endpoint {
         }
         Ok(name)
     }
-    fn output(&self, name: &str, location: &Path) -> Result<Value, String> {
+    fn output(&self, name: &str, location: &Path, timeout: Duration) -> Result<Value, String> {
         let name = Self::encode_name(name)?;
-        let mut response = self.get(&format!("/outputs/{name}"), Duration::from_secs(90))?;
+        let mut response = self.get(&format!("/outputs/{name}"), timeout)?;
         let length = response
             .headers()
             .get("Content-Length")
@@ -190,19 +190,47 @@ pub fn run_service(
             .unwrap_or(deadline),
         Instant::now() + Duration::from_secs(420),
     );
+    run_service_with_readiness(endpoint, inputs, outputs, deadline, readiness)
+}
+
+fn time_left(deadline: Instant, limit: Duration) -> Result<Duration, String> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err("Compute service timed out".into());
+    }
+    Ok(remaining.min(limit))
+}
+
+/// Called after HF reports an allocated job; the caller sets the startup
+/// cutoff from the original lease deadline. Vast retains its existing cap.
+pub fn run_service_with_readiness(
+    endpoint: &Endpoint,
+    inputs: &[Value],
+    outputs: &[Value],
+    deadline: Instant,
+    readiness: Instant,
+) -> Result<Vec<Value>, String> {
+    let readiness = readiness.min(deadline);
     let mut ready = false;
-    while Instant::now() < readiness {
-        if endpoint
-            .json_get("/health", Duration::from_secs(8))
-            .is_ok_and(|s| s["ok"] == true && s["service"] == "neo-gpu-v1")
-        {
-            ready = true;
-            break;
+    let mut last = "no health response".to_string();
+    while let Ok(timeout) = time_left(readiness, Duration::from_secs(8)) {
+        match endpoint.json_get("/health", timeout) {
+            Ok(s) if s["ok"] == true && s["service"] == "neo-gpu-v1" => {
+                ready = Instant::now() < readiness;
+                break;
+            }
+            Ok(_) => last = "health response did not match neo-gpu-v1".into(),
+            // Endpoint errors omit response bodies and authorization headers.
+            Err(e) => last = e,
         }
-        thread::sleep(Duration::from_secs(2));
+        thread::sleep(
+            Duration::from_secs(2).min(readiness.saturating_duration_since(Instant::now())),
+        );
     }
     if !ready {
-        return Err("Compute service did not expose the Neo GPU v1 contract".into());
+        return Err(format!(
+            "Compute service readiness deadline reached; last health check: {last}"
+        ));
     }
     for binding in inputs {
         let name = binding["name"].as_str().ok_or("Invalid input binding")?;
@@ -221,18 +249,23 @@ pub fn run_service(
             &format!("/inputs/{name}"),
             &data,
             "application/octet-stream",
-            Duration::from_secs(90),
+            time_left(deadline, Duration::from_secs(90))?,
         )?;
         if info["bytes"].as_u64() != Some(data.len() as u64) {
             return Err("Incomplete Compute upload".into());
         }
     }
-    endpoint.json_post("/start", b"{}", "application/json", Duration::from_secs(20))?;
+    endpoint.json_post(
+        "/start",
+        b"{}",
+        "application/json",
+        time_left(deadline, Duration::from_secs(20))?,
+    )?;
     loop {
         if Instant::now() + Duration::from_secs(45) >= deadline {
             return Err("Compute service timed out".into());
         }
-        let status = endpoint.json_get("/status", Duration::from_secs(20))?;
+        let status = endpoint.json_get("/status", time_left(deadline, Duration::from_secs(20))?)?;
         match status["phase"].as_str() {
             Some("completed") => break,
             Some("running") => thread::sleep(Duration::from_secs(2)),
@@ -250,7 +283,11 @@ pub fn run_service(
                 .as_str()
                 .ok_or("Invalid output destination")?,
         );
-        result.push(endpoint.output(name, &target)?);
+        result.push(endpoint.output(
+            name,
+            &target,
+            time_left(deadline, Duration::from_secs(90))?,
+        )?);
     }
     Ok(result)
 }
