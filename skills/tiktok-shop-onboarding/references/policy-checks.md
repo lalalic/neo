@@ -41,3 +41,7 @@ Official primary sources:
 - https://scjgj.gz.gov.cn/zmhd/cjwt/ssdj/content/post_10390354.html confirms online-premises registration for individual businesses.
 
 **Next read-only checks:** use authorized WebHelm signed-in seller profile to inspect shop's unique URL, operational status, certified entity, and any '网络经营场所证明/网店证明' download; redact all personal data. If none, ask AliExpress official seller support whether such documentation is issued for this specific account. Separately ask Guangzhou market regulator whether Canadian habitual residence precludes local online-only individual-business registration. No credential upload, marketplace changes or government submission without consent. Treat these as hard eligibility gates.
+
+## Taobao / Qianniu read-only entry check (2026-12-23)
+- WebHelm caller-owned session opened `https://myseller.taobao.com/`, redirected to `https://loginmyseller.taobao.com/` (Qianniu seller login), title `千牛工作台 - 商家一站式经营阵地`. Only login-page navigation was observable; no authenticated store, registration options, overseas identity flow, or premises certificate verified. Session stopped.
+- Do not claim a Taobao storefront or certificate has been created. Prioritize official Taobao help documentation for '网络经营场所证明' and Guangzhou district acceptance; overseas identity flow requires real-device approval.
