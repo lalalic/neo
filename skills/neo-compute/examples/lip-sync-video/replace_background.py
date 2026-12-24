@@ -58,7 +58,14 @@ def main(visual, background, output, swift):
                 raise RuntimeError("Cannot write composite frame")
         run(base + ["-framerate","25","-i",str(merged/"%06d.jpg"),"-i",visual,
                     "-map","0:v:0","-map","1:a:0","-c:v","libx264","-pix_fmt","yuv420p",
-                    "-c:a","copy","-shortest","-movflags","+faststart",output])
+                    "-c:a","copy","-movflags","+faststart",output])
+        # The input audio may end between frames. Never truncate composited
+        # motion to an AAC packet boundary; the CLI aligns the full voice.
+        count = subprocess.check_output(["ffprobe","-v","error","-select_streams","v:0",
+                                        "-show_entries","stream=nb_frames","-of","csv=p=0",output],
+                                       text=True).strip()
+        if int(count) != len(files):
+            raise RuntimeError("Replacement background lost video frames")
         print(json.dumps({"frames":len(files),"localBackgroundReplaced":True}))
 
 
