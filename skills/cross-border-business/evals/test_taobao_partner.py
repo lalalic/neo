@@ -72,3 +72,34 @@ class Partner(TestCase):
         h.wait_for.side_effect=lambda f:f()
         partner.send(h,'frame',ROW,lambda:events.append("fence"),lambda s:events.append("receipt"))
         self.assertEqual(events,["fence","receipt"])
+
+    def test_followup_targets_latest_message_and_respects_decline(self):
+        row = dict(ROW, status="reply_available")
+        partner.check_followup(row)
+        self.assertIs(partner.latest(row), row)
+        row["followups"] = [{"message": "second", "status": "contact_attempted"}]
+        self.assertEqual(partner.latest(row)["message"], "second")
+        with self.assertRaises(ValueError): partner.check_followup(row)
+        for status in ("declined", "candidate", "contact_attempted"):
+            with self.assertRaises(ValueError): partner.check_followup(dict(ROW, status=status))
+
+    def test_safety_check_is_reported_not_retried(self):
+        h = partner.Helm("fixture")
+        with patch.object(h, "execute", return_value="客服 访问异常提示 查看帮助"):
+            with self.assertRaises(partner.SafetyCheck): h.stop_on_safety_check()
+        with patch.object(h, "execute", return_value="客服 进店"):
+            h.stop_on_safety_check()
+
+    def test_mark_is_local_and_decline_is_final(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(partner,"ROOT",Path(tmp)), patch.object(partner,"Helm") as helm:
+            Path(tmp).chmod(0o700)
+            p = Path(tmp)/"state.json"
+            partner.save(p,{"schema":partner.SCHEMA,"partners":[dict(ROW,status="contacted")]})
+            def run(*extra):
+                with patch("sys.argv",["x","mark","--ledger",str(p),"--shop","Fixture",*extra]): partner.main()
+            run("--status","quoted","--wechat-name","注册-Fixture")
+            row = partner.read(p)["partners"][0]
+            self.assertEqual((row["status"],row["wechat_name"]),("quoted","注册-Fixture"))
+            run("--status","declined")
+            with self.assertRaises(SystemExit): run("--status","quoted")
+            helm.assert_not_called()

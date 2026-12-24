@@ -14,6 +14,8 @@ from urllib.parse import urlsplit, parse_qs
 
 SCHEMA = "neo.commerce.partner-inquiries.v1"
 ROOT = Path.home() / ".neo/data/app/ecommerce-partners"
+BLOCK_MARKERS = ("访问异常", "安全验证", "拖动下方滑块")
+MARKABLE = {"declined", "quoted", "qualified", "contracted", "registered"}
 STATES = {"candidate", "contact_attempted", "contacted", "reply_available", "declined", "quoted", "qualified", "contracted", "registered"}
 
 
@@ -66,6 +68,29 @@ def read(p):
     return d
 
 
+class SafetyCheck(RuntimeError):
+    """Taobao asked for a human check; the owner clears it, never this script."""
+
+
+def find(d, shop):
+    rows = [x for x in d["partners"] if x["shop"] == shop]
+    if not rows:
+        raise ValueError("Merchant is not in this ledger")
+    return rows[0]
+
+
+def latest(row):
+    """Newest message we sent, original inquiry or follow-up."""
+    return (row.get("followups") or [row])[-1]
+
+
+def check_followup(row):
+    if row["status"] not in ("contacted", "reply_available", "quoted", "qualified", "contracted"):
+        raise ValueError("Follow-up needs a verified, non-declined conversation")
+    if latest(row).get("status") == "contact_attempted":
+        raise ValueError("Previous send is uncertain; inspect and reconcile first")
+
+
 class Helm:
     def __init__(self, profile):
         self.profile = profile
@@ -96,13 +121,23 @@ class Helm:
             time.sleep(1)
         raise RuntimeError(stage + " not ready or changed; do not guess target")
 
+    def stop_on_safety_check(self):
+        text = self.execute("console.log(JSON.stringify(await js('document.body.innerText.slice(0,3000)')));")
+        if any(m in str(text) for m in BLOCK_MARKERS):
+            raise SafetyCheck("Taobao safety check shown; stop and ask the owner to clear it in Chrome")
+
     def open(self, url, shop):
         gid = item(url)
         self.sid = self.call("start", "--url", url)["session_id"]
         q = json.dumps(shop, ensure_ascii=False)
         # Customer service is a visible product-page control, not a private API.
         visible = """(()=>{const a=[...document.querySelectorAll('a')];return a.some(e=>e.innerText.includes(%s))&&a.filter(e=>e.innerText.trim()==='客服').length===1})()""" % q
-        self.wait_for(lambda: self.execute("console.log(await js(" + json.dumps(visible) + "));"),stage="product merchant link")
+        try:
+            self.wait_for(lambda: self.execute("console.log(await js(" + json.dumps(visible) + "));"),stage="product merchant link")
+        except RuntimeError:
+            self.stop_on_safety_check()
+            raise
+        self.stop_on_safety_check()
         selector = """(()=>{const a=[...document.querySelectorAll('a')].filter(e=>e.innerText.trim()==='客服');return a.length===1&&a[0].classList.contains('button--vyee3AWi')})()"""
         if not self.execute("console.log(await js(" + json.dumps(selector) + "));"):
             raise RuntimeError("Merchant contact control changed")
@@ -117,7 +152,11 @@ class Helm:
                      urlsplit(t["url"]).netloc == "market.m.taobao.com" and
                      parse_qs(urlsplit(t["url"]).query).get("gid") == [gid]]
             return found[0]["targetId"] if len(found) == 1 else None
-        tid = self.wait_for(chat, stage="exact merchant popup")
+        try:
+            tid = self.wait_for(chat, stage="exact merchant popup")
+        except RuntimeError:
+            self.stop_on_safety_check()
+            raise
         self.call("exec", self.sid, code="await switch_tab(" + json.dumps(tid) + ");")
         def core():
             frames = self.execute("console.log(await list_frames());")
@@ -167,15 +206,21 @@ def send(h, frame, record, before_click, after_click):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("action", choices=["inspect", "inquire"])
-    p.add_argument("--profile", required=True)
-    p.add_argument("--ledger", required=True)
+    p.add_argument("action", choices=["inspect", "inquire", "follow-up", "mark"])
+    p.add_argument("--profile")
+    p.add_argument("--ledger", default=str(ROOT / "inquiries.json"))
+    p.add_argument("--status", choices=sorted(MARKABLE))
+    p.add_argument("--wechat-name")
     p.add_argument("--shop")
     p.add_argument("--item-url")
     p.add_argument("--message-file")
     p.add_argument("--allow-contact", action="store_true")
     p.add_argument("--approval-reference")
     a = p.parse_args()
+    if a.action != "mark" and not a.profile:
+        p.error("--profile is required for browser actions")
+    if a.action != "mark" and (a.status or a.wechat_name):
+        p.error("--status and --wechat-name belong to mark")
     ledger = private_path(a.ledger)
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     if ROOT.stat().st_mode & 0o077:
@@ -184,6 +229,41 @@ def main():
     with os.fdopen(lock, "r+") as f:
         fcntl.flock(f, fcntl.LOCK_EX)
         d = read(ledger)
+        if a.action == "mark":
+            if not a.shop or not (a.status or a.wechat_name):
+                p.error("mark needs --shop and --status or --wechat-name")
+            row = find(d, a.shop)
+            if row["status"] == "declined":
+                p.error("Declined is final")
+            if a.status:
+                row.update(status=a.status, marked_at=utc())
+            if a.wechat_name:
+                row["wechat_name"] = a.wechat_name
+            save(ledger, d)
+            print(json.dumps({"shop":row["shop"],"status":row["status"]},ensure_ascii=False))
+            return
+        if a.action == "follow-up":
+            if not (a.allow_contact and a.approval_reference and a.shop and a.message_file) or a.item_url:
+                p.error("Follow-up requires contact approval, reference, exact shop and private message file")
+            row = find(d, a.shop)
+            check_followup(row)
+            msg = Path(a.message_file).read_text(encoding="utf-8").strip()
+            if not 1 <= len(msg) <= 500:
+                p.error("A follow-up must be 1–500 characters")
+            entry = {"shop":a.shop,"message":msg,"owner_authorization":a.approval_reference}
+            h = Helm(a.profile)
+            try:
+                frame = h.open(row["item_url"], row["shop"])
+                def before():
+                    entry.update(status="contact_attempted",attempted_at=utc())
+                    row.setdefault("followups",[]).append(entry);save(ledger,d)
+                def after(s):
+                    entry.update(status="contacted",verified_at=utc(),response_tail=s["responseTail"]);save(ledger,d)
+                send(h, frame, entry, before, after)
+            finally:
+                h.close()
+            print(json.dumps({"shop":row["shop"],"followup":entry["status"]},ensure_ascii=False))
+            return
         if a.action == "inquire":
             if not (a.allow_contact and a.approval_reference and a.shop and a.item_url and a.message_file):
                 p.error("Inquiry requires specific contact approval, reference, exact shop/item and private message file")
@@ -216,17 +296,21 @@ def main():
         for row in rows:
             h=Helm(a.profile)
             try:
-                s=inspect(h,h.open(row["item_url"],row["shop"]),row)
-                row.update(checked_at=utc())
+                last=latest(row)
+                s=inspect(h,h.open(row["item_url"],row["shop"]),{"shop":row["shop"],"message":last["message"]})
+                last.update(checked_at=utc())
                 if s.get("verified") and s.get("messageVisible") and s.get("editorEmpty") and not s.get("failure"):
-                    if row["status"]=="contact_attempted": row["status"]="contacted"
-                    row["response_tail"]=s["responseTail"]
+                    if last.get("status")=="contact_attempted": last["status"]="contacted"
+                    last["response_tail"]=s["responseTail"]
                     # Merchant response is raw evidence only; an agent must
                     # separately evaluate refusal, quote and official eligibility.
                     output.append({"shop":row["shop"],"status":row["status"],"tail":s["responseTail"]})
                 else:
                     output.append({"shop":row["shop"],"status":"unverified"})
                 save(ledger,d)
+            except SafetyCheck as e:
+                output.append({"shop":row["shop"],"status":"needs_user","reason":str(e)})
+                break
             except (RuntimeError, ValueError, subprocess.TimeoutExpired) as e:
                 output.append({"shop":row["shop"],"status":"blocked","reason":str(e) if isinstance(e,RuntimeError) else type(e).__name__})
             finally:
