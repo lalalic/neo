@@ -103,3 +103,14 @@ class Partner(TestCase):
             run("--status","declined")
             with self.assertRaises(SystemExit): run("--status","quoted")
             helm.assert_not_called()
+
+    def test_blocked_inquiry_leaves_no_record(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(partner,"ROOT",Path(tmp)), patch.object(partner,"Helm") as helm:
+            Path(tmp).chmod(0o700)
+            helm.return_value.open.side_effect = partner.SafetyCheck("blocked")
+            msg = Path(tmp)/"m.txt"; msg.write_text("hi", encoding="utf-8")
+            p = Path(tmp)/"state.json"
+            with patch("sys.argv",["x","inquire","--profile","f","--ledger",str(p),"--shop","Fixture","--item-url",VALID,
+                                   "--message-file",str(msg),"--allow-contact","--approval-reference","t"]):
+                with self.assertRaises(partner.SafetyCheck): partner.main()
+            self.assertEqual(partner.read(p)["partners"],[])
