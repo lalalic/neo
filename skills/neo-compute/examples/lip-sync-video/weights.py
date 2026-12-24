@@ -16,6 +16,6 @@ for repo, revision, dirname, patterns in [
 parsing=root/"face-parse-bisent"
 parsing.mkdir(parents=True,exist_ok=True)
 if not (parsing/"79999_iter.pth").is_file():
-    subprocess.run(["gdown","--id","154JgKpzCPW82qINcVieuPH3fZ2e0P812","-O",str(parsing/"79999_iter.pth")],check=True,timeout=120)
+    subprocess.run(["gdown","154JgKpzCPW82qINcVieuPH3fZ2e0P812","-O",str(parsing/"79999_iter.pth")],check=True,timeout=120)
 if not (parsing/"resnet18-5c106cde.pth").is_file():
     subprocess.run(["curl","--fail","--location","--max-time","120","https://download.pytorch.org/models/resnet18-5c106cde.pth","-o",str(parsing/"resnet18-5c106cde.pth")],check=True)
