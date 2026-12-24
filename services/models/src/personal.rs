@@ -1,6 +1,12 @@
-//! Personal OpenAI Responses endpoint powered by the owner's local Codex CLI.
+//! Personal OpenAI Responses endpoint powered by the owner's local Codex or Claude CLI.
 //! No WebHelm model transport, OAuth registry, or shared Orchestrator thread.
-use crate::{http::Stream, key, personal_codex::run_codex, Result};
+use crate::{
+    http::Stream,
+    key,
+    personal_claude::{run_claude, settings_path},
+    personal_codex::run_codex,
+    Result,
+};
 use serde_json::{json, Value};
 use std::{
     collections::HashMap,
@@ -20,12 +26,18 @@ const MAX_ACTIVE: usize = 4;
 const MAX_HISTORY: usize = 512;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+enum Profile {
+    Codex(String),
+    /// `claude/...` is the default profile, `claude-NAME/...` a named one.
+    Claude(Option<String>),
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Selection {
-    profile: String,
+    profile: Profile,
     model: String,
     requested: String,
 }
-fn selection(value: &Value, codex_home: &Path) -> Result<Selection> {
+fn selection(value: &Value, codex_home: &Path, claude_home: &Path) -> Result<Selection> {
     let name = value.as_str().ok_or("model must be profile/model")?;
     let (profile, model) = name.split_once('/').ok_or("model must be profile/model")?;
     if !(1..=40).contains(&profile.len())
@@ -41,17 +53,36 @@ fn selection(value: &Value, codex_home: &Path) -> Result<Selection> {
     {
         return Err("invalid profile/model".into());
     }
-    let file = if profile == "default" {
-        codex_home.join("config.toml")
+    // `claude` and `claude-*` are reserved and never name a Codex profile.
+    let (profile, file, missing) = if profile == "claude" {
+        (Profile::Claude(None), None, "")
+    } else if let Some(name) = profile.strip_prefix("claude-") {
+        (
+            Profile::Claude(Some(name.into())),
+            Some(settings_path(claude_home, Some(name))),
+            "Claude profile not configured",
+        )
     } else {
-        codex_home.join(format!("{profile}.config.toml"))
+        let file = if profile == "default" {
+            "config.toml".to_owned()
+        } else {
+            format!("{profile}.config.toml")
+        };
+        (
+            Profile::Codex(profile.into()),
+            Some(codex_home.join(file)),
+            "Codex profile not configured",
+        )
     };
-    let meta = fs::symlink_metadata(&file).map_err(|_| "Codex profile not configured")?;
-    if !meta.is_file() || meta.file_type().is_symlink() {
-        return Err("Codex profile not configured".into());
+    // The default Claude profile needs no settings file, only a signed-in CLI.
+    if let Some(file) = file {
+        let meta = fs::symlink_metadata(&file).map_err(|_| missing)?;
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            return Err(missing.into());
+        }
     }
     Ok(Selection {
-        profile: profile.into(),
+        profile,
         model: model.into(),
         requested: name.into(),
     })
@@ -97,6 +128,8 @@ struct History {
 pub struct PersonalModel {
     bin: PathBuf,
     codex_home: PathBuf,
+    claude_bin: PathBuf,
+    claude_home: PathBuf,
     running: AtomicUsize,
     history: Mutex<HashMap<String, History>>,
 }
@@ -115,6 +148,12 @@ impl PersonalModel {
             codex_home: env::var_os("CODEX_HOME")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| home.join(".codex")),
+            claude_bin: env::var_os("NEO_CLAUDE_BIN")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".local/bin/claude")),
+            claude_home: env::var_os("CLAUDE_CONFIG_DIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".claude")),
             running: AtomicUsize::new(0),
             history: Mutex::new(HashMap::new()),
         }
@@ -212,7 +251,7 @@ impl PersonalModel {
             respond(request, 400, "store=true not supported");
             return;
         }
-        let selected = match selection(&body["model"], &self.codex_home) {
+        let selected = match selection(&body["model"], &self.codex_home, &self.claude_home) {
             Ok(v) => v,
             Err(e) => {
                 respond(request, 400, &e);
@@ -270,15 +309,26 @@ impl PersonalModel {
         let mut snapshot = json!({"id":id,"object":"response","created_at":created,"model":selected.requested,
             "status":"in_progress","output":[],"error":null,"usage":null,"incomplete_details":null});
         let run = |on_text: &mut dyn FnMut(&str) -> Result<()>| -> Result<(String, String)> {
-            run_codex(
-                &self.bin,
-                &self.codex_home,
-                &selected.profile,
-                &selected.model,
-                &prompt,
-                resume.as_deref(),
-                on_text,
-            )
+            match &selected.profile {
+                Profile::Codex(profile) => run_codex(
+                    &self.bin,
+                    &self.codex_home,
+                    profile,
+                    &selected.model,
+                    &prompt,
+                    resume.as_deref(),
+                    on_text,
+                ),
+                Profile::Claude(profile) => run_claude(
+                    &self.claude_bin,
+                    &self.claude_home,
+                    profile.as_deref(),
+                    &selected.model,
+                    &prompt,
+                    resume.as_deref(),
+                    on_text,
+                ),
+            }
         };
         if streaming {
             let Ok(output) = Stream::open(request) else {
@@ -312,7 +362,8 @@ impl PersonalModel {
                     snapshot["output"] = json!([message(&id, &text)]);
                     respond_value(request, 200, snapshot)
                 }
-                Err(_) => respond(request, 502, "Codex turn failed"),
+                // Both runners return fixed messages, never provider text.
+                Err(e) => respond(request, 502, &e),
             }
         }
     }
@@ -360,7 +411,7 @@ impl ResponseEmitter {
     }
     fn complete(&mut self, response: &mut Value, id: &str, final_text: &str) -> Result<()> {
         if !final_text.starts_with(&self.text) {
-            return Err("Codex final output mismatch".into());
+            return Err("Model final output mismatch".into());
         }
         let tail = &final_text[self.text.len()..];
         if !tail.is_empty() {
@@ -418,13 +469,13 @@ mod tests {
         fs::write(root.path().join("config.toml"), "").unwrap();
         fs::write(root.path().join("openrouter.config.toml"), "").unwrap();
         assert_eq!(
-            selection(&json!("default/gpt-6"), root.path())
+            selection(&json!("default/gpt-6"), root.path(), root.path())
                 .unwrap()
                 .model,
             "gpt-6"
         );
         assert_eq!(
-            selection(&json!("openrouter/deepseek/deepseek-v4"), root.path())
+            selection(&json!("openrouter/deepseek/deepseek-v4"), root.path(), root.path())
                 .unwrap()
                 .model,
             "deepseek/deepseek-v4"
@@ -437,8 +488,20 @@ mod tests {
             "openrouter/-invalid",
             "openrouter/",
         ] {
-            assert!(selection(&json!(s), root.path()).is_err(), "{s}");
+            assert!(selection(&json!(s), root.path(), root.path()).is_err(), "{s}");
         }
+        let claude = |name: &str| selection(&json!(name), root.path(), root.path());
+        let default = claude("claude/claude-opus-5-6").unwrap();
+        assert_eq!(default.profile, Profile::Claude(None));
+        assert_eq!(default.model, "claude-opus-5-6");
+        assert!(claude("claude-work/opus").is_err());
+        fs::write(root.path().join("work.settings.json"), "{}").unwrap();
+        assert_eq!(
+            claude("claude-work/opus").unwrap().profile,
+            Profile::Claude(Some("work".into()))
+        );
+        assert!(claude("claude-/opus").is_err());
+        assert!(claude("claude/--resume").is_err());
     }
     #[test]
     fn strict_text_input() {
