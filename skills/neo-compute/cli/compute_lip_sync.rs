@@ -62,6 +62,54 @@ fn seconds(info: &Value) -> Option<f64> {
         .filter(|d| d.is_finite() && *d > 0.)
 }
 
+// Keep the entire locally normalized narration. MuseTalk rounds the number
+// of generated frames down, and its AAC mux may truncate the final packet.
+// Round up to the next frame using the last generated frame, so a renderer
+// never fills the short narration tail with black. No new motion is invented.
+fn restore_video_voice(video: &Path, wav: &Path, output: &Path) -> Result<(), String> {
+    let info = probe(video)?;
+    let duration = seconds(&probe(wav)?).ok_or("Missing normalized voice duration")?;
+    let vd = info["streams"].as_array()
+        .and_then(|a| a.iter().find(|v| v["codec_type"] == "video"))
+        .and_then(|v| v["duration"].as_str())
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite() && *v > 0.0)
+        .ok_or("Missing generated video duration")?;
+    if (vd - duration).abs() > 0.15 {
+        return Err("Generated video duration does not match narration".into());
+    }
+    // Video input and the GPU adapter are normalized to 25fps. Pad/trim
+    // only the tiny frame-rounding gap, and keep the full original narration.
+    let target_frames = (duration * 25.0 - 1e-6).ceil() as u32;
+    let target_duration = format!("{:.8}", target_frames as f64 / 25.0);
+    let pad_frames = ((target_frames as f64 / 25.0 - vd) * 25.0 - 1e-6)
+        .ceil().max(0.0) as u32;
+    let filter = format!("tpad=stop_mode=clone:stop={pad_frames}");
+    let mut args = vec![
+        "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+        "-i", text_path(video)?, "-i", text_path(wav)?,
+        "-map", "0:v:0", "-map", "1:a:0",
+    ];
+    if (vd - target_frames as f64 / 25.0).abs() < 0.001 {
+        args.extend(["-c:v", "copy"]);
+    } else {
+        args.extend(["-vf", &filter, "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p"]);
+    }
+    args.extend(["-t", &target_duration, "-c:a", "aac", "-movflags", "+faststart", text_path(output)?]);
+    capture("ffmpeg", &args, None, Duration::from_secs(90))?;
+    let final_info = probe(output)?;
+    let ad = final_info["streams"].as_array()
+        .and_then(|a| a.iter().find(|v| v["codec_type"] == "audio"))
+        .and_then(|a| a["duration"].as_str())
+        .and_then(|v| v.parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .ok_or("Missing final voice duration")?;
+    if (ad - duration).abs() > 0.05 {
+        return Err("Final audio duration does not match full narration".into());
+    }
+    Ok(())
+}
+
 fn still(path: &Path) -> bool {
     path.extension().and_then(|v| v.to_str()).is_some_and(|v| {
         matches!(
@@ -298,6 +346,11 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
             final_clip = composed;
         }
     }
+    if visual_video {
+        let restored = temp.path().join("complete-voice.mp4");
+        restore_video_voice(&final_clip, &wav, &restored)?;
+        final_clip = restored;
+    }
     let result = probe(&final_clip)?;
     let actual = seconds(&result).ok_or("Lip-sync output has no duration")?;
     let streams = result["streams"]
@@ -331,4 +384,21 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     receipt["preserveShot"] = json!(visual_video);
     receipt["localPreparation"] = preparation;
     Ok(receipt)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Actual returned GPU media can be supplied locally without uploading
+    // inputs or renting another GPU. No fixture media is checked into Git.
+    #[test]
+    #[ignore = "requires local GPU result and original normalized narration"]
+    fn restore_full_narration_from_real_clip() {
+        let video = PathBuf::from(std::env::var_os("NEO_LIP_TEST_VIDEO").unwrap());
+        let wav = PathBuf::from(std::env::var_os("NEO_LIP_TEST_VOICE").unwrap());
+        let output = PathBuf::from(std::env::var_os("NEO_LIP_TEST_OUTPUT").unwrap());
+        restore_video_voice(&video, &wav, &output).unwrap();
+    }
 }
