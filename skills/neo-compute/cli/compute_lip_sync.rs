@@ -162,14 +162,9 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         .get("--background")
         .map(|v| checked_file(v, false))
         .transpose()?;
-    let derived = visual_video && explicit_background.is_none();
-    let derived_dest = if derived { Some(dest.with_extension("background.mp4")) } else { None };
-    if derived_dest.as_ref().is_some_and(|p| fs::symlink_metadata(p).is_ok()) {
-        return Err("Refusing to overwrite derived background".into());
-    }
-    let background = explicit_background.or_else(|| derived_dest.clone());
+    let background = explicit_background;
     if let Some(bg) = &background {
-        if !derived && !stream(&probe(bg)?, "video") {
+        if !stream(&probe(bg)?, "video") {
             return Err("Background must be a local still image or shot video".into());
         }
     }
@@ -177,7 +172,7 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         .map_err(|_| "Cannot resolve Markcut directory")?
         .canonicalize()
         .map_err(|_| "Cannot resolve Markcut directory")?;
-    let markdown = match scene(&root, &dest, background.as_deref()) {
+    let markdown = match scene(&root, &dest, if visual_video { None } else { background.as_deref() }) {
         Ok(s) => Some(s),
         Err(e) if background.is_some() => return Err(e),
         Err(_) => None,
@@ -189,7 +184,8 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         .prefix(".neo-lipsync-")
         .tempdir()
         .map_err(|_| "Cannot create private lip-sync workspace")?;
-    let png = temp.path().join("portrait.png");
+    let visual_name = if visual_video { "visual.mp4" } else { "portrait.png" };
+    let prepared = temp.path().join(visual_name);
     let wav = temp.path().join("speech.wav");
     let clip = temp.path().join("result.mp4");
     let ff = |args: &[&str]| capture("ffmpeg", args, None, Duration::from_secs(90)).map(|_| ());
@@ -203,64 +199,43 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         .filter(|v| *v <= 120.)
         .ok_or("Normalized speech exceeds 120 seconds")?;
     if let Some(bg) = &background {
-        if !derived && !still(bg) && seconds(&probe(bg)?).is_none_or(|d| d + 0.04 < normalized_duration) {
+        if !visual_video && !still(bg) && seconds(&probe(bg)?).is_none_or(|d| d + 0.04 < normalized_duration) {
             return Err("Background shot is shorter than speech; use a longer shot or prepare an intentional loop locally".into());
         }
     }
-    let local_background = temp.path().join("background.mp4");
-    let mut preparation = json!({"portrait":"PNG RGB, max 2048px", "speech":"PCM WAV mono 24kHz", "durationSeconds":normalized_duration});
+    let mut preparation = json!({"speech":"PCM WAV mono 24kHz", "durationSeconds":normalized_duration});
     if visual_video {
-        // Embedding the versioned scripts keeps the native CLI independent of a
-        // checkout, and the private workspace is automatically removed.
-        let prepare = temp.path().join("prepare_video.py");
-        let mask = temp.path().join("person_mask.swift");
-        fs::write(&prepare, include_str!("../examples/lip-sync/prepare_video.py")).map_err(|_| "Cannot stage video preparation")?;
-        fs::write(&mask, include_str!("../examples/lip-sync/person_mask.swift")).map_err(|_| "Cannot stage person segmentation")?;
-        let secs = normalized_duration.to_string();
-        let mut inputs = vec![text_path(&prepare)?, text_path(&portrait)?, text_path(&png)?,
-            text_path(temp.path())?, text_path(&mask)?, "--duration", &secs];
-        if derived {
-            inputs.extend(["--background", text_path(&local_background)?]);
-        }
-        let report = capture("python3", &inputs, None, Duration::from_secs(900))?;
-        let video_receipt: Value = serde_json::from_str(&report).map_err(|_| "Invalid video preparation receipt")?;
-        if let Some(error) = video_receipt["error"].as_str() {
-            return Err(error.to_owned());
-        }
-        if video_receipt["backgroundDerived"].as_bool() != Some(derived) ||
-            video_receipt["frames"].as_u64().is_none_or(|n| n == 0) ||
-            video_receipt["portraitFrame"].as_str().is_none() {
-            return Err("Invalid video preparation receipt".into());
-        }
-        preparation["visualVideo"] = video_receipt;
-        if !stream(&probe(&png)?, "video") {
-            return Err("Video preparation did not create a portrait".into());
-        }
-        if derived {
-            let bg = probe(&local_background)?;
-            if !stream(&bg, "video") || stream(&bg, "audio") ||
-                seconds(&bg).is_none_or(|d| (d-normalized_duration).abs()>0.15) {
-                return Err("Derived background failed media verification".into());
-            }
+        ff(&[
+            "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
+            "-i", text_path(&portrait)?, "-map", "0:v:0", "-an",
+            "-vf", "fps=25,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+            text_path(&prepared)?,
+        ])?;
+        preparation["visualVideo"] = json!({"preserveShot":true,"sourceMotion":"forward/reverse reuse","backgroundReplacement":background.is_some()});
+        if background.is_some() {
+            capture("python3", &["-c","import cv2,numpy"], None, Duration::from_secs(15))?;
+            capture("swift", &["--version"], None, Duration::from_secs(15))?;
         }
     } else {
         ff(&[
             "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
             "-i", text_path(&portrait)?, "-map", "0:v:0", "-frames:v", "1",
             "-vf", "scale='min(2048,iw)':'min(2048,ih)':force_original_aspect_ratio=decrease",
-            "-c:v", "png", "-pix_fmt", "rgb24", "-f", "image2", text_path(&png)?,
+            "-c:v", "png", "-pix_fmt", "rgb24", "-f", "image2", text_path(&prepared)?,
         ])?;
+        preparation["portrait"] = json!("PNG RGB, max 2048px");
     }
-    for p in [&png, &wav] {
+    for p in [&prepared, &wav] {
         let n = fs::metadata(p).map_err(|_| "Normalized input missing")?.len();
         if n == 0 || n > 64*1024*1024 {
             return Err("Normalized inputs must be nonempty and ≤64 MiB".into());
         }
     }
     let mut argv = vec![
-        "lip-sync".into(),
+        if visual_video { "lip-sync-video".into() } else { "lip-sync".into() },
         "--input".into(),
-        format!("portrait.png={}", text_path(&png)?),
+        format!("{visual_name}={}", text_path(&prepared)?),
         "--input".into(),
         format!("speech.wav={}", text_path(&wav)?),
         "--output".into(),
@@ -294,13 +269,36 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         plan["inputs"][1]["file"] = json!(audio);
         plan["outputs"][0]["file"] = json!(dest);
         plan["localPreparation"] = preparation;
-        plan["backgroundDerived"] = json!(derived);
+        plan["backgroundDerived"] = json!(false);
+        plan["preserveShot"] = json!(visual_video);
         plan["markcutScene"] = json!(markdown);
         plan["backgroundLocalOnly"] = json!(background);
         return Ok(plan);
     }
     let mut receipt = execute_batch(&plan)?;
     let result = probe(&clip)?;
+    let mut final_clip = clip.clone();
+    if visual_video {
+        let dims = |value: &Value| -> Option<(u64,u64)> {
+            let v = value["streams"].as_array()?.iter().find(|v|v["codec_type"]=="video")?;
+            Some((v["width"].as_u64()?, v["height"].as_u64()?))
+        };
+        let expected = dims(&probe(&prepared)?).ok_or("Cannot determine source frame size")?;
+        if dims(&result) != Some(expected) {
+            return Err("Video lip-sync output did not preserve source frame dimensions".into());
+        }
+        if let Some(bg) = &background {
+            let helper = temp.path().join("replace_background.py");
+            let mask = temp.path().join("person_mask.swift");
+            let composed = temp.path().join("composed.mp4");
+            fs::write(&helper, include_str!("../examples/lip-sync-video/replace_background.py")).map_err(|_|"Cannot stage background compositor")?;
+            fs::write(&mask, include_str!("../examples/lip-sync/person_mask.swift")).map_err(|_|"Cannot stage person segmentation")?;
+            capture("python3", &[text_path(&helper)?, text_path(&clip)?, text_path(bg)?, text_path(&composed)?, text_path(&mask)?], None, Duration::from_secs(900))?;
+            if dims(&probe(&composed)?)!=Some(expected) { return Err("Replacement background changed the output frame size".into()); }
+            final_clip = composed;
+        }
+    }
+    let result = probe(&final_clip)?;
     let actual = seconds(&result).ok_or("Lip-sync output has no duration")?;
     let streams = result["streams"]
         .as_array()
@@ -318,31 +316,19 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     // Only the verified output crosses to the requested destination filesystem.
     let mut publish =
         tempfile::NamedTempFile::new_in(&parent).map_err(|_| "Cannot stage output")?;
-    let mut input = fs::File::open(&clip).map_err(|_| "Cannot read verified output")?;
+    let mut input = fs::File::open(&final_clip).map_err(|_| "Cannot read verified output")?;
     std::io::copy(&mut input, publish.as_file_mut()).map_err(|_| "Cannot stage output")?;
     publish
         .as_file()
         .sync_all()
         .map_err(|_| "Cannot sync output")?;
-    if let Some(bg_dest) = &derived_dest {
-        let mut background_stage = tempfile::NamedTempFile::new_in(&parent).map_err(|_| "Cannot stage derived background")?;
-        let mut source = fs::File::open(&local_background).map_err(|_| "Cannot read derived background")?;
-        std::io::copy(&mut source, background_stage.as_file_mut()).map_err(|_| "Cannot stage derived background")?;
-        background_stage.as_file().sync_all().map_err(|_| "Cannot sync derived background")?;
-        background_stage.persist_noclobber(bg_dest).map_err(|_| "Background already exists or cannot be published")?;
-        if publish.persist_noclobber(&dest).is_err() {
-            // Preserve any pre-existing media; remove only our just-created sidecar.
-            let _ = fs::remove_file(bg_dest);
-            return Err("Output already exists or cannot be published".into());
-        }
-    } else {
-        publish.persist_noclobber(&dest).map_err(|_| "Output already exists or cannot be published")?;
-    }
+    publish.persist_noclobber(&dest).map_err(|_| "Output already exists or cannot be published")?;
     receipt["outputs"][0]["path"] = json!(dest);
     receipt["durationSeconds"] = json!(actual);
     receipt["markcutScene"] = json!(markdown);
     receipt["backgroundLocalOnly"] = json!(background);
-    receipt["backgroundDerived"] = json!(derived);
+    receipt["backgroundDerived"] = json!(false);
+    receipt["preserveShot"] = json!(visual_video);
     receipt["localPreparation"] = preparation;
     Ok(receipt)
 }

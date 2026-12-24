@@ -12,40 +12,20 @@ Run from the folder owning `video.md`; use authorized local media.
 
 ```sh
 neo compute lip-sync assets/portrait.jpg assets/voice.mp3
-neo compute lip-sync assets/person.mp4 assets/voice-video.mp4
-neo compute lip-sync assets/person.mp4 assets/voice-video.mp4 --background assets/shot.mp4
-# Optional explicit destination; otherwise assets/talking-<timestamp>.mp4
-neo compute lip-sync assets/person.mp4 assets/voice-video.mp4 assets/talking.mp4
+neo compute lip-sync assets/portrait.jpg assets/voice.mp3 --background assets/shot.mp4
+neo compute lip-sync assets/portrait.jpg assets/voice.mp3 assets/talking.mp4
 ```
 
-Without permission flags, or with `--dry-run`, the command prepares assets in a
-private temporary workspace and returns a plan without renting/uploading.
-After explicit spend and upload authorization use `--allow-spend --allow-upload`.
-The audio stream (including from video) is normalized to mono 24 kHz WAV; voice
-must be ≤120 seconds. Still visuals become RGB PNG. Video visuals ≤30 seconds
-use local Apple Vision person segmentation and face detection on macOS 12+,
-Python 3 with OpenCV/NumPy, Swift, and FFmpeg/FFprobe. Select a clear single-face
-frame and neutral-matte head-and-shoulders portrait. If no explicit background
-is supplied, remove segmented people from source frames, approximately inpaint
-hidden pixels, and loop/truncate the muted background to the voice duration.
-If too much of the shot is hidden, supply an explicit background instead.
-This is not original-body motion or video-to-video mouth retiming. Inpainted
-pixels, especially behind a large person, are not the true hidden scene.
+For a **video** visual, the command instead uses the frame-preserving
+[video-to-video workload](../lip-sync-video/README.md), retaining the original
+room and motion. It no longer extracts an inset portrait from a video.
 
-Explicit background always overrides source-derived background, and must be a
-local image or a video at least as long as the normalized voice. Backgrounds
-never go to the GPU. Only the portrait PNG and speech WAV are uploaded.
-Default HF L4, 1800 seconds, US$1 advisory budget. Reuse the existing image.
-Dry-run validates inputs and returns a planned output and editable
-`markcutScene`; the actual command atomically writes the verified H.264/AAC
-speaker output and, when derived, a separate muted `*.background.mp4` sidecar.
-Neither file overwrites existing media.
-
-Paste the returned actual `markcutScene` into Markcut. With a background,
-the scene is an editable picture-in-picture layout, not an alpha-keyed render.
-The speaker clip already contains narration: do not add duplicate audio.
-Verify actual rendering and playback and confirm GPU cleanup. Do not claim
-success from a dry-run, provider acceptance, or container readiness.
+The still-portrait shortcut defaults to dry-run, normalizes voice to mono
+24 kHz WAV and visual to RGB PNG, and auto-names the output. On explicit
+spend/upload consent add `--allow-spend --allow-upload`. Optional background
+for the still-portrait workflow is a separate editable Markcut layer; only
+portrait and speech go to the GPU. Paste the actual returned `markcutScene`
+into Markcut, verify output and provider cleanup, and avoid duplicate narration.
 
 ## Advanced: build or direct batch API
 
