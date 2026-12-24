@@ -275,13 +275,12 @@ def main():
                 p.error("A nonbinding inquiry must be 1–500 characters")
             row = {"shop":a.shop,"item_url":a.item_url,"message":msg,"status":"candidate",
                    "channel":"taobao-wangwang","owner_authorization":a.approval_reference}
-            d["partners"].append(row)
-            save(ledger,d)
             h=Helm(a.profile)
             try:
                 frame=h.open(row["item_url"],row["shop"])
                 def before():
-                    row.update(status="contact_attempted",attempted_at=utc());save(ledger,d)
+                    # Recorded only once a send is imminent, so a blocked page stays retryable.
+                    row.update(status="contact_attempted",attempted_at=utc());d["partners"].append(row);save(ledger,d)
                 def after(s):
                     row.update(status="contacted",verified_at=utc(),verification="Exact merchant message visible; editor empty; no visible failure",response_tail=s["responseTail"]);save(ledger,d)
                 send(h,frame,row,before,after)
