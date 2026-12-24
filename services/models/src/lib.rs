@@ -10,6 +10,7 @@ pub mod notifier;
 pub mod orchestrator;
 pub mod orchestrator_client;
 pub mod personal;
+mod personal_claude;
 mod personal_codex;
 pub mod relay_monitor;
 pub mod reply;

@@ -7,7 +7,7 @@ developer, permissions, Skills, escalation text and previous messages are not
 resent to ChatGPT. The latest user message supplies the task; connected Neo
 MCP tools remain available to ChatGPT. Codex tool calls are not forwarded.
 
-## Neo Personal Model API (local Codex development)
+## Neo Personal Model API (local Codex and Claude development)
 
 `POST https://<personal-domain>/neo-model/v1/responses` is **separate** from
 `/v1/responses` (the WebHelm ChatGPT adapter) and from `/orchestrator-chat`.
@@ -25,8 +25,26 @@ Named Codex profiles are applied as **model-routing thread configuration**,
 not a CLI `-p` flag: `codex app-server` does not accept that flag. Only
 model provider, provider definitions, reasoning and service-tier options are
 forwarded. Profile MCP/Skills/approval overrides are deliberately ignored.
-It supports **Responses text only**, both ordinary and `stream:true` SSE,
-plus optional `previous_response_id` to resume the same Codex Thread.
+
+**Claude profiles** use the same endpoint through the user's installed Claude
+Code CLI (`~/.local/bin/claude`, or `NEO_CLAUDE_BIN`):
+
+- `claude/<model>`: the default profile, e.g. `claude/opus` or
+  `claude/claude-sonnet-5-6`. It needs a signed-in CLI, not a settings file.
+- `claude-<name>/<model>`: `~/.claude/<name>.settings.json`, for another API
+  key, gateway or cloud provider. `claude` and `claude-*` are reserved names
+  and never resolve to a Codex profile.
+
+Only `effortLevel`, `apiKeyHelper` and provider `env` entries (`ANTHROPIC_*`,
+`CLAUDE_CODE_USE_*`, `AWS_*`, Vertex) are applied from a Claude profile. Each
+turn runs with `--safe-mode` and no tools, MCP servers, hooks, skills or
+CLAUDE.md. Neo never reads Claude sign-in credentials. A Claude subscription
+sign-in is for the owner's own use; anything serving other users needs an API
+key profile. See Anthropic's
+[credential rules](https://code.claude.com/docs/en/legal-and-compliance).
+
+The endpoint supports **Responses text only**, both ordinary and `stream:true` SSE,
+plus optional `previous_response_id` to resume the same Codex Thread or Claude session.
 Thread mappings remain in memory for one hour and are lost on restart;
 there is no GET/status, Chat Completions, image, tool-calling or external
 model provider management API. Unsupported request parameters fail explicitly.
