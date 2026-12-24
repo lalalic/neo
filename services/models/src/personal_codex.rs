@@ -73,7 +73,8 @@ impl Rpc {
             "-c",
             "project_doc_max_bytes=0",
             "-c",
-            "features.skills=false",
+            // Codex 0.180 rejects unknown keys and removed `features.skills`.
+            "skills.include_instructions=false",
             "app-server",
             "--stdio",
         ]);
