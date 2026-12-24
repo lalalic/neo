@@ -8,44 +8,44 @@ verification only and does not animate the lips.
 
 ## Agent workflow: one command, then Markcut
 
-Run from the folder owning `video.md`. Put authorized portrait and voice assets
-under its `assets/` directory, and pick a new output name.
+Run from the folder owning `video.md`; use authorized local media.
 
 ```sh
-neo compute lip-sync assets/portrait.jpg assets/voice.mp3 assets/talking.mp4 --dry-run
-# If a background image or moving shot is desired:
-neo compute lip-sync assets/portrait.jpg assets/voice.mp3 assets/talking.mp4 \
-  --background assets/shot.mp4 --dry-run
+neo compute lip-sync assets/portrait.jpg assets/voice.mp3
+neo compute lip-sync assets/person.mp4 assets/voice-video.mp4
+neo compute lip-sync assets/person.mp4 assets/voice-video.mp4 --background assets/shot.mp4
+# Optional explicit destination; otherwise assets/talking-<timestamp>.mp4
+neo compute lip-sync assets/person.mp4 assets/voice-video.mp4 assets/talking.mp4
 ```
 
-The command normalizes PNG/JPEG/WebP to RGB PNG and speech to mono 24 kHz PCM WAV
-locally; supports audio up to 120 seconds. Requires ffmpeg/ffprobe. Default:
-HF L4, 1800 seconds, US$1 advisory budget. Optional provider/flavor/budget/deadline
-overrides use the existing Compute contract. Dry-run validates and prepares
-inputs temporarily without renting or uploading; it returns source paths and
-a ready-to-use `markcutScene`. After explicit spend/upload authorization, repeat
-the same command with `--allow-spend --allow-upload` in place of `--dry-run`.
-On success the output is checked for H.264/AAC and comparable duration, written
-atomically without overwriting, and the returned JSON includes the scene.
+Without permission flags, or with `--dry-run`, the command prepares assets in a
+private temporary workspace and returns a plan without renting/uploading.
+After explicit spend and upload authorization use `--allow-spend --allow-upload`.
+The audio stream (including from video) is normalized to mono 24 kHz WAV; voice
+must be ≤120 seconds. Still visuals become RGB PNG. Video visuals ≤30 seconds
+use local Apple Vision person segmentation and face detection on macOS 12+,
+Python 3 with OpenCV/NumPy, Swift, and FFmpeg/FFprobe. Select a clear single-face
+frame and neutral-matte head-and-shoulders portrait. If no explicit background
+is supplied, remove segmented people from source frames, approximately inpaint
+hidden pixels, and loop/truncate the muted background to the voice duration.
+If too much of the shot is hidden, supply an explicit background instead.
+This is not original-body motion or video-to-video mouth retiming. Inpainted
+pixels, especially behind a large person, are not the true hidden scene.
 
-Paste `markcutScene` into the active Markdown; keep the MP4 with the project
-assets. Example (video supplies its existing voice track):
+Explicit background always overrides source-derived background, and must be a
+local image or a video at least as long as the normalized voice. Backgrounds
+never go to the GPU. Only the portrait PNG and speech WAV are uploaded.
+Default HF L4, 1800 seconds, US$1 advisory budget. Reuse the existing image.
+Dry-run validates inputs and returns a planned output and editable
+`markcutScene`; the actual command atomically writes the verified H.264/AAC
+speaker output and, when derived, a separate muted `*.background.mp4` sidecar.
+Neither file overwrites existing media.
 
-```md
-## SpeakingPortrait
-- video src:assets/talking.mp4
-```
-
-Optional `--background` uses a separate local background image or shot video
-with a bottom-right speaking-portrait inset. The background is never uploaded;
-a video background is muted and must be at least the speech duration (prepare an
-intentional loop first if shorter).
-Editable layering stays in Markcut, not baked into the generated MP4. This is
-picture-in-picture, **not** background removal or video-to-video lip retiming.
-Do not add a second copy of the same narration/audio to the scene. Verify and
-render the actual Markdown, inspect real playback and speech, and verify the
-GPU lease ended. Use material you own or have permission to animate. Do not
-claim success from dry-run, job acceptance or container readiness.
+Paste the returned actual `markcutScene` into Markcut. With a background,
+the scene is an editable picture-in-picture layout, not an alpha-keyed render.
+The speaker clip already contains narration: do not add duplicate audio.
+Verify actual rendering and playback and confirm GPU cleanup. Do not claim
+success from a dry-run, provider acceptance, or container readiness.
 
 ## Advanced: build or direct batch API
 

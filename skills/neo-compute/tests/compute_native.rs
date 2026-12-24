@@ -916,3 +916,47 @@ esac"#);
     assert_eq!(fs::read(f.project.join("talking.mp4")).unwrap(), b"keep");
     assert!(!f.home.join("provider-called").exists());
 }
+
+
+#[test]
+fn lip_sync_video_sources_auto_output_and_background_override_are_dry_by_default() {
+    let f = Fixture::new();
+    fs::write(f.temp.path().join("services.json"), r#"{"version":1,"services":{"lip-sync":{"image":"ghcr.io/test-owner/lip:sha-abcdef012345"}}}"#).unwrap();
+    fs::create_dir(f.project.join("assets")).unwrap();
+    for file in ["visual.mp4", "voice.mp4", "override.png"] {
+        fs::write(f.project.join(file), b"fixture").unwrap();
+    }
+    f.fake("ffprobe", r#"for last in "$@"; do :; done
+case "$last" in
+  */background.mp4) echo '{"streams":[{"codec_type":"video"}],"format":{"duration":"3.5"}}';;
+  *.png) echo '{"streams":[{"codec_type":"video"}],"format":{}}';;
+  *.wav) echo '{"streams":[{"codec_type":"audio"}],"format":{"duration":"3.5"}}';;
+  *.mp4) echo '{"streams":[{"codec_type":"video"},{"codec_type":"audio"}],"format":{"duration":"3.5"}}';;
+  *) exit 1;;
+esac"#);
+    f.fake("ffmpeg", r#"for last in "$@"; do :; done; printf normalized > "$last""#);
+    f.fake("python3", r#"printf portrait > "$3"
+derived=false
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "--background" ]; then shift; printf clean > "$1"; derived=true; fi
+  shift
+done
+printf '{"backgroundDerived":%s,"portraitFrame":"000001.jpg","frames":42}\n' "$derived""#);
+    f.fake("hf", r#"touch "$HOME/provider-called"; exit 99"#);
+    let derived = f.json(&["compute", "lip-sync", "visual.mp4", "voice.mp4"]);
+    assert_eq!(derived["mode"], "dry_run");
+    assert_eq!(derived["backgroundDerived"], true);
+    assert_eq!(derived["localPreparation"]["visualVideo"]["backgroundDerived"], true);
+    assert_eq!(derived["inputs"].as_array().unwrap().len(), 2);
+    let scene = derived["markcutScene"].as_str().unwrap();
+    assert!(scene.contains("assets/talking-"));
+    assert!(scene.contains(".background.mp4"));
+    assert!(scene.contains("volume:0"));
+    let explicit = f.json(&["compute", "lip-sync", "visual.mp4", "voice.mp4", "talking.mp4", "--background", "override.png"]);
+    assert_eq!(explicit["backgroundDerived"], false);
+    assert_eq!(explicit["localPreparation"]["visualVideo"]["backgroundDerived"], false);
+    assert!(explicit["markcutScene"].as_str().unwrap().contains("override.png"));
+    assert!(!f.project.join("talking.mp4").exists());
+    assert_eq!(fs::read_dir(f.project.join("assets")).unwrap().count(),0);
+    assert!(!f.home.join("provider-called").exists());
+}
