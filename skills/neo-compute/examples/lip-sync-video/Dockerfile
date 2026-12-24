@@ -11,7 +11,7 @@ WORKDIR /opt/musetalk
 # Pinned inference dependencies. Do not install Gradio or training-only TensorFlow.
 RUN pip install --no-cache-dir numpy==1.23.5 diffusers==0.30.2 accelerate==0.28.0 \
     opencv-python==4.9.0.80 opencv-python-headless==4.9.0.80 soundfile==0.12.1 transformers==4.39.2 huggingface_hub==0.30.2 \
-    librosa==0.11.0 numba==0.60.0 einops==0.8.1 omegaconf gdown requests imageio ffmpeg-python \
+    librosa==0.11.0 numba==0.60.0 einops==0.8.1 omegaconf gdown==7.0.1 requests imageio ffmpeg-python \
     mmengine==0.10.7 albumentations==1.3.1 && \
     pip install --no-cache-dir --no-build-isolation chumpy==0.70 && \
     pip install --no-cache-dir 'mmcv==2.0.1' -f https://download.openmmlab.com/mmcv/dist/cu118/torch2.0/index.html && \
