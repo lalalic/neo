@@ -25,10 +25,10 @@ python3 scripts/taobao-partner.py follow-up --profile PROFILE --shop 'EXACT SHOP
   --message-file /private/followup.txt --allow-contact --approval-reference REF
 python3 scripts/taobao-partner.py mark --shop 'EXACT SHOP NAME' --status quoted --wechat-name '微信备注名'
 ```
-The script writes a fence before clicking send, so a crash leaves `contact_attempted`; run `inspect` to reconcile, never resend. Read replies yourself: "有的" is not a quote. One follow-up per unanswered message; after two silent business days, move on.
+The script writes a fence before clicking send, so a crash leaves `contact_attempted`; run `inspect` to reconcile, never resend. If it reports `needs_user`, Taobao is restricting product pages and lifts that itself after a while: stop, do not reload or switch route. Read replies yourself: "有的" is not a quote. One follow-up per unanswered message; after two silent business days, move on.
 
-Inquiry template (short messages get answered; fill the brackets, add no name, ID or address):
-> 您好，想注册一人有限公司做跨境电商（TikTok Shop），没有自己的注册地址。法人[大陆身份证，目前在国内/海外]。请问：1）能提供可用的注册地址吗，哪个城市？2）注册+地址+记账，第一年和第二年各一共多少钱？3）法人能全程线上办、不到场吗？4）对公账户能协助开吗，法人要不要到场？先咨询，合适就下单，谢谢！
+Inquiry template (short messages get answered). Say nothing about the user: no name, ID type, residence or address. If a vendor needs such a detail to quote, ask the user first:
+> 您好，想注册一人有限公司做跨境电商（TikTok Shop），没有自己的注册地址。请问：1）能提供可用的注册地址吗，哪个城市？2）注册+地址+记账，第一年和第二年各一共多少钱？3）法人能全程线上办、不到场吗？4）对公账户能协助开吗，法人要不要到场？先咨询，合适就下单，谢谢！
 
 Follow up only on what the gate still lists as missing. If the user wants a long-term supply for many customers, say so honestly but never promise volume.
 
