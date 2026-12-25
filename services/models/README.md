@@ -64,6 +64,8 @@ curl -sS "https://<personal-domain>/neo-model/v1/responses" \
 
 The same Personal base URL also accepts the owner-only model alias `neo/dots` at the gateway. It uses preassigned native Dots seats, asynchronous submit/poll/cancel and a separate private result store. It does not start Codex or change the public catalog. See [Dots workspace and Personal Model API](../../docs/dots-and-model-api.md) for the supported contract.
 
+Local tools on the owner node need no bearer: `neo model create < request.json` sends the same body over loopback. See [the local entry](../../docs/dots-and-model-api.md).
+
 For a released product, switch the configured URL and credentials to an
 appropriate production model service such as `https://api.qili2.com/v1`.
 Do not assume the same model aliases or model behavior exist at both providers.

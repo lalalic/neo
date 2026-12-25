@@ -83,6 +83,75 @@ fn proof(path: &Path) -> Result<String, String> {
         Err(e) => Err(e.to_string()),
     }
 }
+/// An owner session with the local Neos service. The key and session stay here.
+#[cfg(unix)]
+pub(crate) struct Owner {
+    agent: ureq::Agent,
+    origin: String,
+    session: String,
+}
+#[cfg(unix)]
+impl Owner {
+    /// The outer error is ours, the inner one is the connection's.
+    pub(crate) fn post(
+        &self,
+        route: &str,
+        body: &Value,
+    ) -> Result<Result<ureq::http::Response<ureq::Body>, ureq::Error>, String> {
+        let body = serde_json::to_vec(body).map_err(|e| e.to_string())?;
+        Ok(self
+            .agent
+            .post(format!("{}{route}", self.origin))
+            .header("origin", &self.origin)
+            .header("authorization", format!("Seat {}", self.session))
+            .header("content-type", "application/json")
+            .header("content-length", body.len().to_string())
+            .send(body.as_slice()))
+    }
+}
+#[cfg(unix)]
+pub(crate) fn connect(dir: &Path, port: u16) -> Result<Owner, String> {
+    let origin = format!("http://127.0.0.1:{port}");
+    let agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .timeout_global(Some(Duration::from_secs(5)))
+        .max_redirects(0)
+        .max_redirects_will_error(true)
+        .http_status_as_error(false)
+        .build()
+        .new_agent();
+    let login_body = serde_json::to_vec(&json!({"key":read_secret(&dir.join("owner.key"))?}))
+        .map_err(|e| e.to_string())?;
+    let mut login = agent
+        .post(format!("{origin}/owner/login"))
+        .header("origin", &origin)
+        .header("content-type", "application/json")
+        .header("content-length", login_body.len().to_string())
+        .send(login_body.as_slice())
+        .map_err(|_| "Could not reach the local Neos service")?;
+    if !login.status().is_success() {
+        return Err(format!(
+            "Neos did not accept the local owner key (HTTP {})",
+            login.status().as_u16()
+        ));
+    }
+    let value: Value = login
+        .body_mut()
+        .with_config()
+        .limit(4096)
+        .read_json()
+        .map_err(|_| "Invalid owner reply")?;
+    let session = value["session"]
+        .as_str()
+        .filter(|x| x.len() == 48 && x.bytes().all(|c| c.is_ascii_hexdigit()))
+        .ok_or("Invalid owner reply")?
+        .to_string();
+    Ok(Owner {
+        agent,
+        origin,
+        session,
+    })
+}
 #[cfg(unix)]
 pub fn run(args: &[String]) -> Result<String, String> {
     use sha2::{Digest, Sha256};
@@ -163,40 +232,7 @@ pub fn run(args: &[String]) -> Result<String, String> {
         .ok()
         .filter(|p| *p >= 1024)
         .ok_or("Invalid loopback port")?;
-    let origin = format!("http://127.0.0.1:{port}");
-    let agent = ureq::Agent::config_builder()
-        .proxy(None)
-        .timeout_global(Some(Duration::from_secs(5)))
-        .max_redirects(0)
-        .max_redirects_will_error(true)
-        .http_status_as_error(false)
-        .build()
-        .new_agent();
-    let login_body = serde_json::to_vec(&json!({"key":read_secret(&dir.join("owner.key"))?}))
-        .map_err(|e| e.to_string())?;
-    let mut login = agent
-        .post(format!("{origin}/owner/login"))
-        .header("origin", &origin)
-        .header("content-type", "application/json")
-        .header("content-length", login_body.len().to_string())
-        .send(login_body.as_slice())
-        .map_err(|_| "Could not reach the local Neos service")?;
-    if !login.status().is_success() {
-        return Err(format!(
-            "Neos did not accept the local owner key (HTTP {})",
-            login.status().as_u16()
-        ));
-    }
-    let value: Value = login
-        .body_mut()
-        .with_config()
-        .limit(4096)
-        .read_json()
-        .map_err(|_| "Invalid owner reply")?;
-    let session = value["session"]
-        .as_str()
-        .filter(|x| x.len() == 48 && x.bytes().all(|c| c.is_ascii_hexdigit()))
-        .ok_or("Invalid owner reply")?;
+    let owner = connect(&dir, port)?;
     let mut command_body = match command {
         "list" => {
             let mut q = json!({"action":"list"});
@@ -274,14 +310,8 @@ pub fn run(args: &[String]) -> Result<String, String> {
         command_body["replaceGeneration"] =
             json!(g.parse::<u64>().map_err(|_| "Invalid generation")?);
     }
-    let body = serde_json::to_vec(&command_body).map_err(|e| e.to_string())?;
-    let mut r = agent
-        .post(format!("{origin}/owner/roster"))
-        .header("origin", &origin)
-        .header("authorization", format!("Seat {session}"))
-        .header("content-type", "application/json")
-        .header("content-length", body.len().to_string())
-        .send(body.as_slice())
+    let mut r = owner
+        .post("/owner/roster", &command_body)?
         .map_err(|_| "Could not reach the local Neos roster")?;
     let status = r.status();
     let mut out: Value = r
