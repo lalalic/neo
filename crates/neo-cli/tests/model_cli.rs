@@ -165,6 +165,49 @@ fn pool_models_use_the_owner_session_and_poll_by_id() {
 }
 
 #[test]
+fn files_go_beside_the_request_to_their_own_route() {
+    let (tmp, _, _) = home();
+    let id = format!("resp_dots_{}", "0f".repeat(24));
+    let (port, seen) = service(vec![
+        (200, json!({"session":"b2".repeat(24)})),
+        (202, json!({"id":id})),
+    ]);
+    let ask = r#"{"model":"neo/dots","input":"draw"}"#;
+    let files = [
+        "create",
+        "--out",
+        "/x/new.png",
+        "--ref",
+        "/x/a.jpg",
+        "--ref",
+        "/x/b.jpg",
+    ];
+    let out = call(tmp.path(), port, 9999, &files, ask);
+    assert!(out.status.success(), "{}", text(&out));
+    seen.recv().unwrap();
+    let create = seen.recv().unwrap();
+    assert!(create.line.starts_with("POST /owner/model-files "));
+    assert_eq!(
+        create.body,
+        json!({"action":"create","body":{"model":"neo/dots","input":"draw"},
+            "files":{"output":"/x/new.png","references":["/x/a.jpg","/x/b.jpg"]}})
+    );
+    // A picture to look at without a file to write, half an option, or a model that writes no files.
+    for (args, body) in [
+        (&["create", "--ref", "/x/a.jpg"][..], ask),
+        (&["create", "--out"][..], ask),
+        (
+            &["create", "--out", "/x/new.png"][..],
+            r#"{"model":"claude/x","input":"a"}"#,
+        ),
+    ] {
+        let out = call(tmp.path(), 9999, 9999, args, body);
+        assert!(!out.status.success(), "{args:?}");
+        assert!(!text(&out).contains("Could not reach"), "{args:?}");
+    }
+}
+
+#[test]
 fn a_rejection_keeps_its_status_and_fails_the_command() {
     let (tmp, _, _) = home();
     let (port, _seen) = service(vec![(

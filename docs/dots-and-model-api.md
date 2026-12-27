@@ -44,6 +44,26 @@ On the owner node, a local program can use the same models without holding a cre
 
 See the [request example and worker wire protocol](../services/personal-seats/live/RESPONSES.md). Do not imply full OpenAI API compatibility, programmatic Dot spawning, gapless uptime, or isolation between unrelated clients.
 
+### Files of a local request
+
+A worker rightly declines to write where only the request text tells it to. A
+program on the owner node names the files beside the text instead:
+
+```sh
+neo model create --out /real/path/new.png --ref /real/path/face.jpg < request.json
+```
+
+The CLI sends them to the owner-session route `/owner/model-files`, which the
+gateway does not serve, so an HTTPS caller cannot use it. The service accepts one
+new `.png` or `.mp4` in an existing folder of the owner and up to eight PNG, JPEG
+or WebP references, recognised by content and at most 30 MB each; links, `..`,
+existing outputs and other file types are refused. The worker then receives
+`job.fileAuthorization` (`outputPath`, `outputMimeType`, `references` with SHA-256,
+`responseId`, `expiresAt`) with guidance that covers those files only. The host's
+own content and tool policies still apply, and the caller must check the file
+itself: a completed response is not evidence of a good picture. The file is a
+hand-over point; a caller that delivers it elsewhere may delete it afterwards.
+
 ## Sprite Studio integration
 
 Studio's authenticated file preparation does not queue model work. The native
@@ -51,7 +71,8 @@ gateway submits an ordinary `neo/dots` Responses body with one absolute-path
 prompt and an idempotency key. Neos vends a trusted per-job reference grant
 only for the matching server-prepared key and exact prompt. The grant is
 internal worker metadata, not a caller parameter or general permission to
-read paths. Ordinary API calls still cannot supply a grant.
+read paths. HTTPS API calls still cannot supply a grant; a program on this node
+names its files as described next.
 
 The worker returns standard JSON text identifying the PNG in its assigned
 private output path. The Studio file handler checks path, dimensions and

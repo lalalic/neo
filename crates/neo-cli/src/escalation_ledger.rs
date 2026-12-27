@@ -217,7 +217,11 @@ fn correlation_valid(s: &str) -> bool {
 pub fn directory() -> Result<PathBuf, String> {
     let path = env::var_os("NEO_ESCALATION_CHALLENGES_DIR")
         .map(PathBuf::from)
-        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_data().join("escalation/challenges"));
+        .unwrap_or(
+            neo_paths::NeoPaths::resolve()?
+                .harness_data()
+                .join("escalation/challenges"),
+        );
     if !path.is_absolute() {
         return Err("NEO_ESCALATION_CHALLENGES_DIR must be an absolute path".into());
     }
@@ -239,8 +243,13 @@ pub fn begin(
 }
 
 pub(crate) fn begin_with_provenance(
-    handoff: &str, cwd: &Path, correlation: Option<&str>, dir: &Path,
-    now: &str, attempt: &str, provenance: Option<&Value>,
+    handoff: &str,
+    cwd: &Path,
+    correlation: Option<&str>,
+    dir: &Path,
+    now: &str,
+    attempt: &str,
+    provenance: Option<&Value>,
 ) -> Result<Token, String> {
     if provenance.is_some_and(|p| !crate::escalation_provenance::valid(p)) {
         return Err("Invalid Escalation provenance".into());
@@ -287,8 +296,10 @@ pub(crate) fn begin_with_provenance(
         {
             return Err("Existing Challenge identity or handoff has been altered".into());
         }
-        (existing["handoff"].as_str().unwrap_or_default().to_string(),
-         existing["cwd"].as_str().unwrap_or_default().to_string())
+        (
+            existing["handoff"].as_str().unwrap_or_default().to_string(),
+            existing["cwd"].as_str().unwrap_or_default().to_string(),
+        )
     };
     let mut started =
         json!({"version":1,"challenge_id":id,"attempt_id":attempt,"event":"started","at":now});
@@ -474,7 +485,10 @@ pub fn finish(
         event["experience_id"] = json!(id);
     }
     let started = read_private(&folder.join(format!("{}.started.json", token.attempt_id)))?;
-    if let Some(provenance) = started.get("provenance").filter(|p| crate::escalation_provenance::valid(p)) {
+    if let Some(provenance) = started
+        .get("provenance")
+        .filter(|p| crate::escalation_provenance::valid(p))
+    {
         event["provenance"] = provenance.clone();
     }
     let path = folder.join(format!("{}.finished.json", token.attempt_id));

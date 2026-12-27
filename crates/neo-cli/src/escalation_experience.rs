@@ -289,14 +289,20 @@ fn is_sanitized(value: &Value, max: usize) -> bool {
 // Versioned automatic Cases are deduplicated per provenance; preserve the
 // original hash contract for old and owner-taught records.
 fn case_id(record: &Value) -> Result<String, String> {
-    let mut parts = vec![record["scenario"]["key"].clone(), record["outcome"].clone(), record["strategy"]["key"].clone()];
+    let mut parts = vec![
+        record["scenario"]["key"].clone(),
+        record["outcome"].clone(),
+        record["strategy"]["key"].clone(),
+    ];
     if let Some(provenance) = record.get("provenance") {
         if !crate::escalation_provenance::valid(provenance) {
             return Err("Invalid Experience provenance".into());
         }
         parts.push(provenance.clone());
     }
-    Ok(sha(&serde_json::to_string(&parts).map_err(|e| e.to_string())?))
+    Ok(sha(
+        &serde_json::to_string(&parts).map_err(|e| e.to_string())?
+    ))
 }
 pub(crate) fn attach_provenance(record: &mut Value, provenance: &Value) -> Result<(), String> {
     record["provenance"] = provenance.clone();
@@ -466,7 +472,11 @@ pub fn store(record: &Value, dir: &Path) -> Result<Value, String> {
 pub fn directory() -> Result<PathBuf, String> {
     let path = env::var_os("NEO_ESCALATION_CASES_DIR")
         .map(PathBuf::from)
-        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_data().join("escalation/cases"));
+        .unwrap_or(
+            neo_paths::NeoPaths::resolve()?
+                .harness_data()
+                .join("escalation/cases"),
+        );
     if !path.is_absolute() {
         return Err("NEO_ESCALATION_CASES_DIR must be an absolute local path".into());
     }

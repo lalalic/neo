@@ -225,6 +225,7 @@ impl Backend {
                     | "/owner/api-prompt"
                     | "/owner/mobile-thread"
                     | "/owner/model"
+                    | "/owner/model-files"
                     | "/owner/sprite-concepts"
                     | "/private/tool"
             )
@@ -339,13 +340,15 @@ impl Backend {
                     Err(error) => convert(Err(error)),
                 }
             }
+            // Not on the gateway: only a program of this macOS user reaches it.
+            #[cfg(unix)]
+            "/owner/model-files" => match api::model_request_with_files(&mut self.db, &body, now) {
+                Ok(pair) => pair,
+                Err(error) => convert(Err(error)),
+            },
             "/private/tool" => {
                 let a = &body["arguments"];
-                if native
-                    && a["seatId"]
-                        .as_str()
-                        .is_some_and(crate::roster::is_alias)
-                {
+                if native && a["seatId"].as_str().is_some_and(crate::roster::is_alias) {
                     return convert(crate::roster::first(&mut self.db, &body["name"], a, now));
                 }
                 match lifecycle::tool_control(&mut self.db, &body["name"], a, now) {

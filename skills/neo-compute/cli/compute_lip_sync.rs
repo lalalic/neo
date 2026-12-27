@@ -69,7 +69,8 @@ fn seconds(info: &Value) -> Option<f64> {
 fn restore_video_voice(video: &Path, wav: &Path, output: &Path) -> Result<(), String> {
     let info = probe(video)?;
     let duration = seconds(&probe(wav)?).ok_or("Missing normalized voice duration")?;
-    let vd = info["streams"].as_array()
+    let vd = info["streams"]
+        .as_array()
         .and_then(|a| a.iter().find(|v| v["codec_type"] == "video"))
         .and_then(|v| v["duration"].as_str())
         .and_then(|v| v.parse::<f64>().ok())
@@ -83,22 +84,44 @@ fn restore_video_voice(video: &Path, wav: &Path, output: &Path) -> Result<(), St
     let target_frames = (duration * 25.0 - 1e-6).ceil() as u32;
     let target_duration = format!("{:.8}", target_frames as f64 / 25.0);
     let pad_frames = ((target_frames as f64 / 25.0 - vd) * 25.0 - 1e-6)
-        .ceil().max(0.0) as u32;
+        .ceil()
+        .max(0.0) as u32;
     let filter = format!("tpad=stop_mode=clone:stop={pad_frames}");
     let mut args = vec![
-        "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-        "-i", text_path(video)?, "-i", text_path(wav)?,
-        "-map", "0:v:0", "-map", "1:a:0",
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        text_path(video)?,
+        "-i",
+        text_path(wav)?,
+        "-map",
+        "0:v:0",
+        "-map",
+        "1:a:0",
     ];
     if (vd - target_frames as f64 / 25.0).abs() < 0.001 {
         args.extend(["-c:v", "copy"]);
     } else {
-        args.extend(["-vf", &filter, "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p"]);
+        args.extend([
+            "-vf", &filter, "-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p",
+        ]);
     }
-    args.extend(["-t", &target_duration, "-c:a", "aac", "-movflags", "+faststart", text_path(output)?]);
+    args.extend([
+        "-t",
+        &target_duration,
+        "-c:a",
+        "aac",
+        "-movflags",
+        "+faststart",
+        text_path(output)?,
+    ]);
     capture("ffmpeg", &args, None, Duration::from_secs(90))?;
     let final_info = probe(output)?;
-    let ad = final_info["streams"].as_array()
+    let ad = final_info["streams"]
+        .as_array()
         .and_then(|a| a.iter().find(|v| v["codec_type"] == "audio"))
         .and_then(|a| a["duration"].as_str())
         .and_then(|v| v.parse::<f64>().ok())
@@ -188,9 +211,15 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         absolute(out)?
     } else {
         let stamp = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH).map_err(|_| "Invalid system time")?.as_millis();
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_err(|_| "Invalid system time")?
+            .as_millis();
         let name = format!("talking-{stamp}.mp4");
-        let dir = if Path::new("assets").is_dir() { "assets" } else { "." };
+        let dir = if Path::new("assets").is_dir() {
+            "assets"
+        } else {
+            "."
+        };
         absolute(&format!("{dir}/{name}"))?
     };
     if dest.extension().and_then(|v| v.to_str()) != Some("mp4") {
@@ -220,7 +249,15 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         .map_err(|_| "Cannot resolve Markcut directory")?
         .canonicalize()
         .map_err(|_| "Cannot resolve Markcut directory")?;
-    let markdown = match scene(&root, &dest, if visual_video { None } else { background.as_deref() }) {
+    let markdown = match scene(
+        &root,
+        &dest,
+        if visual_video {
+            None
+        } else {
+            background.as_deref()
+        },
+    ) {
         Ok(s) => Some(s),
         Err(e) if background.is_some() => return Err(e),
         Err(_) => None,
@@ -232,56 +269,118 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         .prefix(".neo-lipsync-")
         .tempdir()
         .map_err(|_| "Cannot create private lip-sync workspace")?;
-    let visual_name = if visual_video { "visual.mp4" } else { "portrait.png" };
+    let visual_name = if visual_video {
+        "visual.mp4"
+    } else {
+        "portrait.png"
+    };
     let prepared = temp.path().join(visual_name);
     let wav = temp.path().join("speech.wav");
     let clip = temp.path().join("result.mp4");
     let ff = |args: &[&str]| capture("ffmpeg", args, None, Duration::from_secs(90)).map(|_| ());
     // The second input may be a video; only its first audio stream is normalized.
     ff(&[
-        "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-        "-i", text_path(&audio)?, "-map", "0:a:0", "-ac", "1",
-        "-ar", "24000", "-c:a", "pcm_s16le", text_path(&wav)?,
+        "-nostdin",
+        "-v",
+        "error",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        text_path(&audio)?,
+        "-map",
+        "0:a:0",
+        "-ac",
+        "1",
+        "-ar",
+        "24000",
+        "-c:a",
+        "pcm_s16le",
+        text_path(&wav)?,
     ])?;
     let normalized_duration = seconds(&probe(&wav)?)
         .filter(|v| *v <= 120.)
         .ok_or("Normalized speech exceeds 120 seconds")?;
     if let Some(bg) = &background {
-        if !visual_video && !still(bg) && seconds(&probe(bg)?).is_none_or(|d| d + 0.04 < normalized_duration) {
+        if !visual_video
+            && !still(bg)
+            && seconds(&probe(bg)?).is_none_or(|d| d + 0.04 < normalized_duration)
+        {
             return Err("Background shot is shorter than speech; use a longer shot or prepare an intentional loop locally".into());
         }
     }
-    let mut preparation = json!({"speech":"PCM WAV mono 24kHz", "durationSeconds":normalized_duration});
+    let mut preparation =
+        json!({"speech":"PCM WAV mono 24kHz", "durationSeconds":normalized_duration});
     if visual_video {
         ff(&[
-            "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-            "-i", text_path(&portrait)?, "-map", "0:v:0", "-an",
-            "-vf", "fps=25,scale=trunc(iw/2)*2:trunc(ih/2)*2",
-            "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-i",
+            text_path(&portrait)?,
+            "-map",
+            "0:v:0",
+            "-an",
+            "-vf",
+            "fps=25,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            "-crf",
+            "18",
             text_path(&prepared)?,
         ])?;
         preparation["visualVideo"] = json!({"preserveShot":true,"sourceMotion":"forward/reverse reuse","backgroundReplacement":background.is_some()});
         if background.is_some() {
-            capture("python3", &["-c","import cv2,numpy"], None, Duration::from_secs(15))?;
+            capture(
+                "python3",
+                &["-c", "import cv2,numpy"],
+                None,
+                Duration::from_secs(15),
+            )?;
             capture("swift", &["--version"], None, Duration::from_secs(15))?;
         }
     } else {
         ff(&[
-            "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
-            "-i", text_path(&portrait)?, "-map", "0:v:0", "-frames:v", "1",
-            "-vf", "scale='min(2048,iw)':'min(2048,ih)':force_original_aspect_ratio=decrease",
-            "-c:v", "png", "-pix_fmt", "rgb24", "-f", "image2", text_path(&prepared)?,
+            "-nostdin",
+            "-v",
+            "error",
+            "-protocol_whitelist",
+            "file,pipe",
+            "-i",
+            text_path(&portrait)?,
+            "-map",
+            "0:v:0",
+            "-frames:v",
+            "1",
+            "-vf",
+            "scale='min(2048,iw)':'min(2048,ih)':force_original_aspect_ratio=decrease",
+            "-c:v",
+            "png",
+            "-pix_fmt",
+            "rgb24",
+            "-f",
+            "image2",
+            text_path(&prepared)?,
         ])?;
         preparation["portrait"] = json!("PNG RGB, max 2048px");
     }
     for p in [&prepared, &wav] {
-        let n = fs::metadata(p).map_err(|_| "Normalized input missing")?.len();
-        if n == 0 || n > 64*1024*1024 {
+        let n = fs::metadata(p)
+            .map_err(|_| "Normalized input missing")?
+            .len();
+        if n == 0 || n > 64 * 1024 * 1024 {
             return Err("Normalized inputs must be nonempty and ≤64 MiB".into());
         }
     }
     let mut argv = vec![
-        if visual_video { "lip-sync-video".into() } else { "lip-sync".into() },
+        if visual_video {
+            "lip-sync-video".into()
+        } else {
+            "lip-sync".into()
+        },
         "--input".into(),
         format!("{visual_name}={}", text_path(&prepared)?),
         "--input".into(),
@@ -327,8 +426,11 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     let result = probe(&clip)?;
     let mut final_clip = clip.clone();
     if visual_video {
-        let dims = |value: &Value| -> Option<(u64,u64)> {
-            let v = value["streams"].as_array()?.iter().find(|v|v["codec_type"]=="video")?;
+        let dims = |value: &Value| -> Option<(u64, u64)> {
+            let v = value["streams"]
+                .as_array()?
+                .iter()
+                .find(|v| v["codec_type"] == "video")?;
             Some((v["width"].as_u64()?, v["height"].as_u64()?))
         };
         let expected = dims(&probe(&prepared)?).ok_or("Cannot determine source frame size")?;
@@ -339,10 +441,31 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
             let helper = temp.path().join("replace_background.py");
             let mask = temp.path().join("person_mask.swift");
             let composed = temp.path().join("composed.mp4");
-            fs::write(&helper, include_str!("../examples/lip-sync-video/replace_background.py")).map_err(|_|"Cannot stage background compositor")?;
-            fs::write(&mask, include_str!("../examples/lip-sync/person_mask.swift")).map_err(|_|"Cannot stage person segmentation")?;
-            capture("python3", &[text_path(&helper)?, text_path(&clip)?, text_path(bg)?, text_path(&composed)?, text_path(&mask)?], None, Duration::from_secs(900))?;
-            if dims(&probe(&composed)?)!=Some(expected) { return Err("Replacement background changed the output frame size".into()); }
+            fs::write(
+                &helper,
+                include_str!("../examples/lip-sync-video/replace_background.py"),
+            )
+            .map_err(|_| "Cannot stage background compositor")?;
+            fs::write(
+                &mask,
+                include_str!("../examples/lip-sync/person_mask.swift"),
+            )
+            .map_err(|_| "Cannot stage person segmentation")?;
+            capture(
+                "python3",
+                &[
+                    text_path(&helper)?,
+                    text_path(&clip)?,
+                    text_path(bg)?,
+                    text_path(&composed)?,
+                    text_path(&mask)?,
+                ],
+                None,
+                Duration::from_secs(900),
+            )?;
+            if dims(&probe(&composed)?) != Some(expected) {
+                return Err("Replacement background changed the output frame size".into());
+            }
             final_clip = composed;
         }
     }
@@ -361,7 +484,10 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
             .iter()
             .any(|s| s["codec_type"] == kind && s["codec_name"] == name)
     };
-    if !codec("video", "h264") || !codec("audio", "aac") || (actual - normalized_duration).abs() > 0.25 {
+    if !codec("video", "h264")
+        || !codec("audio", "aac")
+        || (actual - normalized_duration).abs() > 0.25
+    {
         return Err(
             "Lip-sync result lacks expected H.264/AAC streams or matching speech duration".into(),
         );
@@ -375,7 +501,9 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         .as_file()
         .sync_all()
         .map_err(|_| "Cannot sync output")?;
-    publish.persist_noclobber(&dest).map_err(|_| "Output already exists or cannot be published")?;
+    publish
+        .persist_noclobber(&dest)
+        .map_err(|_| "Output already exists or cannot be published")?;
     receipt["outputs"][0]["path"] = json!(dest);
     receipt["durationSeconds"] = json!(actual);
     receipt["markcutScene"] = json!(markdown);
@@ -385,7 +513,6 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     receipt["localPreparation"] = preparation;
     Ok(receipt)
 }
-
 
 #[cfg(test)]
 mod tests {

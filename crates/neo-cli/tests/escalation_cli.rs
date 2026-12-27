@@ -173,7 +173,11 @@ fn native_cli_external_local_model_executes_one_synthetic_shell_tool_and_records
     let f = Fixture::new();
     let skill = f.temp.path().join(".agents/skills/webhelm/SKILL.md");
     fs::create_dir_all(skill.parent().unwrap()).unwrap();
-    fs::write(&skill, "---\nname: webhelm\ndescription: Browser fixture\n---\nPRIVATE_FIXTURE_HELPER_CONTENT").unwrap();
+    fs::write(
+        &skill,
+        "---\nname: webhelm\ndescription: Browser fixture\n---\nPRIVATE_FIXTURE_HELPER_CONTENT",
+    )
+    .unwrap();
     let tool = reply(
         json!({"content":null,"tool_calls":[{"id":"c1","type":"function",
    "function":{"name":"shell","arguments":"{\"command\":\"echo fixture-marker confirmed\"}"}}]}),
@@ -195,7 +199,10 @@ fn native_cli_external_local_model_executes_one_synthetic_shell_tool_and_records
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 2);
     let system = requests[0]["messages"][0]["content"].as_str().unwrap();
-    assert!(system.contains(&format!("cat -- '{}'", skill.canonicalize().unwrap().display())));
+    assert!(system.contains(&format!(
+        "cat -- '{}'",
+        skill.canonicalize().unwrap().display()
+    )));
     assert!(!system.contains("PRIVATE_FIXTURE_HELPER_CONTENT"));
     assert!(!system.contains("neo skill list"));
     assert_eq!(requests[0]["tool_choice"], "auto");

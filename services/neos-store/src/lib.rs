@@ -5,6 +5,8 @@ pub mod catalog;
 pub mod hosts;
 pub mod http;
 pub mod lifecycle;
+#[cfg(unix)]
+mod model_files;
 mod roster;
 mod runtime;
 #[cfg(unix)]
@@ -1069,5 +1071,65 @@ mod studio_tests {
             "cancelled"
         );
         assert!(restarted.status(&mut db, response_id, at).is_err());
+    }
+    #[test]
+    fn files_of_a_local_request_reach_only_the_worker_of_that_request() {
+        let home = tempfile::tempdir().unwrap();
+        let folder = home.path().canonicalize().unwrap();
+        fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+        let (id, run, at) = ("a".repeat(48), "b".repeat(48), 1_000_000);
+        let fixture = json!({"version":2,"seats":[
+            {"id":id,"source":"dot-worker","slot":1,"generation":1,"mode":"api","state":"waiting",
+             "api":{"runId":run,"heartbeat":at},"run":{"id":run,"worker":"/root/fixture1"}, "messages":[]}]});
+        let file = folder.join("neos.db");
+        import(
+            &Snapshot::from_bytes(&serde_json::to_vec(&fixture).unwrap()).unwrap(),
+            &file,
+        )
+        .unwrap();
+        let mut db = Connection::open(file).unwrap();
+        let face = folder.join("face.png");
+        fs::write(&face, png(480)).unwrap();
+        let ask = |out: &str| {
+            json!({"action":"create","key":"one","body":{"model":"neo/dots","input":"draw"},
+            "files":{"output":folder.join(out),"references":[face]}})
+        };
+        let create = |db: &mut Connection, a: &Value| api::model_request_with_files(db, a, at);
+        assert!(create(&mut db, &ask("run.sh")).is_err());
+        let (code, first) = create(&mut db, &ask("new.png")).unwrap();
+        assert_eq!(code, 202);
+        assert_eq!(
+            create(&mut db, &ask("new.png")).unwrap().1["id"],
+            first["id"]
+        );
+        // The same key cannot move the request to another file.
+        assert!(create(&mut db, &ask("other.png")).is_err());
+        // A Responses payload cannot carry the scope itself, and `files` means nothing on the ordinary route.
+        let mut forged = ask("new.png");
+        forged["key"] = "two".into();
+        let (_, plain) = api::model_request(&mut db, &forged, at).unwrap();
+        forged["body"]["fileAuthorization"] = json!({"outputPath":"/x.png"});
+        assert!(api::model_request(&mut db, &forged, at).is_err());
+
+        // Studio's own sweep leaves these requests alone.
+        let mut studio = studio::Studio::new(&folder).unwrap();
+        studio.reap(&mut db, at).unwrap();
+        let poll = json!({"requestId":"p","seatId":id,"runId":run,"action":"api-poll"});
+        let job = studio.poll(&mut db, &poll, at).unwrap();
+        let scope = &job["job"]["fileAuthorization"];
+        assert_eq!(job["job"]["responseId"], first["id"]);
+        assert_eq!(scope["responseId"], first["id"]);
+        assert_eq!(scope["outputPath"], json!(folder.join("new.png")));
+        assert_eq!(scope["references"][0]["path"], json!(face));
+        assert!(job["guidance"]
+            .as_str()
+            .unwrap()
+            .contains("job.fileAuthorization"));
+        let report = json!({"requestId":"r","seatId":id,"runId":run,"api":{"kind":"completed","text":"done",
+            "leaseId":job["job"]["leaseId"],"responseId":first["id"]}});
+        studio.report(&mut db, &report, at).unwrap();
+        let next = studio.poll(&mut db, &poll, at).unwrap();
+        assert_eq!(next["job"]["responseId"], plain["id"]);
+        assert!(next["job"].get("fileAuthorization").is_none());
     }
 }

@@ -10,7 +10,11 @@ use std::{
 };
 
 fn private_root(env_var: &str, category: &str) -> Result<PathBuf, String> {
-    let raw = env::var_os(env_var).map(PathBuf::from).unwrap_or(neo_paths::NeoPaths::resolve()?.harness_data().join(format!("escalation/{category}")));
+    let raw = env::var_os(env_var).map(PathBuf::from).unwrap_or(
+        neo_paths::NeoPaths::resolve()?
+            .harness_data()
+            .join(format!("escalation/{category}")),
+    );
     if !raw.is_absolute() {
         return Err(format!("{env_var} must be an absolute path"));
     }
@@ -58,7 +62,9 @@ fn limit_filter(options: &[String]) -> Result<(usize, String), String> {
     let mut search = String::new();
     let mut limit = 30_usize;
     if !options.len().is_multiple_of(2) {
-        return Err("usage: neo escalation cases|challenges|failures [--search TEXT] [--limit N]".into());
+        return Err(
+            "usage: neo escalation cases|challenges|failures [--search TEXT] [--limit N]".into(),
+        );
     }
     for fields in options.as_chunks::<2>().0 {
         match fields[0].as_str() {
@@ -70,7 +76,8 @@ fn limit_filter(options: &[String]) -> Result<(usize, String), String> {
             }
             _ => {
                 return Err(
-                    "usage: neo escalation cases|challenges|failures [--search TEXT] [--limit N]".into(),
+                    "usage: neo escalation cases|challenges|failures [--search TEXT] [--limit N]"
+                        .into(),
                 )
             }
         }
@@ -260,14 +267,23 @@ fn failures(limit: usize, query: &str) -> Result<Value, String> {
 pub(crate) fn failure_rows(history: &Value, limit: usize, query: &str) -> Value {
     let mut rows = Vec::new();
     for challenge in history.as_array().into_iter().flatten() {
-        let Some(events) = challenge["attempts"].as_array() else { continue };
-        for event in events.iter().filter(|v| v["event"] == "finished" && v["outcome"] == "failed") {
-            let started = events.iter().find(|v| v["event"] == "started" && v["attempt_id"] == event["attempt_id"]);
-            let request = started.map(|start| json!({
-                "handoff": start.get("handoff").unwrap_or(&challenge["handoff"]),
-                "cwd": start.get("cwd").unwrap_or(&challenge["cwd"]),
-                "correlation_id": challenge["correlation_id"],
-            }));
+        let Some(events) = challenge["attempts"].as_array() else {
+            continue;
+        };
+        for event in events
+            .iter()
+            .filter(|v| v["event"] == "finished" && v["outcome"] == "failed")
+        {
+            let started = events
+                .iter()
+                .find(|v| v["event"] == "started" && v["attempt_id"] == event["attempt_id"]);
+            let request = started.map(|start| {
+                json!({
+                    "handoff": start.get("handoff").unwrap_or(&challenge["handoff"]),
+                    "cwd": start.get("cwd").unwrap_or(&challenge["cwd"]),
+                    "correlation_id": challenge["correlation_id"],
+                })
+            });
             let mut row = event.clone();
             row["raw_input"] = json!(request);
             if let Some(start) = started {
@@ -278,8 +294,12 @@ pub(crate) fn failure_rows(history: &Value, limit: usize, query: &str) -> Value 
             }
         }
     }
-    rows.sort_by(|a, b| b["at"].as_str().cmp(&a["at"].as_str())
-        .then_with(|| a["attempt_id"].as_str().cmp(&b["attempt_id"].as_str())));
+    rows.sort_by(|a, b| {
+        b["at"]
+            .as_str()
+            .cmp(&a["at"].as_str())
+            .then_with(|| a["attempt_id"].as_str().cmp(&b["attempt_id"].as_str()))
+    });
     rows.truncate(limit);
     json!(rows)
 }

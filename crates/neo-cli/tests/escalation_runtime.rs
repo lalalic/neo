@@ -152,7 +152,10 @@ fn native_esc_run_durably_records_verified_tool_result_and_sanitized_case_withou
     assert_eq!(finished["provenance"], experience["provenance"]);
     assert_eq!(start["provenance"]["engine"], "external");
     assert_eq!(start["provenance"]["model_id"], "unknown");
-    assert_eq!(start["provenance"]["model_identity_source"], "external_unverified");
+    assert_eq!(
+        start["provenance"]["model_identity_source"],
+        "external_unverified"
+    );
 
     assert!(!experience.to_string().contains("SYNTHETIC-SECRET-633"));
     assert!(!experience.to_string().contains("printf marker"));
@@ -265,12 +268,14 @@ fn missing_working_directory_preserves_raw_input_and_classifies_failure() {
     let mut f = Fixture::new();
     f.request.cwd = f.request.cwd.join("missing");
     f.request.handoff = "Goal: exact raw request\n\n  retain whitespace\n".into();
-    let result = escalation_runtime::execute_with(
-        &f.request, Ok(f.config.clone()), &f.paths,
-        |_, _, _| panic!("no model or tools should run on preflight failure"),
-    );
+    let result =
+        escalation_runtime::execute_with(&f.request, Ok(f.config.clone()), &f.paths, |_, _, _| {
+            panic!("no model or tools should run on preflight failure")
+        });
     assert!(result.is_err());
-    let raw: Value = serde_json::from_slice(&fs::read(f.challenge_folder().join("challenge.json")).unwrap()).unwrap();
+    let raw: Value =
+        serde_json::from_slice(&fs::read(f.challenge_folder().join("challenge.json")).unwrap())
+            .unwrap();
     assert_eq!(raw["handoff"], f.request.handoff);
     assert_eq!(raw["cwd"], f.request.cwd.to_string_lossy().as_ref());
     let finished = f.entry("finished.json");
@@ -286,7 +291,9 @@ fn missing_working_directory_preserves_raw_input_and_classifies_failure() {
 fn failed_runtime_case_keeps_observed_tool_counts_without_raw_tool_data() {
     let f = Fixture::new();
     let result = escalation_runtime::execute_with(
-        &f.request, Ok(f.config.clone()), &f.paths,
+        &f.request,
+        Ok(f.config.clone()),
+        &f.paths,
         |_, _, progress| {
             progress.tool("webhelm", false);
             progress.tool("shell", true);
@@ -298,7 +305,10 @@ fn failed_runtime_case_keeps_observed_tool_counts_without_raw_tool_data() {
     assert_eq!(case["observation"]["calls"], 2);
     assert_eq!(case["observation"]["failures"], 1);
     assert_eq!(case["scenario"]["symptom"], "agent budget exhausted");
-    assert_eq!(case["strategy"]["failure_reason"], "Runtime error class: agent budget exhausted");
+    assert_eq!(
+        case["strategy"]["failure_reason"],
+        "Runtime error class: agent budget exhausted"
+    );
 }
 
 #[test]
@@ -308,14 +318,21 @@ fn automatic_cases_distinguish_configured_model_versions() {
         let mut config = f.config.clone();
         config.engine = "llama".into();
         config.model = model.into();
-        let result = escalation_runtime::execute_with(&f.request, Ok(config), &f.paths,
-            |_, _, _| Err("Local agent reached the maximum tool-calling turns".into()));
+        let result =
+            escalation_runtime::execute_with(&f.request, Ok(config), &f.paths, |_, _, _| {
+                Err("Local agent reached the maximum tool-calling turns".into())
+            });
         assert!(result.is_err());
     }
-    let cases = fs::read_dir(&f.paths.experience_dir).unwrap().map(|e| {
-        serde_json::from_slice::<Value>(&fs::read(e.unwrap().path()).unwrap()).unwrap()
-    }).collect::<Vec<_>>();
+    let cases = fs::read_dir(&f.paths.experience_dir)
+        .unwrap()
+        .map(|e| serde_json::from_slice::<Value>(&fs::read(e.unwrap().path()).unwrap()).unwrap())
+        .collect::<Vec<_>>();
     assert_eq!(cases.len(), 2);
-    assert!(cases.iter().any(|c| c["provenance"]["model_id"] == "fixture/Qwen-4B:Q4_K_M"));
-    assert!(cases.iter().any(|c| c["provenance"]["model_id"] == "fixture/Qwen-4B:Q8_0"));
+    assert!(cases
+        .iter()
+        .any(|c| c["provenance"]["model_id"] == "fixture/Qwen-4B:Q4_K_M"));
+    assert!(cases
+        .iter()
+        .any(|c| c["provenance"]["model_id"] == "fixture/Qwen-4B:Q8_0"));
 }

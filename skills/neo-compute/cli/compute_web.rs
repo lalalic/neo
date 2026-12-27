@@ -14,12 +14,20 @@ use std::{
 pub(crate) fn web_root() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_WEB_DIR")
         .map(PathBuf::from)
-        .unwrap_or(neo_paths::NeoPaths::resolve()?.service_config().join("compute/web")))
+        .unwrap_or(
+            neo_paths::NeoPaths::resolve()?
+                .service_config()
+                .join("compute/web"),
+        ))
 }
 pub(crate) fn sessions_root() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_WEB_SESSIONS")
         .map(PathBuf::from)
-        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_state().join("compute/web")))
+        .unwrap_or(
+            neo_paths::NeoPaths::resolve()?
+                .harness_state()
+                .join("compute/web"),
+        ))
 }
 pub(crate) fn validate(name: &str) -> Result<&str, String> {
     if !Regex::new("^[a-z][a-z0-9-]{0,63}$").unwrap().is_match(name) {

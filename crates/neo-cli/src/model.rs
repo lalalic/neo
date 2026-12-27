@@ -16,13 +16,15 @@ use std::{
 };
 
 const HELP: &str = "Usage:
-  neo model create [--key IDEMPOTENCY_KEY] < request.json
+  neo model create [--key IDEMPOTENCY_KEY] [--out NEW_FILE [--ref PICTURE]...] < request.json
   neo model get RESPONSE_ID
   neo model cancel RESPONSE_ID
 
   request.json is a Responses body: {\"model\":\"claude/claude-sonnet-5-6\",\"input\":\"...\"}
   claude/MODEL, claude-NAME/MODEL and Codex PROFILE/MODEL return the finished response.
   neo/HOSTs (neo/dots, neo/muses, neo/duets) return an ID; poll it with get.
+    --out names the one new .png or .mp4 the worker may write, --ref (up to 8) the pictures it may look at.
+    Use absolute real paths; the service checks them and tells the worker, so the text cannot widen them.
   cosyvoice/MODEL speaks: {\"model\":\"cosyvoice/cosyvoice-v3-flash\",\"input\":\"...\",\"voice\":\"longanyang\",\"output_path\":\"/new/file.mp3\"}
     through this user's signed-in Bailian CLI (bl); optional \"rate\" 0.5 to 2.
   Prints the response JSON. A rejected request prints {\"error\":{\"message\",\"status\"}} and exits 1.
@@ -114,14 +116,14 @@ fn finish(
 }
 
 #[cfg(unix)]
-fn seats(command: &Value) -> Result<(Value, bool), String> {
+fn seats(route: &str, command: &Value) -> Result<(Value, bool), String> {
     let state = match std::env::var_os("NEO_NEOS_STATE") {
         Some(v) => PathBuf::from(v),
         None => PathBuf::from(std::env::var_os("HOME").ok_or("HOME is not configured")?)
             .join(".neo/data/app/dots"),
     };
     let owner = crate::neos::connect(&state, port("NEO_NEOS_PORT", 8982)?)?;
-    finish(owner.post("/owner/model", command)?, "Neos")
+    finish(owner.post(route, command)?, "Neos")
 }
 
 #[cfg(unix)]
@@ -226,11 +228,20 @@ pub fn run(args: &[String], input: &mut dyn Read) -> Result<(String, i32), Strin
     let (value, accepted) = match words.as_slice() {
         [] | ["--help"] | ["-h"] => return Ok((HELP.into(), 0)),
         ["create", rest @ ..] => {
-            let key = match rest {
-                [] => None,
-                ["--key", key] => Some(*key),
-                _ => return Err(HELP.into()),
-            };
+            let (mut key, mut out, mut refs) = (None, None, Vec::new());
+            let mut rest: &[&str] = rest;
+            while let [name, value, more @ ..] = rest {
+                match *name {
+                    "--key" if key.is_none() => key = Some(*value),
+                    "--out" if out.is_none() => out = Some(*value),
+                    "--ref" => refs.push(*value),
+                    _ => return Err(HELP.into()),
+                }
+                rest = more;
+            }
+            if !rest.is_empty() || (out.is_none() && !refs.is_empty()) {
+                return Err(HELP.into());
+            }
             let mut text = String::new();
             input
                 .take(MAX_REQUEST + 1)
@@ -247,10 +258,15 @@ pub fn run(args: &[String], input: &mut dyn Read) -> Result<(String, i32), Strin
                 if let Some(key) = key {
                     command["key"] = json!(key);
                 }
-                seats(&command)?
+                if let Some(out) = out {
+                    command["files"] = json!({"output":out,"references":refs});
+                    seats("/owner/model-files", &command)?
+                } else {
+                    seats("/owner/model", &command)?
+                }
             } else {
-                if key.is_some() {
-                    return Err("--key applies to neo/HOSTs models only".into());
+                if key.is_some() || out.is_some() {
+                    return Err("--key, --out and --ref apply to neo/HOSTs models only".into());
                 }
                 match model.strip_prefix("cosyvoice/") {
                     Some(name) => speech(name, &body)?,
@@ -259,7 +275,7 @@ pub fn run(args: &[String], input: &mut dyn Read) -> Result<(String, i32), Strin
             }
         }
         [action @ ("get" | "cancel"), id] if is_response(id) => {
-            seats(&json!({"action":action,"id":id}))?
+            seats("/owner/model", &json!({"action":action,"id":id}))?
         }
         _ => return Err(HELP.into()),
     };

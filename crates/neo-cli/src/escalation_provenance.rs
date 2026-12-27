@@ -1,7 +1,7 @@
 //! Version identifiers for local Escalation records. No endpoint, private
 //! model path, credentials or model response content is retained here.
 use crate::escalation_contract::Config;
-use serde_json::{Value, json};
+use serde_json::{json, Value};
 use std::{fs, path::Path};
 
 fn revision_valid(s: &str) -> bool {

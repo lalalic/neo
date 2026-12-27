@@ -21,7 +21,9 @@ A 202 acknowledges queue admission, not completion. Poll
 `GET /neo-model/v1/responses/{id}`; cancel with
 `POST /neo-model/v1/responses/{id}/cancel` (no body). Request and response
 payloads remain text-only. This endpoint does not accept tool declarations,
-tool schemas, binary attachments, permissions or streaming. Continue from a
+tool schemas, binary attachments, permissions or streaming. (A program on the
+owner node can name one output file and reference pictures with
+`neo model create --out/--ref`; the job then carries `fileAuthorization`.) Continue from a
 finished response or answer its question using `previous_response_id` and new
 user text. A
 question is returned as `status: incomplete` with a Dots-specific

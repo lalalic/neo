@@ -355,7 +355,12 @@ fn unexpected_oauth_refresh_revocation_failure_must_not_release_access_token() {
             _ => panic!("unexpected"),
         }
     };
-    let denied = mcp_token::issue_with("https://my.neo.qili2.com", "trusted", "Test", &mut responder);
+    let denied = mcp_token::issue_with(
+        "https://my.neo.qili2.com",
+        "trusted",
+        "Test",
+        &mut responder,
+    );
     assert!(denied.is_err());
     assert!(denied.unwrap_err().contains("refresh token"));
 }
