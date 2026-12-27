@@ -23,6 +23,8 @@ const HELP: &str = "Usage:
   request.json is a Responses body: {\"model\":\"claude/claude-sonnet-5-6\",\"input\":\"...\"}
   claude/MODEL, claude-NAME/MODEL and Codex PROFILE/MODEL return the finished response.
   neo/HOSTs (neo/dots, neo/muses, neo/duets) return an ID; poll it with get.
+  cosyvoice/MODEL speaks: {\"model\":\"cosyvoice/cosyvoice-v3-flash\",\"input\":\"...\",\"voice\":\"longanyang\",\"output_path\":\"/new/file.mp3\"}
+    through this user's signed-in Bailian CLI (bl); optional \"rate\" 0.5 to 2.
   Prints the response JSON. A rejected request prints {\"error\":{\"message\",\"status\"}} and exits 1.
   For this macOS user on the owner node only; no token is needed or shown.";
 
@@ -157,6 +159,67 @@ fn direct(body: &Value) -> Result<(Value, bool), String> {
     )
 }
 
+/// Speech through the owner's own Bailian CLI, which keeps its own sign-in. The
+/// file is written where the caller asked, and only when nothing is there yet.
+#[cfg(unix)]
+fn speech(model: &str, body: &Value) -> Result<(Value, bool), String> {
+    let word = |s: &str| {
+        (1..=64).contains(&s.len())
+            && s.as_bytes()[0].is_ascii_alphanumeric()
+            && s.bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    };
+    let input = body["input"].as_str().unwrap_or("").trim();
+    if input.is_empty() || input.chars().count() > 2000 {
+        return Err("cosyvoice needs input text of 1 to 2000 characters".into());
+    }
+    let voice = body["voice"].as_str().unwrap_or("");
+    if !word(model) || !model.starts_with("cosyvoice-") || !word(voice) {
+        return Err("cosyvoice needs a cosyvoice- model and a voice".into());
+    }
+    let rate = match &body["rate"] {
+        Value::Null => 1.0,
+        v => v
+            .as_f64()
+            .filter(|r| (0.5..=2.0).contains(r))
+            .ok_or("rate must be 0.5 to 2")?,
+    };
+    let output = PathBuf::from(body["output_path"].as_str().unwrap_or(""));
+    let kind = output.extension().and_then(|e| e.to_str()).unwrap_or("");
+    if !output.is_absolute() || !matches!(kind, "mp3" | "wav") {
+        return Err("output_path must be an absolute .mp3 or .wav path".into());
+    }
+    if output.symlink_metadata().is_ok() {
+        return Err("output_path exists already".into());
+    }
+    let program = std::env::var_os("NEO_BL_BIN").unwrap_or_else(|| "bl".into());
+    let done = std::process::Command::new(program)
+        .args(["speech", "synthesize", "--quiet", "--timeout", "120"])
+        .args(["--model", model, "--voice", voice, "--format", kind])
+        .arg("--rate")
+        .arg(rate.to_string())
+        // One argument, so text that starts with a dash is not an option.
+        .arg(format!("--text={input}"))
+        .arg("--out")
+        .arg(&output)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .map_err(|_| "The Bailian CLI (bl) is not installed on this node")?;
+    let written = output.metadata().map(|m| m.is_file() && m.len() > 0);
+    if !done.status.success() || !matches!(written, Ok(true)) {
+        // Its own messages can carry signed links, so only the exit is reported.
+        let code = done.status.code().unwrap_or(-1);
+        let message = format!("bl speech synthesize did not write the file (exit {code})");
+        return Ok((json!({"error":{"message":message,"status":502}}), false));
+    }
+    let text = json!({ "output_path": output }).to_string();
+    Ok((
+        json!({"object":"response","status":"completed","model":format!("cosyvoice/{model}"),
+            "output":[{"type":"message","role":"assistant","content":[{"type":"output_text","text":text}]}]}),
+        true,
+    ))
+}
+
 #[cfg(unix)]
 pub fn run(args: &[String], input: &mut dyn Read) -> Result<(String, i32), String> {
     let words: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -189,7 +252,10 @@ pub fn run(args: &[String], input: &mut dyn Read) -> Result<(String, i32), Strin
                 if key.is_some() {
                     return Err("--key applies to neo/HOSTs models only".into());
                 }
-                direct(&body)?
+                match model.strip_prefix("cosyvoice/") {
+                    Some(name) => speech(name, &body)?,
+                    None => direct(&body)?,
+                }
             }
         }
         [action @ ("get" | "cancel"), id] if is_response(id) => {

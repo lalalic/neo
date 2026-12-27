@@ -207,3 +207,65 @@ fn unsafe_or_malformed_calls_stop_before_any_connection() {
     let out = call(tmp.path(), 9999, 9999, &["create"], body);
     assert!(text(&out).contains("owner-private"), "{}", text(&out));
 }
+
+#[test]
+fn cosyvoice_speaks_through_the_signed_in_bailian_cli() {
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let bl = home.join("bl");
+    // A stand-in that notes its arguments and writes what follows --out.
+    fs::write(
+        &bl,
+        "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$HOME/args\"\necho 'https://signed.example/secret'\nfor a; do last=$a; done\ncase \"$*\" in *fail*) exit 3;; esac\nprintf sound > \"$last\"\n",
+    )
+    .unwrap();
+    fs::set_permissions(&bl, fs::Permissions::from_mode(0o700)).unwrap();
+    let say = |body: Value| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_neo-rs"))
+            .args(["model", "create"])
+            .env("HOME", home)
+            .env("NEO_BL_BIN", &bl)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(body.to_string().as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let file = home.join("a.mp3");
+    let ask = json!({"model":"cosyvoice/cosyvoice-v3-flash","input":"--out is text","voice":"longanyang","rate":0.9,"output_path":file});
+    let out = say(ask.clone());
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("completed") && !text.contains("signed.example"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "sound");
+    let args = fs::read_to_string(home.join("args")).unwrap();
+    assert!(args.contains("--text=--out is text\n") && args.contains("--rate\n0.9\n"));
+    // Nothing is overwritten, and what the CLI cannot do is reported as an error.
+    assert!(!say(ask.clone()).status.success());
+    let mut bad = ask.clone();
+    bad["output_path"] = json!(home.join("b.mp3"));
+    bad["input"] = json!("fail");
+    let out = say(bad);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(!String::from_utf8(out.stdout)
+        .unwrap()
+        .contains("signed.example"));
+    for (key, value) in [
+        ("voice", json!("--x")),
+        ("output_path", json!("c.mp3")),
+        ("rate", json!(9)),
+        ("model", json!("cosyvoice/other")),
+    ] {
+        let mut bad = ask.clone();
+        bad["output_path"] = json!(home.join("c.mp3"));
+        bad[key] = value;
+        assert!(!say(bad).status.success(), "{key}");
+    }
+}
