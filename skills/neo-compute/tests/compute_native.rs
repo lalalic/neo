@@ -917,6 +917,7 @@ esac"#);
     assert!(!f.home.join("provider-called").exists());
 }
 
+
 #[test]
 fn lip_sync_video_sources_auto_output_and_background_override_are_dry_by_default() {
     let f = Fixture::new();
@@ -933,10 +934,7 @@ case "$last" in
   *.mp4) echo '{"streams":[{"codec_type":"video"},{"codec_type":"audio"}],"format":{"duration":"3.5"}}';;
   *) exit 1;;
 esac"#);
-    f.fake(
-        "ffmpeg",
-        r#"for last in "$@"; do :; done; printf normalized > "$last""#,
-    );
+    f.fake("ffmpeg", r#"for last in "$@"; do :; done; printf normalized > "$last""#);
     f.fake("python3", "exit 0");
     f.fake("swift", "exit 0");
     f.fake("hf", r#"touch "$HOME/provider-called"; exit 99"#);
@@ -953,45 +951,19 @@ esac"#);
     assert!(scene.contains("assets/talking-"));
     assert!(!scene.contains("background.mp4"));
     assert!(!scene.contains("isBackground"));
-    let explicit = f.json(&[
-        "compute",
-        "lip-sync",
-        "visual.mp4",
-        "voice.mp4",
-        "talking.mp4",
-        "--background",
-        "override.png",
-    ]);
+    let explicit = f.json(&["compute", "lip-sync", "visual.mp4", "voice.mp4", "talking.mp4", "--background", "override.png"]);
     assert_eq!(explicit["service"], "lip-sync-video");
-    assert_eq!(
-        explicit["localPreparation"]["visualVideo"]["backgroundReplacement"],
-        true
-    );
+    assert_eq!(explicit["localPreparation"]["visualVideo"]["backgroundReplacement"], true);
     assert_eq!(explicit["inputs"].as_array().unwrap().len(), 2);
-    assert!(!explicit["markcutScene"]
-        .as_str()
-        .unwrap()
-        .contains("override.png"));
-    assert!(explicit["backgroundLocalOnly"]
-        .as_str()
-        .unwrap()
-        .ends_with("override.png"));
+    assert!(!explicit["markcutScene"].as_str().unwrap().contains("override.png"));
+    assert!(explicit["backgroundLocalOnly"].as_str().unwrap().ends_with("override.png"));
     assert!(!f.project.join("talking.mp4").exists());
-    assert_eq!(fs::read_dir(f.project.join("assets")).unwrap().count(), 0);
+    assert_eq!(fs::read_dir(f.project.join("assets")).unwrap().count(),0);
     assert!(!f.home.join("provider-called").exists());
     // An unavailable video engine must not silently rent the still-portrait service.
     fs::write(f.temp.path().join("services.json"), r#"{"version":1,"services":{"lip-sync":{"image":"ghcr.io/test-owner/lip:sha-abcdef012345"}}}"#).unwrap();
-    let missing = f.run(&[
-        "compute",
-        "lip-sync",
-        "visual.mp4",
-        "voice.mp4",
-        "--allow-spend",
-        "--allow-upload",
-    ]);
+    let missing = f.run(&["compute", "lip-sync", "visual.mp4", "voice.mp4", "--allow-spend", "--allow-upload"]);
     assert!(!missing.status.success());
-    assert!(
-        String::from_utf8_lossy(&missing.stderr).contains("Unknown Compute service lip-sync-video")
-    );
+    assert!(String::from_utf8_lossy(&missing.stderr).contains("Unknown Compute service lip-sync-video"));
     assert!(!f.home.join("provider-called").exists());
 }

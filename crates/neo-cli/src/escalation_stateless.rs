@@ -40,11 +40,7 @@ fn jsonl(events: &[Value]) -> Result<String, String> {
         .collect::<Result<Vec<_>, _>>()
         .map(|v| v.join("\n"))
 }
-fn terminal(
-    content: &str,
-    events: &mut Vec<Value>,
-    runtime_notification: bool,
-) -> Result<String, String> {
+fn terminal(content: &str, events: &mut Vec<Value>, runtime_notification: bool) -> Result<String, String> {
     events.push(json!({"type":"result","exit_code":0,"text":content}));
     let mut encoded = jsonl(events)?;
     let (mut parsed, _) = escalation_contract::parse_session(&encoded)?;
@@ -52,9 +48,9 @@ fn terminal(
         // Notification is not an LLM-generated result in the default policy.
         // Ignore even malformed model notification metadata; still validate
         // the human action, evidence, and original outcome.
-        parsed["notification"] = Value::Null;
-        events.last_mut().ok_or("Missing terminal event")?["text"] = json!(parsed.to_string());
-        encoded = jsonl(events)?;
+        parsed["notification"]=Value::Null;
+        events.last_mut().ok_or("Missing terminal event")?["text"]=json!(parsed.to_string());
+        encoded=jsonl(events)?;
     }
     escalation_contract::normalize(&parsed).map_err(|err| {
         if err != "Invalid local notification report" {
@@ -202,11 +198,7 @@ where
             .cloned()
             .unwrap_or_default();
         if calls.is_empty() {
-            return terminal(
-                response["content"].as_str().unwrap_or(""),
-                &mut events,
-                req.runtime_notification,
-            );
+            return terminal(response["content"].as_str().unwrap_or(""), &mut events, req.runtime_notification);
         }
         let batch = calls.into_iter().take(4).collect::<Vec<_>>();
         messages.push(json!({"role":"assistant","content":response.get("content").cloned().unwrap_or(Value::Null),

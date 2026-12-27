@@ -594,8 +594,7 @@ fn device_path(origin: &str, file: Option<&str>, node: Option<&str>) -> Result<P
         None => origin.into(),
     };
     let digest = URL_SAFE_NO_PAD.encode(Sha256::digest(key.as_bytes()));
-    Ok(neo_paths::NeoPaths::resolve()?
-        .harness_data()
+    Ok(neo_paths::NeoPaths::resolve()?.harness_data()
         .join("oauth")
         .join(format!("{digest}.json")))
 }
@@ -734,11 +733,7 @@ where
 fn operator_token() -> Result<String, String> {
     let path = env::var_os("NEO_MCP_OPERATOR_TOKEN_FILE")
         .map(PathBuf::from)
-        .unwrap_or(
-            neo_paths::NeoPaths::resolve()?
-                .app_data()
-                .join("core-token"),
-        );
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.app_data().join("core-token"));
     fs::read_to_string(path)
         .map(|text| text.trim().to_string())
         .map_err(|_| "Cannot read trusted Neo operator credential file".into())

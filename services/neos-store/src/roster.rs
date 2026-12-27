@@ -92,11 +92,8 @@ fn list(db: &Connection, a: &Value, at: i64) -> Result<Value> {
     }
     let mut seats = std::collections::BTreeMap::new();
     for s in seat_rows(db)? {
-        let Some(key) = slot_alias(db, &s)? else {
-            continue;
-        };
-        let (d, _) =
-            hosts::split_alias(&key).ok_or(WorkerError::Reject(500, "Invalid saved slot"))?;
+        let Some(key) = slot_alias(db, &s)? else { continue };
+        let (d, _) = hosts::split_alias(&key).ok_or(WorkerError::Reject(500, "Invalid saved slot"))?;
         if provider.is_some_and(|p| p != d) || seats.contains_key(&key) {
             continue;
         }
@@ -140,10 +137,8 @@ fn list(db: &Connection, a: &Value, at: i64) -> Result<Value> {
         targets.insert(p.into(), json!(target(db, p)?));
         model_api.insert(p.into(), json!(false));
     }
-    Ok(
-        json!({"ok":true,"targets":targets,"modelApi":model_api,"maxSlotCount":MAX,
-        "unownedLegacySeats":hosts::unowned_legacy(db)?,"seats":seats.values().collect::<Vec<_>>()}),
-    )
+    Ok(json!({"ok":true,"targets":targets,"modelApi":model_api,"maxSlotCount":MAX,
+        "unownedLegacySeats":hosts::unowned_legacy(db)?,"seats":seats.values().collect::<Vec<_>>()}))
 }
 fn lifecycle_action(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     if !shape(
@@ -216,7 +211,8 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
                 .as_str()
                 .filter(|d| hosts::valid_name(d))
                 .ok_or(WorkerError::Reject(422, "Invalid host name"))?;
-            hosts::register(db, d, false)?.ok_or(WorkerError::Reject(409, "No free host band"))?;
+            hosts::register(db, d, false)?
+                .ok_or(WorkerError::Reject(409, "No free host band"))?;
             let count = a["count"]
                 .as_i64()
                 .filter(|n| (1..=MAX).contains(n))
@@ -238,19 +234,13 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
             let adopt = a["adoptLegacy"] == true;
             let h = hosts::register(db, d, adopt)?.ok_or(WorkerError::Reject(
                 409,
-                if adopt {
-                    "No unowned legacy seats for this host to adopt"
-                } else {
-                    "No free host band"
-                },
+                if adopt { "No unowned legacy seats for this host to adopt" } else { "No free host band" },
             ))?;
             if let Some(on) = a["modelApi"].as_bool() {
                 hosts::set_model_api(db, d, on)?;
             }
             let h = hosts::get(db, d)?.unwrap_or(h);
-            return Ok(
-                json!({"ok":true,"provider":h.domain,"modelApi":h.model_api,"legacy":h.band==0}),
-            );
+            return Ok(json!({"ok":true,"provider":h.domain,"modelApi":h.model_api,"legacy":h.band==0}));
         }
         Some("bind") => {}
         _ => return reject(422, "Unknown roster command"),
@@ -263,8 +253,7 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
         return reject(422, "Invalid binding fields");
     }
     let key = a["seatId"].as_str().unwrap_or("");
-    let (d, _) =
-        hosts::split_alias(key).ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
+    let (d, _) = hosts::split_alias(key).ok_or(WorkerError::Reject(422, "Invalid provider seat"))?;
     let worker = a["workerId"]
         .as_str()
         .filter(|x| hosts::valid_worker(x))
@@ -272,8 +261,7 @@ pub fn operator(db: &mut Connection, a: &Value, at: i64) -> Result<Value> {
     let digest = hex(&a["proofDigest"], 64)
         .ok_or(WorkerError::Reject(422, "Invalid assignment proof digest"))?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    let host =
-        hosts::register(&tx, d, false)?.ok_or(WorkerError::Reject(409, "No free host band"))?;
+    let host = hosts::register(&tx, d, false)?.ok_or(WorkerError::Reject(409, "No free host band"))?;
     let slot = host.slot(hosts::split_alias(key).map_or(0, |(_, n)| n));
     let old: Option<(String, String, i64, i64, Option<String>)> = tx
         .query_row(

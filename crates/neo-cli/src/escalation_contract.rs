@@ -94,8 +94,7 @@ pub fn prepare(args: &[String], default_policy: Option<&Path>) -> Result<Request
     Ok(Request {
         handoff,
         on_needs_user: policy,
-        runtime_notification: !opts.contains_key("--on-needs-user-file")
-            && default_policy.is_none(),
+        runtime_notification: !opts.contains_key("--on-needs-user-file") && default_policy.is_none(),
         cwd,
         correlation_id,
     })

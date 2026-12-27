@@ -228,15 +228,9 @@ fn rust_creates_one_bound_run_that_node_reuses_without_new_job() {
     let bind: Value =
         serde_json::from_slice(&fs::read(f.run.join(".neo-project-run.json")).unwrap()).unwrap();
     assert_eq!(bind["repository"], "sample");
-    assert_eq!(
-        bind["reviewTarget"],
-        f.run.canonicalize().unwrap().to_string_lossy().as_ref()
-    );
+    assert_eq!(bind["reviewTarget"], f.run.canonicalize().unwrap().to_string_lossy().as_ref());
     assert_eq!(bind["initialHeadSha"], before);
-    assert_eq!(
-        f.state()["jobs"]["101"]["projectRun"]["reviewTarget"],
-        bind["reviewTarget"]
-    );
+    assert_eq!(f.state()["jobs"]["101"]["projectRun"]["reviewTarget"], bind["reviewTarget"]);
     #[cfg(unix)]
     assert_eq!(
         fs::metadata(f.run.join("source-reference.json"))
@@ -320,10 +314,7 @@ fn run_review_target_rejects_parent_and_legacy_resume() {
     assert!(String::from_utf8_lossy(&tampered.stderr).contains("Run-local Final Review target"));
     binding["reviewTarget"] = json!(f.run.canonicalize().unwrap());
     put(&binding_path, &serde_json::to_string(&binding).unwrap());
-    state["jobs"]["101"]
-        .as_object_mut()
-        .unwrap()
-        .remove("projectRun");
+    state["jobs"]["101"].as_object_mut().unwrap().remove("projectRun");
     put(&state_path, &serde_json::to_string(&state).unwrap());
     let legacy = f.run();
     assert!(!legacy.status.success());
@@ -1134,37 +1125,22 @@ fn project_run_passes_all_soft_routing_preferences_before_activation() {
 
 #[test]
 fn no_review_unversioned_run_omits_optional_git_target_without_using_parent() {
-    let f = Fixture::new();
-    put(
-        &f.workspace.join("sample/project.run.json"),
-        r#"{"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"reviewEnabled":false}"#,
-    );
-    let args = [
-        "--project",
-        "sample",
-        "--path",
-        f.run.to_str().unwrap(),
-        "--no-review",
-    ];
-    let created = f.assert_success(&f.call(&args));
-    assert_eq!(created["status"], "ACTIVE");
+    let f=Fixture::new();
+    put(&f.workspace.join("sample/project.run.json"),
+        r#"{"schemaVersion":1,"input":{"type":"path","path":{"base":"runs","datedRunDirectory":true}},"reviewEnabled":false}"#);
+    let args=["--project","sample","--path",f.run.to_str().unwrap(),"--no-review"];
+    let created=f.assert_success(&f.call(&args));
+    assert_eq!(created["status"],"ACTIVE");
     assert!(!f.run.join(".git").exists());
-    let state = f.state();
-    let flags = state["create_args"].as_array().unwrap();
-    assert!(!flags.iter().any(|v| v == "--coordinator-review-target"));
-    assert!(!flags.iter().any(|v| v == "--coordinator-initial-head-sha"));
-    let binding: Value =
-        serde_json::from_slice(&fs::read(f.run.join(".neo-project-run.json")).unwrap()).unwrap();
+    let state=f.state();
+    let flags=state["create_args"].as_array().unwrap();
+    assert!(!flags.iter().any(|v|v=="--coordinator-review-target"));
+    assert!(!flags.iter().any(|v|v=="--coordinator-initial-head-sha"));
+    let binding:Value=serde_json::from_slice(&fs::read(f.run.join(".neo-project-run.json")).unwrap()).unwrap();
     assert!(binding.get("reviewTarget").is_none());
     assert!(binding.get("initialHeadSha").is_none());
     assert!(state["jobs"]["101"]["projectRun"]["reviewTarget"].is_null());
-    assert_eq!(f.assert_success(&f.call(&args))["jobId"], created["jobId"]);
-    let attempted = f.call(&[
-        "--project",
-        "sample",
-        "--path",
-        f.run.to_str().unwrap(),
-        "--review",
-    ]);
+    assert_eq!(f.assert_success(&f.call(&args))["jobId"],created["jobId"]);
+    let attempted=f.call(&["--project","sample","--path",f.run.to_str().unwrap(),"--review"]);
     assert!(!attempted.status.success());
 }

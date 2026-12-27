@@ -479,7 +479,8 @@ pub fn renew(conn: &mut Connection, a: &Value, id: &Value, at: i64) -> Result<Va
     let rid = req(a)?;
     let checkpoint = text(&a["checkpoint"], 8192, "A bounded checkpoint is required")?;
     let worker = text(&a["workerId"], 240, "Invalid replacement worker")?;
-    if !crate::hosts::valid_worker(worker) || a["workerId"] == a["previousWorkerId"] {
+    if !crate::hosts::valid_worker(worker) || a["workerId"] == a["previousWorkerId"]
+    {
         return bad(422, "A distinct native worker ID is required");
     }
     let signature = fingerprint(a)?;

@@ -183,62 +183,23 @@ fn failed_attempt_view_joins_exact_retry_input_and_omits_successes() {
     let retry_input = "Goal: second synthetic request\n\n  精确原文\n";
     let failed = json!({"status":"failed","summary":"fixture failed"});
     let first = ledger::begin(
-        first_input,
-        Path::new("/tmp/first"),
-        Some("fixture/input"),
-        &f.challenges,
-        "2026-12-01T00:00:00.000Z",
-        "11111111-1111-1111-1111-111111111111",
-    )
-    .unwrap();
-    ledger::finish(
-        &first,
-        &failed,
-        "result_parsing",
-        Some("Invalid local notification report"),
-        "2026-12-01T00:01:00.000Z",
-        None,
-        None,
-    )
-    .unwrap();
+        first_input, Path::new("/tmp/first"), Some("fixture/input"),
+        &f.challenges, "2026-12-01T00:00:00.000Z", "11111111-1111-1111-1111-111111111111",
+    ).unwrap();
+    ledger::finish(&first, &failed, "result_parsing", Some("Invalid local notification report"),
+        "2026-12-01T00:01:00.000Z", None, None).unwrap();
     let second = ledger::begin(
-        retry_input,
-        Path::new("/tmp/second"),
-        Some("fixture/input"),
-        &f.challenges,
-        "2026-12-01T00:02:00.000Z",
-        "22222222-2222-2222-2222-222222222222",
-    )
-    .unwrap();
-    ledger::finish(
-        &second,
-        &failed,
-        "agent_execution",
-        Some("Local agent reached the maximum tool-calling turns"),
-        "2026-12-01T00:03:00.000Z",
-        None,
-        None,
-    )
-    .unwrap();
+        retry_input, Path::new("/tmp/second"), Some("fixture/input"),
+        &f.challenges, "2026-12-01T00:02:00.000Z", "22222222-2222-2222-2222-222222222222",
+    ).unwrap();
+    ledger::finish(&second, &failed, "agent_execution", Some("Local agent reached the maximum tool-calling turns"),
+        "2026-12-01T00:03:00.000Z", None, None).unwrap();
     let third = ledger::begin(
-        first_input,
-        Path::new("/tmp/first"),
-        Some("fixture/input"),
-        &f.challenges,
-        "2026-12-01T00:04:00.000Z",
-        "33333333-3333-3333-3333-333333333333",
-    )
-    .unwrap();
-    ledger::finish(
-        &third,
-        &json!({"status":"resolved","evidence":["fixture"]}),
-        "completed",
-        None,
-        "2026-12-01T00:05:00.000Z",
-        None,
-        None,
-    )
-    .unwrap();
+        first_input, Path::new("/tmp/first"), Some("fixture/input"),
+        &f.challenges, "2026-12-01T00:04:00.000Z", "33333333-3333-3333-3333-333333333333",
+    ).unwrap();
+    ledger::finish(&third, &json!({"status":"resolved","evidence":["fixture"]}),
+        "completed", None, "2026-12-01T00:05:00.000Z", None, None).unwrap();
     let response = f.invoke(&["failures"]);
     assert!(response.status.success(), "{:?}", response.stderr);
     let rows: Value = serde_json::from_slice(&response.stdout).unwrap();
@@ -251,14 +212,7 @@ fn failed_attempt_view_joins_exact_retry_input_and_omits_successes() {
     assert_eq!(rows[1]["failure"]["code"], "invalid_notification_report");
     let filtered = f.invoke(&["failures", "--search", "精确原文"]);
     assert!(filtered.status.success());
-    assert_eq!(
-        serde_json::from_slice::<Value>(&filtered.stdout)
-            .unwrap()
-            .as_array()
-            .unwrap()
-            .len(),
-        1
-    );
+    assert_eq!(serde_json::from_slice::<Value>(&filtered.stdout).unwrap().as_array().unwrap().len(), 1);
 }
 
 #[cfg(unix)]
@@ -268,50 +222,19 @@ fn local_html_report_is_private_and_raw_input_is_opt_in_and_escaped() {
     let f = Fixture::new();
     f.seed();
     let raw = "PRIVATE_RAW_FIXTURE\n<script>alert(1)</script>\n  & exact whitespace\n";
-    let token = ledger::begin(
-        raw,
-        Path::new("/tmp/private"),
-        None,
-        &f.challenges,
-        "2026-12-08T00:00:00.000Z",
-        "44444444-4444-4444-4444-444444444444",
-    )
-    .unwrap();
-    ledger::finish(
-        &token,
-        &json!({"status":"failed"}),
-        "result_parsing",
-        Some("Invalid local notification report"),
-        "2026-12-08T00:01:00.000Z",
-        None,
-        None,
-    )
-    .unwrap();
+    let token = ledger::begin(raw, Path::new("/tmp/private"), None, &f.challenges,
+        "2026-12-08T00:00:00.000Z", "44444444-4444-4444-4444-444444444444").unwrap();
+    ledger::finish(&token, &json!({"status":"failed"}), "result_parsing",
+        Some("Invalid local notification report"), "2026-12-08T00:01:00.000Z", None, None).unwrap();
     for include_raw in [false, true] {
         let mut args = vec!["report", "--no-open"];
-        if include_raw {
-            args.push("--include-raw");
-        }
+        if include_raw { args.push("--include-raw"); }
         let out = f.invoke(&args);
-        assert!(
-            out.status.success(),
-            "{}",
-            String::from_utf8_lossy(&out.stderr)
-        );
+        assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
         let path = PathBuf::from(String::from_utf8(out.stdout).unwrap().trim());
         assert!(path.starts_with(f.challenges.parent().unwrap().join("reports")));
-        assert_eq!(
-            fs::metadata(&path).unwrap().permissions().mode() & 0o777,
-            0o600
-        );
-        assert_eq!(
-            fs::metadata(path.parent().unwrap())
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o700
-        );
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        assert_eq!(fs::metadata(path.parent().unwrap()).unwrap().permissions().mode() & 0o777, 0o700);
         let html = fs::read_to_string(path).unwrap();
         assert!(html.contains("Content-Security-Policy"));
         assert!(html.contains("invalid_notification_report"));
@@ -324,5 +247,5 @@ fn local_html_report_is_private_and_raw_input_is_opt_in_and_escaped() {
             assert!(!html.contains("&lt;script&gt;alert(1)"));
         }
     }
-    assert!(!f.invoke(&["report", "--invalid"]).status.success());
+    assert!(!f.invoke(&["report","--invalid"]).status.success());
 }

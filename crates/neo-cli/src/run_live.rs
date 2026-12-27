@@ -306,27 +306,20 @@ fn bound(
     {
         return Err("existing Relay Job repository or projectRoot does not match this independent Git repository".into());
     }
-    let saved = files
-        .saved
-        .as_ref()
-        .ok_or("Run review binding is unavailable")?;
+    let saved = files.saved.as_ref().ok_or("Run review binding is unavailable")?;
     let target = run.to_str().ok_or("invalid Run path")?;
     if job_object["reviewEnabled"] != prepared.review_enabled {
         return Err("Bound Run Final Review policy differs from the saved Job".into());
     }
-    let no_git_binding = !prepared.review_enabled
-        && !run.join(".git").exists()
+    let no_git_binding = !prepared.review_enabled && !run.join(".git").exists()
         && saved.get("reviewTarget").is_none()
         && saved.get("initialHeadSha").is_none()
         && job_object["projectRun"]["reviewTarget"].is_null()
         && job_object["projectRun"]["initialHeadSha"].is_null();
-    if !no_git_binding
-        && (saved["reviewTarget"] != target
-            || saved["initialHeadSha"]
-                .as_str()
-                .is_none_or(|sha| sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()))
-            || job_object["projectRun"]["reviewTarget"] != saved["reviewTarget"]
-            || job_object["projectRun"]["initialHeadSha"] != saved["initialHeadSha"])
+    if !no_git_binding && (saved["reviewTarget"] != target
+        || saved["initialHeadSha"].as_str().is_none_or(|sha| sha.len() != 40 || !sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        || job_object["projectRun"]["reviewTarget"] != saved["reviewTarget"]
+        || job_object["projectRun"]["initialHeadSha"] != saved["initialHeadSha"])
     {
         return Err("bound Run lacks a matching durable Run-local Final Review target".into());
     }
@@ -565,9 +558,7 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         );
     }
     let run_str = run.to_str().ok_or("invalid Run path")?;
-    let created_job = relay(&relay_args(&[
-        "job", "show", "--repo", project, "--id", &job_id,
-    ]))?;
+    let created_job = relay(&relay_args(&["job", "show", "--repo", project, "--id", &job_id]))?;
     let valid_binding = if let Some(sha) = initial_head_sha.as_deref() {
         created_job["projectRun"]["reviewTarget"] == run_str
             && created_job["projectRun"]["initialHeadSha"] == sha
@@ -588,7 +579,7 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
         job_id: &job_id,
         task_id,
         repository: project,
-        review_target: initial_head_sha.as_deref().map(|_| run_str),
+        review_target: initial_head_sha.as_deref().map(|_|run_str),
         initial_head_sha: initial_head_sha.as_deref(),
         evidence: files.evidence.to_str().ok_or("invalid Run evidence")?,
         objective: files.objective.to_str().ok_or("invalid Run objective")?,

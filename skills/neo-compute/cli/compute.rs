@@ -48,20 +48,12 @@ pub(crate) fn home() -> Result<PathBuf, String> {
 pub(crate) fn registry() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_REGISTRY_FILE")
         .map(PathBuf::from)
-        .unwrap_or(
-            neo_paths::NeoPaths::resolve()?
-                .service_config()
-                .join("compute/services.json"),
-        ))
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.service_config().join("compute/services.json")))
 }
 pub(crate) fn state_dir() -> Result<PathBuf, String> {
     Ok(env::var_os("NEO_COMPUTE_STATE_DIR")
         .map(PathBuf::from)
-        .unwrap_or(
-            neo_paths::NeoPaths::resolve()?
-                .harness_state()
-                .join("compute"),
-        ))
+        .unwrap_or(neo_paths::NeoPaths::resolve()?.harness_state().join("compute")))
 }
 pub(crate) fn read_json(path: &Path, default: Value) -> Result<Value, String> {
     if !path.exists() {
@@ -400,7 +392,9 @@ fn execute_batch(plan: &Value) -> Result<Value, String> {
     if plan["allowSpend"] != true {
         return Err(err("Paid GPU rental requires --allow-spend"));
     }
-    if plan["inputs"].as_array().is_some_and(|a| !a.is_empty()) && plan["allowUpload"] != true {
+    if plan["inputs"].as_array().is_some_and(|a| !a.is_empty())
+        && plan["allowUpload"] != true
+    {
         return Err(err("Private inputs require --allow-upload"));
     }
     match plan["provider"].as_str() {

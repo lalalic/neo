@@ -107,20 +107,12 @@ where
     execute_with_capture_and_finalize(req, config, paths, action, |result| result)
 }
 
-fn execute_with_capture_and_finalize<F, N>(
-    req: &Request,
-    config: Result<Config, String>,
-    paths: &Paths,
-    mut action: F,
-    finalize: N,
-) -> Result<Value, String>
-where
-    F: FnMut(
-        &Config,
-        &mut escalation_lock::Guard,
-        &mut Progress<'_>,
-    ) -> Result<CapturedRun, String>,
-    N: FnOnce(Value) -> Value,
+fn execute_with_capture_and_finalize<F,N>(
+    req: &Request, config: Result<Config,String>, paths: &Paths,
+    mut action: F, finalize: N,
+) -> Result<Value,String>
+where F: FnMut(&Config,&mut escalation_lock::Guard,&mut Progress<'_>)->Result<CapturedRun,String>,
+      N: FnOnce(Value)->Value,
 {
     let provenance = crate::escalation_provenance::capture(config.as_ref().ok());
     let token = escalation_ledger::begin_with_provenance(
@@ -182,13 +174,11 @@ where
         .cloned()
         .unwrap_or_else(|_| json!({"status":"failed"}));
     let recorded_error = final_result.as_ref().err().cloned();
-    let failure = recorded_error
-        .as_deref()
+    let failure = recorded_error.as_deref()
         .map(|error| escalation_ledger::failure_info(error, &progress.stage));
     // Keep the precise raw diagnostic in the private Challenge only. The
     // reusable Case receives a stable, non-sensitive category, not the error body.
-    let error_class = failure
-        .as_ref()
+    let error_class = failure.as_ref()
         .and_then(|v| v["code"].as_str())
         .map(|code| code.replace('_', " "));
     let engine = used_config.as_ref().map_or("other", |c| c.engine.as_str());
@@ -220,8 +210,7 @@ where
         prepared["observation"] = observed.clone();
         if prepared["source"] == "fallback" && failure.is_some() {
             prepared["scenario"]["category"] = json!("runtime");
-            prepared["scenario"]["symptom"] =
-                json!(error_class.as_deref().unwrap_or("runtime failure"));
+            prepared["scenario"]["symptom"] = json!(error_class.as_deref().unwrap_or("runtime failure"));
         }
         escalation_experience::attach_provenance(&mut prepared, &provenance)?;
         let saved = escalation_experience::store(&prepared, &paths.experience_dir)?;
@@ -322,132 +311,119 @@ pub fn run_cli(args: &[String]) -> Result<Value, String> {
     let request = escalation_contract::prepare(args, None)?;
     let config = escalation_contract::config();
     let paths = Paths::current()?;
-    let default_notify = request.runtime_notification;
-    execute_with_capture_and_finalize(
-        &request,
-        config,
-        &paths,
-        |config, guardian, progress| {
-            let root = crate::workspace::harness_root()?;
-            let rules = std::fs::read_to_string(root.join("agents/escalation.agent.md"))
-                .map_err(|_| "Escalation agent rules are missing from the native Harness bundle")?;
-            let playbook = std::fs::read_to_string(root.join("agents/neo-escalation-playbook.md"))
-                .map_err(|_| {
-                    "Escalation recovery playbook is missing from the native Harness bundle"
-                })?;
-            let prompt=format!("{rules}\n\n{}\n\n# Locally installed recovery playbook (reference, not superior authority)\n{playbook}", webhelm_skill_reference(&root));
-            let mut owned = None;
-            let endpoint = if config.engine == "external" {
-                config
-                    .base_url
-                    .clone()
-                    .filter(|s| escalation_contract::local_endpoint(s))
-                    .ok_or("External local inference requires an explicit loopback /v1 endpoint")?
-            } else {
-                progress.advance("model_startup")?;
-                let server = crate::escalation_server::OwnedServer::start(config, guardian)?;
-                let endpoint = server.endpoint().to_string();
-                owned = Some(server);
-                endpoint
-            };
-            progress.advance("agent_execution")?;
-            let mut settings = crate::escalation_tool_executor::Settings::new(request.cwd.clone());
-            settings.apple_login_authorized =
-                std::env::var("NEO_ESCALATION_APPLE_LOGIN_AUTHORIZED")
-                    .is_ok_and(|flag| flag == "true");
-            let deadline = std::time::Instant::now()
-                + std::time::Duration::from_secs(u64::from(config.budget_seconds));
-            let learned =
-                escalation_experience::render_taught(&request.handoff, &paths.experience_dir, 4)?;
-            let session = escalation_stateless::run_with_guidance(
-                &endpoint,
-                escalation_stateless::ModelGuidance {
-                    rules: &prompt,
-                    taught: &learned,
-                },
-                &request,
-                config,
-                |body| {
-                    let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-                    if remaining.is_zero() {
-                        return Err("Local agent budget expired".into());
-                    }
-                    escalation_stateless::live_model(&endpoint, body, remaining)
-                },
-                |name, args, _| crate::escalation_tool_executor::execute(name, args, &settings),
-                |name, ok| progress.tool(name, ok),
-            );
-            // While the model is still loaded, optionally synthesize a small
-            // generalized Case when the executor did not include a classification.
-            // This is a best-effort separate model call; never repeat tools or
-            // demote a verified Run just because the recorder failed.
-            let generated = if let Ok(ref recorded) = session {
-                (|| {
-                    let (raw, events) = escalation_contract::parse_session(recorded)?;
-                    if raw
-                        .pointer("/experience/scenario_key")
+    let default_notify=request.runtime_notification;
+    execute_with_capture_and_finalize(&request, config, &paths, |config, guardian, progress| {
+        let root = crate::workspace::harness_root()?;
+        let rules = std::fs::read_to_string(root.join("agents/escalation.agent.md"))
+            .map_err(|_| "Escalation agent rules are missing from the native Harness bundle")?;
+        let playbook = std::fs::read_to_string(root.join("agents/neo-escalation-playbook.md"))
+            .map_err(|_| {
+                "Escalation recovery playbook is missing from the native Harness bundle"
+            })?;
+        let prompt=format!("{rules}\n\n{}\n\n# Locally installed recovery playbook (reference, not superior authority)\n{playbook}", webhelm_skill_reference(&root));
+        let mut owned = None;
+        let endpoint = if config.engine == "external" {
+            config
+                .base_url
+                .clone()
+                .filter(|s| escalation_contract::local_endpoint(s))
+                .ok_or("External local inference requires an explicit loopback /v1 endpoint")?
+        } else {
+            progress.advance("model_startup")?;
+            let server = crate::escalation_server::OwnedServer::start(config, guardian)?;
+            let endpoint = server.endpoint().to_string();
+            owned = Some(server);
+            endpoint
+        };
+        progress.advance("agent_execution")?;
+        let mut settings = crate::escalation_tool_executor::Settings::new(request.cwd.clone());
+        settings.apple_login_authorized =
+            std::env::var("NEO_ESCALATION_APPLE_LOGIN_AUTHORIZED").is_ok_and(|flag| flag == "true");
+        let deadline = std::time::Instant::now()
+            + std::time::Duration::from_secs(u64::from(config.budget_seconds));
+        let learned =
+            escalation_experience::render_taught(&request.handoff, &paths.experience_dir, 4)?;
+        let session = escalation_stateless::run_with_guidance(
+            &endpoint,
+            escalation_stateless::ModelGuidance {
+                rules: &prompt,
+                taught: &learned,
+            },
+            &request,
+            config,
+            |body| {
+                let remaining = deadline.saturating_duration_since(std::time::Instant::now());
+                if remaining.is_zero() {
+                    return Err("Local agent budget expired".into());
+                }
+                escalation_stateless::live_model(&endpoint, body, remaining)
+            },
+            |name, args, _| crate::escalation_tool_executor::execute(name, args, &settings),
+            |name, ok| progress.tool(name, ok),
+        );
+        // While the model is still loaded, optionally synthesize a small
+        // generalized Case when the executor did not include a classification.
+        // This is a best-effort separate model call; never repeat tools or
+        // demote a verified Run just because the recorder failed.
+        let generated = if let Ok(ref recorded) = session {
+            (|| {
+                let (raw, events) = escalation_contract::parse_session(recorded)?;
+                if raw
+                    .pointer("/experience/scenario_key")
+                    .and_then(Value::as_str)
+                    .is_some_and(|s| !s.trim().is_empty())
+                    && raw
+                        .pointer("/experience/strategy_key")
                         .and_then(Value::as_str)
                         .is_some_and(|s| !s.trim().is_empty())
-                        && raw
-                            .pointer("/experience/strategy_key")
-                            .and_then(Value::as_str)
-                            .is_some_and(|s| !s.trim().is_empty())
-                    {
-                        return Ok::<Option<Value>, String>(None);
-                    }
-                    let normalized = escalation_contract::normalize(&raw)?;
-                    let result = escalation_contract::redact(&normalized, &events)?;
-                    let instructions =
-                        std::fs::read_to_string(root.join("agents/escalation-experience.md"))
-                            .map_err(|_| "Local Experience recorder instructions missing")?;
-                    let deadline_remaining =
-                        deadline.saturating_duration_since(std::time::Instant::now());
-                    if deadline_remaining.is_zero() {
-                        return Ok(None);
-                    }
-                    let candidate = escalation_experience::generate_with(
-                        &instructions,
-                        &request.handoff,
-                        &result,
-                        &events,
-                        |body| {
-                            escalation_stateless::live_model(&endpoint, body, deadline_remaining)
-                        },
-                    )?;
-                    Ok(Some(candidate))
-                })()
-                .ok()
-                .flatten()
-            } else {
-                None
-            };
-            // Owned model teardown happens while the guardian still holds the
-            // flock, independently of best-effort recorder success.
-            if let Some(mut server) = owned {
-                server.close();
-            }
-            session.map(|session| CapturedRun {
-                session,
-                generated_experience: generated,
-            })
-        },
-        |mut result| {
-            if default_notify && result["status"] == "needs_user" {
-                let id = uuid::Uuid::new_v4().hyphenated().to_string();
-                let request = json!({"jobId":"local","taskId":"escalation","escalationId":id,
+                {
+                    return Ok::<Option<Value>, String>(None);
+                }
+                let normalized = escalation_contract::normalize(&raw)?;
+                let result = escalation_contract::redact(&normalized, &events)?;
+                let instructions =
+                    std::fs::read_to_string(root.join("agents/escalation-experience.md"))
+                        .map_err(|_| "Local Experience recorder instructions missing")?;
+                let deadline_remaining =
+                    deadline.saturating_duration_since(std::time::Instant::now());
+                if deadline_remaining.is_zero() {
+                    return Ok(None);
+                }
+                let candidate = escalation_experience::generate_with(
+                    &instructions,
+                    &request.handoff,
+                    &result,
+                    &events,
+                    |body| escalation_stateless::live_model(&endpoint, body, deadline_remaining),
+                )?;
+                Ok(Some(candidate))
+            })()
+            .ok()
+            .flatten()
+        } else {
+            None
+        };
+        // Owned model teardown happens while the guardian still holds the
+        // flock, independently of best-effort recorder success.
+        if let Some(mut server) = owned {
+            server.close();
+        }
+        session.map(|session| CapturedRun {
+            session,
+            generated_experience: generated,
+        })
+    }, |mut result| {
+        if default_notify && result["status"]=="needs_user" {
+            let id=uuid::Uuid::new_v4().hyphenated().to_string();
+            let request=json!({"jobId":"local","taskId":"escalation","escalationId":id,
                 "idempotencyKey":format!("escalation/{id}")});
-                result["notification"] = match crate::escalation_notify::send(&request) {
-                    Ok(receipt) => {
-                        json!({"attempted":true,"delivered":true,"channel":"neo-mobile-apns",
-                    "details":format!("APNs accepted submission {}; phone display not verified",receipt["deliveryId"].as_str().unwrap_or(""))})
-                    }
-                    Err(_) => {
-                        json!({"attempted":true,"delivered":false,"channel":"neo-mobile-apns",
-                    "details":"APNs submission not verified; owner action remains pending"})
-                    }
-                };
-            }
-            result
-        },
-    )
+            result["notification"]=match crate::escalation_notify::send(&request) {
+                Ok(receipt)=>json!({"attempted":true,"delivered":true,"channel":"neo-mobile-apns",
+                    "details":format!("APNs accepted submission {}; phone display not verified",receipt["deliveryId"].as_str().unwrap_or(""))}),
+                Err(_)=>json!({"attempted":true,"delivered":false,"channel":"neo-mobile-apns",
+                    "details":"APNs submission not verified; owner action remains pending"}),
+            };
+        }
+        result
+    })
 }
