@@ -11,7 +11,8 @@ GATE_KEYS = ("eligible", "payout", "store", "logistics")
 def report(records, as_of, as_json=True):
     end = date.fromisoformat(as_of)
     start = (end - timedelta(days=6)).isoformat()
-    latest, samples, streams = {}, defaultdict(list), set()
+    prior_start = (end - timedelta(days=13)).isoformat()
+    latest, samples, previous, streams = {}, defaultdict(list), defaultdict(list), set()
     for r in records:
         if r["day"] > as_of:
             continue
@@ -21,6 +22,8 @@ def report(records, as_of, as_json=True):
         if kind == "metrics":
             if start <= r["day"]:
                 samples[(*stream, key)].append(r)
+            elif prior_start <= r["day"] < start:
+                previous[(*stream, key)].append(r)
         else:
             latest[(*stream, kind, key)] = r
     result = {"from": start, "through": as_of, "streams": [], "external_writes": False}
@@ -64,13 +67,25 @@ def report(records, as_of, as_json=True):
             orders = sum(x["paid_orders"] for x in paired)
             money_totals = {}
             for currency in sorted({r["data"]["money"]["currency"] for r in days if "money" in r["data"]}):
-                m = [r["data"]["money"] for r in days if r["data"].get("money", {}).get("currency") == currency]
+                money_days = [r["data"]["money"] for r in days if r["data"].get("money", {}).get("currency") == currency]
                 money_totals[currency] = {}
                 for field in MONEY_KEYS:
-                    vals = [v[field] for v in m if v.get(field) is not None]
+                    vals = [v[field] for v in money_days if v.get(field) is not None]
                     money_totals[currency][field] = {"known_sum": sum(vals) if vals else None,
                                                        "days": len(vals), "total": sum(vals) if len(vals)==7 else None}
-            s["metrics"][key] = {"totals": totals, "money_by_currency": money_totals, "paired_days": len(paired),
+            prior = [r["data"]["counts"] for r in previous[(m, c, key)]]
+            deltas = {}
+            for field, this in totals.items():
+                last = [v[field] for v in prior if v.get(field) is not None]
+                if this["days"] == len(last) == 7:
+                    deltas[field] = this["total"] - sum(last)
+            old_paired = [v for v in prior if all(v.get(k) is not None for k in ("visits", "paid_orders"))]
+            old_visits = sum(v["visits"] for v in old_paired)
+            delta_pp = None
+            if len(old_paired) == len(paired) == 7 and old_visits and visits:
+                delta_pp = 100 * (orders / visits - sum(v["paid_orders"] for v in old_paired) / old_visits)
+            s["metrics"][key] = {"totals": totals, "money_by_currency": money_totals,
+                                 "wow_count_change": deltas, "wow_orders_per_visit_percentage_points": delta_pp, "paired_days": len(paired),
                                  "paid_orders_per_visit": orders / visits if visits else None,
                                  "sources": [{"day": r["day"], "status": r["data"]["status"],
                                               "source": r["source"]} for r in days]}
@@ -119,6 +134,11 @@ def report(records, as_of, as_json=True):
             ratio = v["paid_orders_per_visit"]
             lines.append(f'  - paid_orders / visits: ' + (f'{ratio:.2%}' if ratio is not None else '未知') +
                          f'（双方都有记录的 {v["paired_days"]} 天；非去重买家转化率）')
+            if v["wow_count_change"]:
+                lines.append("  - 较前7天变化（仅两周均有7天）："
+                             + "，".join(f"{k} {n:+d}" for k, n in v["wow_count_change"].items()))
+            if v["wow_orders_per_visit_percentage_points"] is not None:
+                lines.append(f'  - 支付单/访问次数较前周 {v["wow_orders_per_visit_percentage_points"]:+.2f} 个百分点')
             for x in v["sources"]:
                 lines.append(f'  - {x["day"]} {x["status"]}: {x["source"]}')
         for key, e in s["economics"].items():

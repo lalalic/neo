@@ -112,6 +112,27 @@ class Operations(unittest.TestCase):
         self.assertEqual(self.report("2026-12-29")["streams"][0]["gates"]["store"]["status"], "observed")
         self.assertIn("collect more", self.cli("report", "--as-of", "2026-12-28"))
 
+    def test_historical_only_metric_stream_stays_visible_without_counting_stale_data(self):
+        self.snap(records=[self.metrics({"paid_orders": 35, "visits": 450}, "2026-10-02")])
+        s = self.report()["streams"][0]
+        self.assertEqual((s["market"], s["channel"]), ("SG", "test-channel"))
+        self.assertEqual(s["metrics"], {})
+        self.assertTrue(any("缺店铺数据" in x for x in s["next_checks"]))
+        self.assertIn("销售、转化均未知", self.cli("report", "--as-of", "2026-12-28"))
+        self.assertFalse(self.report("2026-10-01")["streams"])
+
+    def test_comparable_week_change_only_with_full_coverage(self):
+        old = [self.metrics({"visits": 10, "paid_orders": 1}, f"2026-12-{i}") for i in range(15, 22)]
+        new = [self.metrics({"visits": 20, "paid_orders": 4}, f"2026-12-{i}") for i in range(22, 29)]
+        self.snap(records=old[:-1] + new)
+        item = self.report()["streams"][0]["metrics"]["pack-v1"]
+        self.assertEqual(item["wow_count_change"], {})
+        self.assertIsNone(item["wow_orders_per_visit_percentage_points"])
+        self.snap(records=old[-1:])
+        item = self.report()["streams"][0]["metrics"]["pack-v1"]
+        self.assertEqual(item["wow_count_change"], {"visits": 70, "paid_orders": 21})
+        self.assertAlmostEqual(item["wow_orders_per_visit_percentage_points"], 10)
+
     def test_private_and_no_traversal(self):
         self.snap(records=[self.metrics({"visits": 0})])
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)

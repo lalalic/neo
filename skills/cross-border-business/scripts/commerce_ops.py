@@ -173,18 +173,23 @@ def main():
             expect(iso(args.as_of), "use YYYY-MM-DD")
             con = opened(args.case, False)
             try:
-                start = (dt.date.fromisoformat(args.as_of) - dt.timedelta(days=6)).isoformat()
-                # Keep the current version per research/gate/SKU, plus only this week's daily facts.
+                start = (dt.date.fromisoformat(args.as_of) - dt.timedelta(days=13)).isoformat()
+                # Keep the current version per research/gate/SKU, plus the two comparison weeks and historical channel identities.
                 rows = [] if not con else [json.loads(x[0]) for x in con.execute("""
                     WITH ranked AS (
                       SELECT record, day, ROW_NUMBER() OVER
                         (PARTITION BY kind,market,channel,key ORDER BY day DESC) AS rn
                       FROM facts WHERE kind!='metrics' AND day<=?
+                    ), earlier AS (
+                      SELECT record,day,ROW_NUMBER() OVER
+                        (PARTITION BY market,channel ORDER BY day DESC,key) AS rn
+                      FROM facts WHERE kind='metrics' AND day<?
                     ), relevant AS (
                       SELECT record,day FROM ranked WHERE rn=1 UNION ALL
+                      SELECT record,day FROM earlier WHERE rn=1 UNION ALL
                       SELECT record,day FROM facts WHERE kind='metrics' AND day BETWEEN ? AND ?
                     ) SELECT record FROM relevant ORDER BY day
-                """, (args.as_of, start, args.as_of))]
+                """, (args.as_of, start, start, args.as_of))]
             finally:
                 if con:
                     con.close()

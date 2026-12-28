@@ -29,7 +29,7 @@ python3 scripts/commerce_ops.py --case launch report --as-of 2026-12-28 --json
 | metrics | `status`: seller_observed / unavailable；`counts`: impressions, visits（商品详情访问次数，不是人数）, carts, paid_orders, delivered, refunded_orders。可选 `money` 含 `currency, paid_gmv, refund_value, ad_spend`（当日实际支付交易额、退款额、广告花费，各币种最小单位；GMV不是营收或净利润）。各值为当天统计的非负整数或 null；未能授权读取时传空 counts 并注明原因；一个店铺全店和各SKU不能相加。 |
 | experiment | `decision`: test / hold / revise / stop；`reason`, `next_step`, `evidence`（一个或多个指向证据的引用）。有行动记录不意味着获对外执行许可。 |
 
-例如：`[{"kind":"metrics","day":"2026-12-28","market":"CN","channel":"taobao","key":"all-store","source":"read-only gate: seller dashboard not accessible","data":{"status":"unavailable","counts":{}}}]`。不要填七个零。再次导入同一批不会累计。冲突使整批回滚；确认原口径或补齐稍后到账的日数据后，仅重送该单条并加 `record --replaces <冲突提示的原 SHA256>`；保留原始记录。报告只取最新一版，按不同渠道、市场、SKU和币种分开呈现；缺日时只给已知合计与覆盖天数，不宣称七日总量。paid_orders/visits 是同日配对的支付单数/访问次数，不是去重买家的转化率。
+例如：`[{"kind":"metrics","day":"2026-12-28","market":"CN","channel":"taobao","key":"all-store","source":"read-only gate: seller dashboard not accessible","data":{"status":"unavailable","counts":{}}}]`。不要填七个零。再次导入同一批不会累计。冲突使整批回滚；确认原口径或补齐稍后到账的日数据后，仅重送该单条并加 `record --replaces <冲突提示的原 SHA256>`；保留原始记录。报告只取最新一版，按不同渠道、市场、SKU和币种分开呈现；缺日时只给已知合计与覆盖天数，不宣称七日总量。paid_orders/visits 是同日配对的支付单数/访问次数，不是去重买家的转化率。仅当连续两周对同一指标均有七天实数才显示周差；比率还须两周访问与支付日配对、访问总数均非零。旧渠道即使整周没有快照也保留“未知”，历史值不混入本周。
 
 ## 30天的验证节奏（条件达不到，日期自动顺延）
 
