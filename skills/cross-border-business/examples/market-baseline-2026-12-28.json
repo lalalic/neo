@@ -1,0 +1,119 @@
+[
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "CN",
+    "channel": "taobao",
+    "key": "travel-cube-3-competitor",
+    "source": "https://www.ikea.cn/cn/zh/cat/zheng-li-shou-na-dai-47441/",
+    "data": {
+      "classification": "public_offer",
+      "observation": "中国宜家旅行衣物袋三件套页面标价 ¥29.99。非淘宝成交价、非市场均价。",
+      "next_test": "再采集至少两家独立商家同规格到手价、交期与尺寸。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "CN",
+    "channel": "taobao",
+    "key": "onboarding",
+    "source": "https://openshop.taobao.com/registrationstatement/index.htm#/",
+    "data": {
+      "classification": "official_policy",
+      "observation": "淘宝开店平台提供注册与证明入口，入口可达不证明店已开通。",
+      "next_test": "只读检查真实主体、经营类目、收款与售后，记录无权限及缺口。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "SG",
+    "channel": "tiktok-shop",
+    "key": "travel-cube-3-competitor",
+    "source": "https://www.ikea.com/sg/en/p/rensare-clothes-bag-set-of-3-check-pattern-grey-black-40432506/",
+    "data": {
+      "classification": "public_offer",
+      "observation": "新加坡宜家三件旅行衣物袋标价 S$6.90；竞品标称包装90克，不代表我们发货重量。",
+      "next_test": "按真实打包重量索取报价，检验低客单能否覆盖全链路成本。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "SG",
+    "channel": "tiktok-shop",
+    "key": "travel-cube-3-size",
+    "source": "https://www.ikea.com/sg/en/p/rensare-clothes-bag-set-of-3-check-pattern-grey-black-40432506/",
+    "data": {
+      "classification": "customer_feedback",
+      "observation": "官网有评论称尺寸偏小；这是定性线索，不是差评率或销量。",
+      "next_test": "拟两版：同一套产品、同一价格，只改变首屏是否展示实际衣物容量。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "SG",
+    "channel": "tiktok-shop",
+    "key": "travel-cube-3-comparison",
+    "source": "https://www.spotlightstores.com/en-sg/p/living-space-packing-cube-set-of-3",
+    "data": {
+      "classification": "public_offer",
+      "observation": "另一当地零售商三件套标价 S$12，会员价 S$7.20，未核运费。",
+      "next_test": "比较规格、配送、促销与非会员到手价，避免跨品硬比。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "SG",
+    "channel": "tiktok-shop",
+    "key": "cable-ties-20",
+    "source": "https://www.themobilehub.com.sg/products/reusable-cable-straps-set-of-20-ties",
+    "data": {
+      "classification": "public_offer",
+      "observation": "当地可重复束线带20根标价 S$4.50。不是销售量或供货报价。",
+      "next_test": "先作为加购候选；单件物流无正贡献则淘汰。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "SG",
+    "channel": "tiktok-shop",
+    "key": "plant-clips-10",
+    "source": "https://www.thegardenstore.sg/Plant-Clips-For-Orchids-Vines-Creepers",
+    "data": {
+      "classification": "public_offer",
+      "observation": "新加坡园艺零售商植物支撑夹10只 S$2.00。只研究配件，不含种子或活体植物。",
+      "next_test": "现阶段不单包跨境发；只在真实套装贡献为正时复核。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "SG",
+    "channel": "tiktok-shop",
+    "key": "entry-policy",
+    "source": "https://www.tiktokshopglobalselling.com/zh-cn/newsroom/detail/b77e02e0-3724-4f7e-a492-b0c256914045",
+    "data": {
+      "classification": "official_policy",
+      "observation": "2026-12-04 官方公告：企业执照注册时长须大于14个自然日；企业账户名称须匹配；无需邀请码。",
+      "next_test": "以实际执照日期、有效企业账户凭证和后台类目为准。"
+    }
+  },
+  {
+    "kind": "research",
+    "day": "2026-12-28",
+    "market": "SG",
+    "channel": "aliexpress",
+    "key": "seller-access",
+    "source": "https://terms.alicdn.com/legal-agreement/terms/product/20230330141336272/20230330141336272_2_1_19944.html",
+    "data": {
+      "classification": "official_policy",
+      "observation": "协议第3.5及4.1节：账号签约不等于类目已开通；审核结果和服务开通通知才是证据。",
+      "next_test": "只读核验所属主体、目标市场、类目权限和结算；不改账号。"
+    }
+  }
+]

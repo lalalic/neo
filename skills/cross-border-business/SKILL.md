@@ -1,6 +1,6 @@
 ---
 name: cross-border-business
-description: Take an ordinary person from nothing to a product ready to sell cross-border. Solves the usual blocker first (registering a one-person company without an office) by finding and qualifying a registration vendor through WebHelm and WeChat Bro, then payout account, TikTok Shop, product, costing and listing. Trigger on 跨境电商, 跨境开店, 一人公司注册, 没有注册地址, 营业执照代办, TikTok Shop 入驻, 选品, 上架, 开卖, 电商小白.
+description: Take an ordinary person from nothing to a product ready to sell cross-border. Solves the usual blocker first (registering a one-person company without an office) by finding and qualifying a registration vendor through WebHelm and WeChat Bro, then payout account, TikTok Shop, product, costing and listing. Run evidence-led domestic and international seller operations, daily snapshots, unit economics and weekly adjustments. Trigger on 国内电商, 电商运营, 运营周报, 跨境电商, 跨境开店, 一人公司注册, 没有注册地址, 营业执照代办, TikTok Shop 入驻, 选品, 上架, 开卖, 电商小白.
 requires:
   skills:
     - webhelm
@@ -43,6 +43,9 @@ The bank route must have been confirmed **before** paying in step 3; a licence w
 
 ## 5. Product ready to sell
 In parallel from day one, follow `references/product-to-sale.md`: one product, verified supply, compliance, unit economics, fulfilment, listing draft. Load `markcut` for product video if useful.
+
+## 6. Operate both markets, including before approval
+For monitoring, channel research, metrics or experiments, follow [经营台账与周报](references/operations.md). Run `python3 scripts/commerce_ops.py --case CASE report --as-of YYYY-MM-DD` first; ingest only dated observations from authorized sources. Keep domestic and cross-border channels separate. The dated public baseline is competitor research, never store performance. The reporting command cannot publish or spend.
 
 ## Approval and safety
 - Each needs its own explicit yes, showing recipient, data, cost and consequence: contacting vendors, payment, ID upload, signature, government filing, payout binding, store submission, publishing, refunds, ads.
