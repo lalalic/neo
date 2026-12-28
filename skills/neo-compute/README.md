@@ -66,9 +66,14 @@ endpoint with the remaining startup time, reserving one third of the requested t
 batch and output. Allocation timeout and service-readiness failures are
 reported separately; the lease watchdog and provider timeout remain in force.
 
+## Kaggle notebook batch provider
+
+Kaggle uses its official Notebook API rather than the Docker wrapper. For legitimate bounded ML/data-science experiments, see [Kaggle ML example](examples/kaggle-ml/README.md). The separate capability accepts Python source or notebooks with explicit `--provider kaggle --notebook FILE`; Docker service/image, web gateway, paid rental and production lip-sync remain HF/Vast only. It verifies pinned private notebook execution and named outputs, retaining a lease on uncertainty. No provider fallback or notebook deletion is automatic.
+
 ## Architecture
 
 - `cli/compute.rs`: native image building, registry, HF/Vast provider orchestration, and cleanup watchdog; private service metadata stays under `~/.config/neo/compute/services.json`.
+- `cli/compute_kaggle.rs`: private notebook batch, version-pinned status/output and terminal-state lease reconciliation.
 - `cli/compute_transport.rs`: input/output validation, authenticated transfer, and result checks.
 - `cli/compute_web.rs` and `cli/compute_gateway.rs`: bounded web session lifecycle and authenticated gateway.
 - `runtime/`: standard native Rust container service wrapper.

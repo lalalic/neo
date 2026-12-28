@@ -3,6 +3,8 @@
 use crate::process_guard;
 #[path = "compute_lip_sync.rs"]
 mod lip_sync;
+#[path = "compute_kaggle.rs"]
+mod kaggle;
 use regex::Regex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -32,7 +34,7 @@ pub(crate) fn runtime_onstart(web: bool) -> String {
         RUNTIME_EXEC
     )
 }
-pub const HELP:&str="Neo Compute — native Rust CLI\n  neo compute lip-sync VISUAL VOICE [OUTPUT.mp4] [--background IMAGE_OR_VIDEO]\n                [--budget USD] [--max-seconds 1800] [--dry-run]\n                [--allow-spend --allow-upload]\n  neo compute build [--project ROOT] [--dockerfile Dockerfile] [--name SERVICE]\n                [--builder github|local] [--image ghcr.io/OWNER/NAME:TAG]\n                [--push] [--dry-run]\n  neo compute run SERVICE [--provider hf|vast] --input NAME=PATH ...\n                --output NAME=PATH ... --allow-spend --allow-upload\n                [--budget USD] [--max-seconds 1200] [--dry-run]\n  neo compute run --image ghcr.io/OWNER/NAME:TAG [options]\n  neo compute services\n  neo compute web add|remove|token|rotate|status|start|stop|serve ...\n  neo compute doctor\n  neo compute cleanup --lease PATH\n";
+pub const HELP:&str="Neo Compute — native Rust CLI\n  neo compute lip-sync VISUAL VOICE [OUTPUT.mp4] [--background IMAGE_OR_VIDEO]\n                [--budget USD] [--max-seconds 1800] [--dry-run]\n                [--allow-spend --allow-upload]\n  neo compute build [--project ROOT] [--dockerfile Dockerfile] [--name SERVICE]\n                [--builder github|local] [--image ghcr.io/OWNER/NAME:TAG]\n                [--push] [--dry-run]\n  neo compute run SERVICE [--provider hf|vast] --input NAME=PATH ...\n                --output NAME=PATH ... --allow-spend --allow-upload\n                [--budget USD] [--max-seconds 1200] [--dry-run]\n  neo compute run --image ghcr.io/OWNER/NAME:TAG [options]\n  neo compute run --provider kaggle --notebook FILE --owner USER\n                --accelerator cpu|t4|l4 --output NAME=PATH ...\n                [--max-seconds 1200] [--dry-run | --allow-run --allow-upload]\n  neo compute kaggle-status --lease PATH\n  neo compute services\n  neo compute web add|remove|token|rotate|status|start|stop|serve ...\n  neo compute doctor\n  neo compute cleanup --lease PATH\n";
 fn err(s: &str) -> String {
     s.into()
 }
@@ -313,7 +315,7 @@ fn tool_ok(command: &str) -> bool {
 pub fn doctor() -> Result<Value, String> {
     Ok(
         json!({"native":"rust","localContainerRuntime":tool_ok(&env::var("NEO_COMPUTE_CONTAINER_ENGINE")
-        .unwrap_or_else(|_|"docker".into())),"hfCli":tool_ok("hf"),"vastCli":tool_ok("vastai"),
+        .unwrap_or_else(|_|"docker".into())),"hfCli":tool_ok("hf"),"vastCli":tool_ok("vastai"),"kaggleCli":tool_ok("kaggle"),
         "githubCli":tool_ok("gh"),"serviceCount":service_registry()?["services"].as_object().map_or(0,|v|v.len())}),
     )
 }
@@ -339,6 +341,21 @@ pub fn run(args: &[String]) -> Result<i32, String> {
             }
             "doctor" if rest.is_empty() => {
                 output(&doctor()?);
+                Ok(0)
+            }
+            "run" if kaggle::selected(rest) => {
+                let mut plan = kaggle::plan(rest)?;
+                if plan["dryRun"] == true {
+                    plan["mode"] = json!("dry_run");
+                    plan["capability"] = json!("notebook_batch");
+                    output(&plan);
+                } else {
+                    output(&kaggle::execute(&plan)?);
+                }
+                Ok(0)
+            }
+            "kaggle-status" => {
+                output(&kaggle::inspect(rest)?);
                 Ok(0)
             }
             "run" => {
@@ -937,6 +954,11 @@ pub fn cleanup_lease(args: &[String]) -> Result<Value, String> {
     let mut lease = read_json(&path, Value::Null)?;
     if lease.is_null() {
         return Err("GPU lease does not exist".into());
+    }
+    if lease["provider"] == "kaggle" {
+        if lease["phase"] == "released" { return Ok(json!({"phase":"released","already":true,"notebookRetained":true})); }
+        let status = kaggle::cleanup(&path, &mut lease)?;
+        return Ok(json!({"phase":"released","terminalStatus":status,"notebookRetained":true}));
     }
     if lease["phase"] == "destroyed" {
         return Ok(json!({"phase":"destroyed","already":true}));

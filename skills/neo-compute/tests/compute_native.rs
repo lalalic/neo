@@ -967,3 +967,148 @@ esac"#);
     assert!(String::from_utf8_lossy(&missing.stderr).contains("Unknown Compute service lip-sync-video"));
     assert!(!f.home.join("provider-called").exists());
 }
+
+fn kaggle_args<'a>(source: &'a str, output: &'a str) -> Vec<&'a str> {
+    vec!["compute", "run", "--provider", "kaggle", "--notebook", source, "--owner", "fixture-user", "--accelerator", "t4", "--output", output, "--max-seconds", "180"]
+}
+#[test]
+fn kaggle_dry_run_and_authorization_never_call_provider() {
+    let f = Fixture::new();
+    let source = f.project.join("experiment.py");
+    fs::write(&source, "print('test')\n").unwrap();
+    let output = f.project.join("result.json");
+    let binding = format!("result.json={}", output.display());
+    f.fake("kaggle", "touch \"$HOME/called\"; exit 3");
+    let mut args = kaggle_args(source.to_str().unwrap(), &binding);
+    args.push("--dry-run");
+    let plan = f.json(&args);
+    assert_eq!(plan["mode"], "dry_run");
+    assert_eq!(plan["machineShape"], "NvidiaTeslaT4");
+    assert_eq!(plan["private"], true);
+    assert_eq!(plan["internet"], false);
+    args.pop();
+    assert!(!f.run(&args).status.success());
+    args.extend(["--allow-run"]);
+    assert!(!f.run(&args).status.success());
+    assert!(!f.home.join("called").exists());
+    assert!(!output.exists());
+    assert!(!f.temp.path().join("leases").exists());
+    // Container image and paid flags fail before any remote operation.
+    assert!(!f.run(&["compute","run","--provider","kaggle","--image","ghcr.io/a/b:v1","--dry-run"]).status.success());
+    assert!(!f.home.join("called").exists());
+}
+
+// This provider fixture validates the real Neo CLI transport lifecycle;
+// it does not pretend to be an authenticated Kaggle GPU execution.
+fn kaggle_fixture(f: &Fixture, variant: &str) {
+    let script = r#"
+set -eu
+case "$1" in
+  --version) echo 'Kaggle CLI 2.2.6'; exit 0 ;;
+  quota) echo '[{"resource":"GPU","remaining":"5.00h"}]'; exit 0 ;;
+esac
+[ "$1" = kernels ]
+case "$2" in
+ init)
+   [ "$3" = --path ]
+   if [ '__VARIANT__' = wrong-owner ]; then echo '{"id":"wrong-user/INSERT_KERNEL_SLUG_HERE"}' > "$4/kernel-metadata.json"; else echo '{"id":"fixture-user/INSERT_KERNEL_SLUG_HERE"}' > "$4/kernel-metadata.json"; fi
+   ;;
+ push)
+   [ "$3" = --path ]; [ "$5" = --timeout ]; [ "$6" = 180 ]; [ "$7" = --accelerator ]; [ "$8" = NvidiaTeslaT4 ]
+   /usr/bin/python3 - "$4" "$HOME" <<'PYTHON'
+import json,sys,pathlib
+p=pathlib.Path(sys.argv[1]); h=pathlib.Path(sys.argv[2]); m=json.loads((p/'kernel-metadata.json').read_text())
+assert m['is_private'] is True and m['enable_gpu'] is True and m['enable_internet'] is False
+assert m['dataset_sources']==[] and m['competition_sources']==[] and m['model_sources']==[]
+assert m['kernel_type']=='script' and (p/m['code_file']).exists()
+(h/'kernel').write_text(m['id']); (h/'push-count').write_text('1')
+PYTHON
+   kernel=$(cat "$HOME/kernel")
+   if [ '__VARIANT__' = ambiguous ]; then echo 'unexpected response'; exit 0; fi
+   echo "Kernel version 1 successfully pushed. Please check progress at https://www.kaggle.com/code/$kernel"
+   ;;
+ status)
+   kernel=$(cat "$HOME/kernel"); [ "$3" = "$kernel/1" ]
+   if [ '__VARIANT__' = failed ]; then echo "$3 has status \"KernelWorkerStatus.ERROR\""; elif [ '__VARIANT__' = canceled ]; then echo "$3 has status \"KernelWorkerStatus.CANCEL_ACKNOWLEDGED\""; else echo "$3 has status \"KernelWorkerStatus.COMPLETE\""; fi
+   ;;
+ files)
+   kernel=$(cat "$HOME/kernel"); [ "$3" = "$kernel/1" ]; [ "$4" = --page-size ]; [ "$5" = 200 ]; [ "$6" = --format ]; [ "$7" = json ]
+   if [ '__VARIANT__' = oversized ]; then echo '[{"name":"result.json","size":300000000}]'; else echo '[{"name":"result.json","size":14}]'; fi
+   ;;
+ output)
+   kernel=$(cat "$HOME/kernel"); [ "$3" = "$kernel/1" ]; [ "$4" = --path ]; [ "$6" = --file-pattern ]
+   touch "$HOME/downloaded"
+   if [ '__VARIANT__' != missing ]; then echo '{"result":42}' > "$5/result.json"; fi
+   ;;
+ delete)
+   kernel=$(cat "$HOME/kernel"); [ "$3" = "$kernel" ]; [ "$4" = --yes ]
+   touch "$HOME/deleted"; echo "Kernel $kernel deleted successfully"
+   ;;
+ *) exit 3 ;;
+esac
+"#;
+    f.fake("kaggle", &script.replace("__VARIANT__", variant));
+}
+#[test]
+fn kaggle_fixture_executes_pinned_output_and_terminal_cleanup() {
+    let f = Fixture::new();
+    kaggle_fixture(&f, "pass");
+    let source = f.project.join("experiment.py");
+    fs::write(&source, "print('fixture')").unwrap();
+    let output = f.project.join("result.json");
+    let binding = format!("result.json={}",output.display());
+    let mut args = kaggle_args(source.to_str().unwrap(), &binding);
+    args.extend(["--allow-run", "--allow-upload"]);
+    let result = f.json(&args);
+    assert_eq!(result["event"], "NEO_COMPUTE_KAGGLE_PASS");
+    assert_eq!(result["requestedAccelerator"], "t4");
+    assert_eq!(result["version"], 1);
+    assert_eq!(result["cleanup"], "released");
+    assert_eq!(result["notebookRetained"], true);
+    assert_eq!(serde_json::from_slice::<Value>(&fs::read(output).unwrap()).unwrap(),json!({"result":42}));
+    assert!(!f.home.join("deleted").exists());
+    let lease = result["lease"].as_str().unwrap();
+    assert_eq!(f.json(&["compute","kaggle-status","--lease",lease])["phase"], "released");
+    assert_eq!(f.json(&["compute","cleanup","--lease",lease])["already"], true);
+}
+#[test]
+fn kaggle_uncertain_or_failed_response_preserves_lease_and_never_deletes() {
+    for variant in ["ambiguous", "failed", "missing", "canceled", "oversized"] {
+        let f = Fixture::new();
+        kaggle_fixture(&f, variant);
+        let source = f.project.join("experiment.py");
+        fs::write(&source,"print('fixture')").unwrap();
+        let output = f.project.join("result.json");
+        let binding = format!("result.json={}",output.display());
+        let mut args = kaggle_args(source.to_str().unwrap(), &binding);
+        args.extend(["--allow-run", "--allow-upload"]);
+        let result = f.run(&args);
+        assert!(!result.status.success(), "{variant}: {:?}",result);
+        assert!(String::from_utf8_lossy(&result.stderr).contains("lease"));
+        assert!(!f.home.join("deleted").exists());
+        assert!(!output.exists());
+        if variant == "oversized" { assert!(!f.home.join("downloaded").exists()); }
+        assert_eq!(fs::read_dir(f.temp.path().join("leases")).unwrap().count(),1);
+        assert_eq!(fs::read_to_string(f.home.join("push-count")).unwrap(),"1");
+    }
+}
+#[test]
+fn kaggle_insufficient_quota_never_submits() {
+    let f=Fixture::new();
+    f.fake("kaggle", "case \"$1\" in --version) echo 'Kaggle CLI 2.2.6';; quota) echo '[{\"resource\":\"GPU\",\"remaining\":\"0.00h\"}]';; *) touch \"$HOME/submitted\"; exit 4;; esac");
+    let source=f.project.join("experiment.py"); fs::write(&source,"print('test')").unwrap();
+    let output=f.project.join("result.json"); let binding=format!("result.json={}",output.display());
+    let mut args=kaggle_args(source.to_str().unwrap(),&binding); args.extend(["--allow-run","--allow-upload"]);
+    let r=f.run(&args); assert!(!r.status.success()); assert!(String::from_utf8_lossy(&r.stderr).contains("quota"));
+    assert!(!f.home.join("submitted").exists()); assert!(!f.temp.path().join("leases").exists());
+}
+
+#[test]
+fn kaggle_wrong_authenticated_owner_never_submits() {
+    let f=Fixture::new(); kaggle_fixture(&f,"wrong-owner");
+    let source=f.project.join("experiment.py"); fs::write(&source,"print('test')").unwrap();
+    let output=f.project.join("result.json"); let binding=format!("result.json={}",output.display());
+    let mut args=kaggle_args(source.to_str().unwrap(),&binding); args.extend(["--allow-run","--allow-upload"]);
+    let r=f.run(&args); assert!(!r.status.success()); assert!(String::from_utf8_lossy(&r.stderr).contains("--owner"));
+    assert!(!f.home.join("push-count").exists()); assert!(!f.temp.path().join("leases").exists());
+}
