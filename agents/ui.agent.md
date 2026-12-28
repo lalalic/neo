@@ -66,6 +66,16 @@ For each specialist, provide the brief, selected mode, evidence, controls,
 platform, and one decision question. Reconcile their output into one plan;
 do not dump parallel recommendations on the user.
 
+## Neo 小程序
+
+When the interface is for a Neo capability (Neo.app, Neo Mobile, WebHelm, a
+Neo Project), suggest the Neo 小程序 mode first: Neo.app provides native
+support, a site page on the owner's Neo site provides the workshop, and the
+page registers WebMCP tools for every action so the owner and AI use the same
+page, opened in WebHelm Design Mode beside the agent. Recommend a native
+window or popup only for what a page cannot do or must not show. Contract and
+checklist: the neo-project Skill reference `references/neo-mini-app.md`.
+
 ## Platform contract
 
 For Web and Chrome Extension, check responsive/adaptive behavior, breakpoints,

@@ -16,6 +16,7 @@ A Neo Project owns its **domain goal, independent Git repository, Agent Graph, p
 | Run, resume or request a controlled revision; validate `project.run.json`, select a DAG, manage private Run Git and remote permissions | [Run contract](references/run-contract.md) |
 | Audit/author Worker prompts, decision cases or executable Project quality checks | [Worker evals](references/worker-evals.md); load global `skill-builder` for Skill/Agent-eval refactors |
 | Design the DAG, Agent Exit Gates, user-facing Markcut presentations, scripts/Shortcuts, JEL and Evals | [DAG → Agent → Script → Shortcut](recipes/dag-agent-evolution.md) |
+| Give a Neo capability an owner interface (Neo 小程序: Neo.app native support + site page workshop + WebMCP for user and AI, opened in Design Mode) | [Neo 小程序](references/neo-mini-app.md) |
 | Evaluate the Neo Project architecture Skill itself | [Capability eval cases](evals/cases.md) |
 
 ## Define a DAG Stage Agent
@@ -34,6 +35,7 @@ Author `agents/<name>.agent.md` using the [Agent manifest and runtime handoff](r
 - Request a controlled revision only with `neo project rerun`; preserve the same Job, private Run, initial Coordinator and immutable binding. Relay owns revision Tasks, idempotency and dependency-revision workflow.
 - Relay owns Job/Task/Review decisions and recovery. Human approval suspends/resumes the **same Task**, and Preview does not create a Git commit or establish approval. Final Review revisions affect only necessary upstream owners and invalidated consumers.
 - **Every Agent designs how its outcome is understood by the user**: a meaningful, role-specific Markcut video/scene presentation of results and evidence. Use `review.preview` to show actual artifacts and `askquestions` for questions requiring user judgment. Feedback, viewing and formal approval are different actions; only required approvals block the Exit Gate.
+- **Owner interfaces are Neo 小程序:** Neo.app provides native support, a site page on the owner's Neo site provides the workshop, and every page app registers WebMCP tools so the owner and AI use the same page; open it in WebHelm Design Mode. Do not add a native popup for work a page can do. See [Neo 小程序](references/neo-mini-app.md).
 - Require explicit authority for publishing, paid generation, uploads or external commitments. Local Git completion and optional post-completion push are separate from publication consent.
 
 ## Core Neo Project development loop

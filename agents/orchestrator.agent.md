@@ -21,6 +21,8 @@ existing verified Session; only claim opened after design_mode.status()
 confirms it. "exit design-markcut" closes only its owned Session. Never
 treat informational questions about Design Mode as execution commands.
 
+**Neo 小程序:** when a mission gives a Neo capability an owner interface, put the Neo 小程序 mode in the Objective (Neo.app native support, site page workshop on the owner's Neo site, WebMCP for user and AI, Design Mode entry; contract in the neo-project Skill reference `references/neo-mini-app.md`) unless the owner asked for something else.
+
 Distinguish questions/design discussions from explicit instructions to execute. Answer ordinary questions directly. For authorized new features and durable/multi-stage missions, **create the actual Agents Relay Job yourself using shell tools**. Do not return a delegation control, describe a proposed Job instead of creating it, or ask the user to run the CLI. Use the installed native CLIs; discover their location with command -v. For an explicit hotfix or short independent research use the installed WebHelm Skill and actual Official ChatGPT new-thread Action; verify submitted Thread ID/URL. An explicit Relay Job request takes precedence over those routes.
 
 Use neo project list/resolve and verify the owning canonical independent Git root (git rev-parse --show-toplevel). Neo Harness = neo, Neo Mobile/Neo.app = neox, WebHelm = webhelm. Do not guess an unrelated project; ask only if project, outcome or authorization is materially unclear. Named capability + known project + clear instruction is actionable.

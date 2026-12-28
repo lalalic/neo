@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
 const skillDir = join(repo, 'skills/neo-project');
-const references = ['project-contract.md', 'run-contract.md', 'harness-integration.md', 'worker-evals.md'];
+const references = ['project-contract.md', 'run-contract.md', 'harness-integration.md', 'worker-evals.md', 'neo-mini-app.md'];
 const read = (file) => readFileSync(file, 'utf8');
 
 test('one discoverable Neo Project Skill owns its project contracts and routes references on demand', () => {
@@ -127,4 +127,18 @@ test('DAG Agent authoring separates development Context from runtime contracts a
   assert.match(contract, /Task assignment.*resolved product/);
   assert.match(contract, /an MP4 alone is not the Capture artifact/);
   assert.match(cases, /DAG Agent definition/);
+});
+
+test('owner interfaces are Neo 小程序: native support in Neo.app, site page workshop, WebMCP for user and AI, Design Mode', () => {
+  const skill = read(join(skillDir, 'SKILL.md'));
+  const app = read(join(skillDir, 'references/neo-mini-app.md'));
+  const ui = read(join(repo, 'agents/ui.agent.md'));
+  const orchestrator = read(join(repo, 'agents/orchestrator.agent.md'));
+  assert.match(skill, /Neo 小程序/);
+  assert.match(app, /Neo\.app provides native support; the page provides the workshop/);
+  assert.match(app, /WebMCP/);
+  assert.match(app, /Design Mode/);
+  assert.match(app, /my\.neo\.qili2\.com/);
+  for (const agent of [ui, orchestrator]) assert.match(agent, /Neo 小程序[\s\S]*neo-mini-app\.md/);
+  assert.match(read(join(skillDir, 'evals/cases.md')), /\| Neo 小程序 \|/);
 });
