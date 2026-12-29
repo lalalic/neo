@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-29",
+  "device": "Apple M3 16GB",
+  "upstream": "aa3c1150a8b0ab75304cd8784a840accb5a47f0c",
+  "model_revision": "8d61589",
+  "benchmarks": [
+    {
+      "variant": "head",
+      "model_sha256": "89bfb586614cf9baf7afbbe552877d6e96ea9d1877117fb8d01ebca0b0a2fc44",
+      "vertices": 17821,
+      "triangles": 35324,
+      "identity_dim": 253,
+      "expression_dim": 383,
+      "joints": 4,
+      "load_seconds": 0.15424762479960918,
+      "frames": 60,
+      "median_ms": 3.0101039446890354,
+      "p95_ms": 3.605212387628851,
+      "max_motion_m": 0.02574411779642105,
+      "same_motion_different_identity_max_delta_m": 0.005259269382804632,
+      "peak_process_rss_bytes": 256753664
+    },
+    {
+      "variant": "body",
+      "model_sha256": "262c7a3ff1a3b28926b3b251324a58c465eace7a8d1950c9da28f41db3556353",
+      "vertices": 37105,
+      "triangles": 74000,
+      "identity_dim": 352,
+      "expression_dim": 383,
+      "joints": 64,
+      "load_seconds": 0.29851220827549696,
+      "frames": 60,
+      "median_ms": 6.830062018707395,
+      "p95_ms": 7.830475247465073,
+      "max_motion_m": 0.1456194669008255,
+      "same_motion_different_identity_max_delta_m": 0.019969981163740158,
+      "peak_process_rss_bytes": 529186816
+    }
+  ],
+  "projection": {
+    "openxr_dim": 68,
+    "pca_dim": 383,
+    "openxr_sha256": "92b12b276fa9612c529ff58ff68847691ba31ec3551f498f8f7e32a5dc544229",
+    "setup_seconds": 0.193574707955122,
+    "median_ms": 0.001334119588136673,
+    "p95_ms": 0.0015023862943053228,
+    "native_vs_projection_rms_mm": 0.9156738519668579,
+    "body_max_expression_motion_mm": 23.49359703063965
+  },
+  "limitations": "Synthetic geometry only; no tracking, rendering, iPhone, speech or network benchmark."
+}
