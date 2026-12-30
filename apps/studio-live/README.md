@@ -2,10 +2,39 @@
 
 `/apps/studio-live/` is a separate, signed-in camera effect; it is not the
 Rodin Studio, Neos Responses API, screen recorder, or desktop Sprite loader.
-Only the browser tracks video. There is no audio capture, upload, crop storage,
-identity matching, payment, or recording. A large opaque 3D cartoon head
+The browser tracks video. The optional GNM scan flow captures silent local video and still frames; it sends selected frames only to the owner’s Neo Master on explicit generation. There is no third-party inference, microphone capture, identity matching or payment. A large opaque 3D cartoon head
 covers the selected face when tracked. On lost tracking, the preview goes
 blank. It is not an anonymization product and does not mask bystanders.
+
+## Personal GNM Head scanner
+
+Use the camera to capture neutral/front, left and right views, then a closed-eye,
+open-mouth and smile calibration. Video recording is bounded to 2–20 seconds
+without audio; at most three neutral frames are sampled. Photo and video
+downloads stay on the browser device. Generation transfers at most eight
+640-pixel JPEG frames to the signed-in owner service on Neo Master. The service
+uses the already installed, digest-verified GNM v4 checkpoints and pinned local
+Python runtime in `~/.neo/data/app/sprite-studio-gnm/runtime-gnm-v4`, without
+third-party calls. The GMR per-frame identities are combined by median (not a
+joint optimization or full-body reconstruction). Calibrated expression
+deltas are evaluated on the shared identity; all three must be present for a
+Live-compatible rig. The GLB is neutral, opaque and untextured; hair, clothing
+and texture reconstruction are not implemented.
+
+Generation is asynchronous and bounded; raw JPEGs are deleted on completion or
+restart. A successful new model replaces the previous server model; failure
+preserves the previous completed model. The private model and its GNM identity
+parameters are stored under the mini app data directory, until deleted.
+Download the GLB or use the calibrated result as a persistent browser avatar.
+A static result is preview/download only.
+
+WebMCP uses the studio_live_ prefix (status, start_camera, stop_camera,
+capture_photo, record_video, stop_video, save_photo, save_video, clear_captures,
+generate_model, cancel_generation, download_model, apply_model, delete_model,
+select_avatar). Camera/media capture and generation require the owner's visible
+per-page Agent-control checkbox, and generating requires explicit local-transfer
+confirmation. Status only returns metadata, never image bytes. The window
+neoStudioLive API is the fallback for browsers without native WebMCP.
 
 ## Replaceable head
 
@@ -59,8 +88,7 @@ only and a page-specific CSP/Permissions-Policy. The existing Studio routes
 remain untouched. No new MCP tool, state machine, provider, user login or
 native camera permission is required. Loading the page is not camera consent;
 the browser is asked only after the owner's Start click. Stop and page
-visibility transitions release video tracks. The pipeline keeps only the
-current frame, pose and expressions in memory.
+visibility transitions release video tracks. The live-effect pipeline keeps only the current frame, pose and expressions in memory; the scanner adds explicit, bounded browser-only capture as described above.
 
 The existing Google GNM v4 still-image fitter was measured offline on Neo
 Master using a fictional PNG: setup **3.27 s**; warm fits **3.24–3.96 s/frame**
@@ -77,8 +105,7 @@ required blink/smile/jaw contract is unchanged.
 [Memoji](https://support.apple.com/en-us/111115) is an expressiveness reference,
 not an implemented Apple feature or asset source. These are two generic
 characters, not custom likenesses, and they use an ordinary browser camera
-and MediaPipe rather than Apple's native pipeline. No GNM or Rodin weights are
-loaded by this page.
+and MediaPipe rather than Apple's native pipeline. No GNM or Rodin weights are loaded by the live renderer; the owner-local service loads GNM for a requested scan.
 
 The MediaPipe JavaScript and both SIMD variants of the accompanying WebAssembly
 are pinned to [@mediapipe/tasks-vision 0.10.14](https://www.npmjs.com/package/@mediapipe/tasks-vision/v/0.10.14)
@@ -91,12 +118,7 @@ browsers fetch only same-origin model/runtime bytes, never a CDN. The
 publisher keeps source credits with the installed asset release; they are
 not browser-accessible resources.
 
-Install the signed gateway route using the normal NeoX native deployment
-workflow only when authorized. Afterwards, publish the static assets with
-`../scripts/publish-studio-live.py --root ~/.neo/data/app/sprite-studio-live-web`.
-Updating an already-installed static release does not restart Neo.app.
-The separate root and pointer allow rolling back this prototype without
-changing the primary Studio. Keep the prior pointer for a tested rollback.
+Deploy with `neo app install studio-live --apply` (or the absolute app directory). The mini-app host keeps the same owner authentication and starts the isolated loopback service; no Neo.app restart is required. Roll back with `neo app rollback studio-live --apply`.
 
 ## Verification
 

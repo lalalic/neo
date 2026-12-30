@@ -2,7 +2,7 @@
   "schema": 1,
   "id": "studio-live",
   "title": "Studio Live",
-  "detail": "摄像头实时驱动角色与表情",
+  "detail": "摄像头扫描个人 GNM 模型，实时驱动角色与表情",
   "mark": "动",
   "color": "blue",
   "order": 50,
@@ -57,5 +57,6 @@
       "url": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
       "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
     }
-  ]
+  ],
+  "server": "server/main.mjs"
 }

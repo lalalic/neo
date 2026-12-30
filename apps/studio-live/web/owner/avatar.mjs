@@ -473,7 +473,7 @@ function imageDimensions(bin,mime){
   }
   throw rigError('内嵌 JPEG 无法读取尺寸');
 }
-function schema(root,bin){
+function schema(root,bin,requireRig=true){
   const array=(name,max)=>{
     const x=root[name]??[];check(Array.isArray(x)&&x.length<=max);return x;
   };
@@ -563,8 +563,8 @@ function schema(root,bin){
   const scene=ref(list.scenes,root.scene??0);
   check(Array.isArray(scene.nodes)&&scene.nodes.length>0&&scene.nodes.length<=64);
   const trees=scene.nodes.map(x=>tree(x));
-  check(prims&&mapped.has('jaw')&&(mapped.has('blink')||mapped.has('blinkL')&&mapped.has('blinkR'))&&
-     (mapped.has('smile')||mapped.has('smileL')&&mapped.has('smileR')),'GLB 缺少可用的眨眼、张嘴或微笑形变');
+  check(prims&&(!requireRig||mapped.has('jaw')&&(mapped.has('blink')||mapped.has('blinkL')&&mapped.has('blinkR'))&&
+     (mapped.has('smile')||mapped.has('smileL')&&mapped.has('smileR'))),'GLB 缺少可用的眨眼、张嘴或微笑形变');
   const image=(index)=>{
     const x=ref(list.images,index),v=view(x.bufferView);
     check(v.v.byteStride===undefined&&v.v.byteLength<=4000000);
@@ -758,13 +758,13 @@ function headOf(buffer,{doc,at,size}){
   return file.buffer;
 }
 
-export async function loadLocalAvatar(file){
+export async function loadLocalAvatar(file,{previewOnly=false}={}){
   check(file&&typeof file.arrayBuffer==='function'&&/\.glb$/i.test(file.name)&&integer(file.size,CHARACTER_LIMIT,28),'请选择 12 MiB 以内的 .glb 文件');
   let buffer=await file.arrayBuffer();
   const character=isCharacter(buffer);
   if(character)buffer=headOf(buffer,character);
   const {root,bin}=unpackGLB(buffer);
-  const source=schema(root,bin),{out,decoded}=await importImages(source);
+  const source=schema(root,bin,!previewOnly),{out,decoded}=await importImages(source);
   const name=Array.from(file.name.replace(/\.glb$/i,'').replace(/[\p{Cc}\p{Cf}]/gu,'')).slice(0,52).join('').trim()||'本地 GLB';
   let closed=false;
   const descriptor={key:'local',name,create(){check(!closed,'模型不可用');return localModel(source,out);},

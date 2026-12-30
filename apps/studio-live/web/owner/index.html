@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#141225">
-  <title>实时卡通头 · Sprite Studio</title>
+  <title>Studio Live · 个人数字人</title>
   <link rel="icon" href="data:,">
   <link rel="stylesheet" href="./studio.css">
   <script type="module" src="./app.mjs"></script>
@@ -18,14 +18,51 @@
     <div class="heading">
       <div>
         <div class="eyebrow">NEO / CAMERA EFFECT</div>
-        <h1>实时卡通头</h1>
-        <p>转头、眨眼、抬眉或笑一下，看看 3D 角色怎么回应。</p>
+        <h1>我的 3D 数字人</h1>
+        <p>从摄像头创建个人 GNM 头部模型，并实时驱动表情。</p>
       </div>
       <div class="controls">
         <button type="button" id="start" class="primary" disabled>开启摄像头</button>
         <button type="button" id="stop" class="secondary" disabled>停止</button>
       </div>
     </div>
+    <details class="scanner" id="scanner" open>
+      <summary>创建我的 GNM 模型</summary>
+      <p>拍摄正脸、左右侧脸；再采集闭眼、张嘴和微笑，生成可驱动模型。</p>
+      <div class="scan-work">
+        <div class="scan-view">
+          <video id="scan-camera" muted playsinline hidden aria-label="扫描原始摄像头画面"></video>
+          <canvas id="scan-model-preview" width="228" height="228" hidden aria-label="生成的 GNM 头部模型"></canvas>
+          <span id="scan-placeholder">开启摄像头开始扫描</span>
+        </div>
+        <div class="scan-actions">
+          <label for="scan-pose">拍摄动作</label>
+          <select id="scan-pose">
+            <option value="neutral">正脸放松</option><option value="left">向左转头</option><option value="right">向右转头</option>
+            <option value="blink">双眼闭合</option><option value="jawOpen">张嘴</option><option value="smile">微笑</option>
+          </select>
+          <div class="scan-buttons">
+            <button class="secondary" id="scan-photo" type="button" disabled>拍照</button>
+            <button class="secondary" id="scan-save-photo" type="button" disabled>保存照片</button>
+            <button class="secondary" id="scan-record" type="button" disabled>录制 10 秒</button>
+            <button class="secondary" id="scan-stop-video" type="button" disabled>停止录制</button>
+            <button class="secondary" id="scan-save-video" type="button" disabled>保存视频</button>
+            <button class="secondary" id="scan-clear" type="button">清空采集</button>
+          </div>
+          <p id="scan-samples" aria-live="polite">尚未采集</p>
+        </div>
+      </div>
+      <label class="agent-consent"><input id="scan-agent" type="checkbox"> 允许本页 Agent 控制摄像头、拍照、录制和生成（关闭页面自动撤销）</label>
+      <p class="scan-privacy">照片和视频先留在本浏览器。点击生成后仅选定照片会发送至你自己的 Neo Master 本地 GNM 推理；原始照片处理后清除，视频不会上传。模型不含头发、衣服或照片纹理；成功生成的新模型会替换上一次生成结果。</p>
+      <div class="scan-buttons">
+        <button id="scan-generate" class="primary" type="button" disabled>生成 GNM 模型</button>
+        <button id="scan-cancel" class="secondary" type="button" disabled>取消生成</button>
+        <button id="scan-download" class="secondary" type="button" disabled>下载 GLB</button>
+        <button id="scan-use" class="secondary" type="button" disabled>应用到实时镜头</button>
+        <button id="scan-forget" class="secondary" type="button" disabled>删除生成模型</button>
+      </div>
+      <p id="scan-status" role="status" aria-live="polite">正在检查本地 GNM 环境…</p>
+    </details>
     <section class="avatars" aria-label="卡通头选择">
       <canvas id="avatar-preview" width="104" height="104" aria-label="卡通头预览"></canvas>
       <div class="avatar-picker">
@@ -72,7 +109,7 @@
       </div>
     </section>
     <footer>
-      <span>只在此浏览器处理，不上传画面，不开启麦克风。</span>
+      <span>实时追踪在浏览器处理，不开启麦克风。</span>
       <span>MediaPipe 人脸追踪 · 3D 卡通角色 · 实验版</span>
     </footer>
   </main>

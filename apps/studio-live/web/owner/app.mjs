@@ -1,11 +1,12 @@
 import {createTracker,measurements} from './tracking.mjs';
+import {createScanner} from './scan.mjs';
 import {faceRenderer,builtins,loadLocalAvatar,AvatarImportError} from './avatar.mjs';
 
 const $=id=>document.getElementById(id);
 const video=$('input'), frame=$('frame'), picture=$('picture'), backdrop=$('backdrop'), overlay=$('head');
 const status=$('status'), indicator=$('indicator'), fps=$('fps'), start=$('start'), stop=$('stop');
 const ctx=backdrop.getContext('2d',{alpha:false});
-let epoch=0,live=null,mode='idle';
+let epoch=0,live=null,mode='idle',scanner=null;
 const chooser=$('avatar-select'),fileInput=$('avatar-file'),importBtn=$('import-avatar'),avatarMsg=$('avatar-message');
 const preview=$('avatar-preview'),pc=preview.getContext('2d');
 let chosen=builtins.pip,localModel=null,selectionEpoch=0;
@@ -90,9 +91,11 @@ void (async()=>{
 })();
 
 const set=(state,label)=>{
-  if(mode!==state||status.textContent!==label){mode=state;status.textContent=label;indicator.dataset.state=state;}
+  const changed=mode!==state||status.textContent!==label;
+  if(changed){mode=state;status.textContent=label;indicator.dataset.state=state;}
   start.disabled=state!=='idle'&&state!=='error';
   stop.disabled=state==='idle'||state==='error';
+  if(changed)scanner?.onState();
 };
 const release=media=>media?.getTracks().forEach(t=>t.stop());
 function fitStage(){
@@ -120,6 +123,7 @@ function halt(statusMode='idle',label='摄像头已关闭'){
   backdrop.width=backdrop.height=1;
   overlay.width=overlay.height=1;
   set(statusMode,label);
+  scanner?.onHalt();
 }
 
 function next(s){
@@ -207,4 +211,7 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&live)halt(
 overlay.addEventListener('webglcontextlost',event=>{event.preventDefault();if(live)halt('error','3D 渲染已暂停，请重试');});
 chooser.disabled=false;
 importBtn.disabled=false;
+scanner=createScanner({video,request,halt,getMode:()=>mode,getAvatar:()=>chosen.key,
+  select:key=>{if(!builtins[key]&&(key!=='local'||!localModel))throw Error('模型不存在');++selectionEpoch;swap(key==='local'?localModel:builtins[key]);},
+  adopt,save:async file=>{await handoff('readwrite',s=>s.put({blob:file,name:'我的 GNM 头部'},'character'));forget.hidden=false;}});
 set('idle','摄像头已关闭');
