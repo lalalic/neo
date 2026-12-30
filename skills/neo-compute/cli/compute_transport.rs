@@ -201,6 +201,91 @@ fn time_left(deadline: Instant, limit: Duration) -> Result<Duration, String> {
     Ok(remaining.min(limit))
 }
 
+/// Classify the runtime's bounded private log without returning any raw
+/// provider text, input paths, tokens, or URLs. A category is not a diagnosis.
+fn failure_detail(status: &Value) -> String {
+    let log = status["log"]
+        .as_str()
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    let category = if log.contains("cuda out of memory") || log.contains("outofmemoryerror") {
+        "GPU memory exhausted"
+    } else if log.contains("401 client error")
+        || log.contains("403 client error")
+        || log.contains("gatedrepoerror")
+        || log.contains("repositorynotfounderror")
+    {
+        "model asset access rejected"
+    } else if log.contains("readtimeout")
+        || log.contains("connecttimeout")
+        || log.contains("connectionerror")
+        || log.contains("connection reset")
+        || log.contains("temporary failure in name resolution")
+    {
+        "workload network or model download failed"
+    } else if log.contains("modulenotfounderror") || log.contains("importerror") {
+        "workload dependency unavailable"
+    } else if log.contains("did not return the original frame size")
+        || log.contains("result duration does not match")
+        || log.contains("final clip duration mismatch")
+    {
+        "model output failed dimension or duration verification"
+    } else if log.contains("no face") || log.contains("no facial landmarks") {
+        "face detection did not produce usable landmarks"
+    } else if log.contains("timeoutexpired") {
+        "workload subprocess timed out"
+    } else if log.contains("filenotfounderror") || log.contains("no such file or directory") {
+        "workload input or model asset missing"
+    } else {
+        "workload exited without a recognized failure category"
+    };
+    let code = status["exitCode"]
+        .as_i64()
+        .filter(|n| (0..=255).contains(n));
+    format!(
+        "Compute service reported failure: {category}{}; raw task logs suppressed",
+        code.map(|n| format!(" (exit {n})")).unwrap_or_default()
+    )
+}
+
+#[cfg(test)]
+mod failure_tests {
+    use super::*;
+
+    #[test]
+    fn failure_categories_never_echo_sensitive_workload_logs() {
+        for (log, category) in [
+            (
+                "CUDA out of memory. /private/owner.mov token=private",
+                "GPU memory exhausted",
+            ),
+            (
+                "requests.exceptions.ReadTimeout https://secret.invalid",
+                "workload network or model download failed",
+            ),
+            (
+                "ModuleNotFoundError: private",
+                "workload dependency unavailable",
+            ),
+            (
+                "MuseTalk result duration does not match the voice",
+                "model output failed dimension or duration verification",
+            ),
+            (
+                "unrecognized secret",
+                "without a recognized failure category",
+            ),
+        ] {
+            let msg = failure_detail(&json!({"phase":"failed","exitCode":1,"log":log}));
+            assert!(msg.contains(category));
+            assert!(msg.contains("exit 1"));
+            assert!(
+                !msg.contains("private") && !msg.contains("secret") && !msg.contains("https://")
+            );
+        }
+    }
+}
+
 /// Called after HF reports an allocated job; the caller sets the startup
 /// cutoff from the original lease deadline. Vast retains its existing cap.
 pub fn run_service_with_readiness(
@@ -232,6 +317,7 @@ pub fn run_service_with_readiness(
             "Compute service readiness deadline reached; last health check: {last}"
         ));
     }
+    eprintln!("Compute service ready; uploading authorized inputs");
     for binding in inputs {
         let name = binding["name"].as_str().ok_or("Invalid input binding")?;
         let path = binding["file"].as_str().ok_or("Missing input file")?;
@@ -255,26 +341,40 @@ pub fn run_service_with_readiness(
             return Err("Incomplete Compute upload".into());
         }
     }
+    eprintln!("Compute input transfer complete; starting workload");
     endpoint.json_post(
         "/start",
         b"{}",
         "application/json",
         time_left(deadline, Duration::from_secs(20))?,
     )?;
+    let mut transient_errors = 0;
     loop {
         if Instant::now() + Duration::from_secs(45) >= deadline {
             return Err("Compute service timed out".into());
         }
-        let status = endpoint.json_get("/status", time_left(deadline, Duration::from_secs(20))?)?;
+        let status =
+            match endpoint.json_get("/status", time_left(deadline, Duration::from_secs(20))?) {
+                Ok(v) => {
+                    transient_errors = 0;
+                    v
+                }
+                Err(_e) if transient_errors < 3 => {
+                    transient_errors += 1;
+                    eprintln!("Temporary Compute status error; querying the same workload again");
+                    thread::sleep(Duration::from_secs(2));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
         match status["phase"].as_str() {
             Some("completed") => break,
             Some("running") => thread::sleep(Duration::from_secs(2)),
-            Some("failed") => {
-                return Err("Compute service reported failure; raw task logs suppressed".into())
-            }
+            Some("failed") => return Err(failure_detail(&status)),
             _ => return Err("Compute service reported invalid phase".into()),
         }
     }
+    eprintln!("Compute workload completed; downloading output");
     let mut result = Vec::new();
     for binding in outputs {
         let name = binding["name"].as_str().ok_or("Invalid output binding")?;

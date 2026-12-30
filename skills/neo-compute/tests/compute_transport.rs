@@ -10,13 +10,18 @@ use std::{
 fn server(
     reply_size: Option<usize>,
     warming: usize,
+    status_retry: bool,
 ) -> (Endpoint, thread::JoinHandle<Vec<String>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = thread::spawn(move || {
         let mut paths = Vec::new();
-        for attempt in 0..(warming + 5) {
-            let index = attempt.saturating_sub(warming);
+        for attempt in 0..(warming + 5 + usize::from(status_retry)) {
+            let mut index = attempt.saturating_sub(warming);
+            let reject_status = status_retry && index == 3;
+            if status_retry && index > 3 {
+                index -= 1;
+            }
             let (mut socket, _) = listener.accept().unwrap();
             socket
                 .set_read_timeout(Some(Duration::from_secs(5)))
@@ -44,6 +49,11 @@ fn server(
             }
             if attempt < warming {
                 assert_eq!(path, "/health");
+                socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                continue;
+            }
+            if reject_status {
+                assert_eq!(path, "/status");
                 socket.write_all(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
                 continue;
             }
@@ -75,7 +85,7 @@ fn native_compute_service_uploads_and_atomically_publishes_verified_output() {
     let input = temp.path().join("input.bin");
     let output = temp.path().join("output.bin");
     fs::write(&input, "SYNTHETIC_INPUT").unwrap();
-    let (endpoint, server) = server(None, 0);
+    let (endpoint, server) = server(None, 0, false);
     let result = run_service(
         &endpoint,
         &[json!({"name":"media","file":input})],
@@ -103,7 +113,7 @@ fn native_compute_rejects_truncated_download_and_never_publishes_partial_output(
     let input = temp.path().join("input.bin");
     let output = temp.path().join("output.bin");
     fs::write(&input, "SYNTHETIC_INPUT").unwrap();
-    let (endpoint, server) = server(Some(20), 0);
+    let (endpoint, server) = server(Some(20), 0, false);
     let result = run_service(
         &endpoint,
         &[json!({"name":"media","file":input})],
@@ -127,7 +137,7 @@ fn allocated_job_warms_up_before_any_input_is_uploaded() {
     let input = temp.path().join("input.bin");
     let output = temp.path().join("output.bin");
     fs::write(&input, "SYNTHETIC_INPUT").unwrap();
-    let (endpoint, handle) = server(None, 2);
+    let (endpoint, handle) = server(None, 2, false);
     let now = Instant::now();
     run_service_with_readiness(
         &endpoint,
@@ -158,4 +168,32 @@ fn expired_startup_deadline_does_not_upload_or_start() {
     let e = run_service_with_readiness(&endpoint, &[], &[], now + Duration::from_secs(60), now)
         .unwrap_err();
     assert!(e.contains("readiness deadline reached"));
+}
+
+#[test]
+fn temporary_status_disconnect_requeries_same_workload_without_new_start() {
+    let temp = tempfile::tempdir().unwrap();
+    let input = temp.path().join("input.bin");
+    let output = temp.path().join("output.bin");
+    fs::write(&input, "SYNTHETIC_INPUT").unwrap();
+    let (endpoint, handle) = server(None, 0, true);
+    run_service(
+        &endpoint,
+        &[json!({"name":"media","file":input})],
+        &[json!({"name":"result","file":output})],
+        Instant::now() + Duration::from_secs(95),
+    )
+    .unwrap();
+    assert_eq!(fs::read(output).unwrap(), b"SYNTHETIC_OUTPUT");
+    assert_eq!(
+        handle.join().unwrap(),
+        vec![
+            "/health",
+            "/inputs/media",
+            "/start",
+            "/status",
+            "/status",
+            "/outputs/result"
+        ]
+    );
 }
