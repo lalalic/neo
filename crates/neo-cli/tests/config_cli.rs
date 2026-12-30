@@ -364,10 +364,60 @@ fn config_help_is_read_only_and_lists_all_supported_commands() {
         ] {
             assert!(help.contains(command), "missing help: {command}");
         }
-        assert!(help.contains("workspace-only"));
+        assert!(help.contains("oauth-callbacks get"));
     }
     assert!(!f.neo_home.exists());
     assert!(f.ok(&["--help"]).contains("neo config --help"));
     assert!(!f.run(&["config", "unknown"]).status.success());
     assert!(!f.neo_home.exists());
+}
+
+#[test]
+fn oauth_callbacks_compare_and_set_preserves_workspace_and_unrelated_tables() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    let original = fs::read_to_string(f.config()).unwrap();
+    fs::write(f.config(), format!("# owner comment\n{original}\n[mcp]\nport = 6767 # keep\n[mcp.oauth]\nother = true # keep\n[models]\nenabled = true\n")).unwrap();
+    let get =
+        || serde_json::from_str::<Value>(&f.ok(&["config", "oauth-callbacks", "get"])).unwrap();
+    assert!(get().is_null());
+    let input = f.tmp.path().join("change.json");
+    let change = |old: Value, new: Value| {
+        fs::write(
+            &input,
+            serde_json::json!({"expected":old, "replacement":new}).to_string(),
+        )
+        .unwrap();
+        f.run(&[
+            "config",
+            "oauth-callbacks",
+            "replace",
+            input.to_str().unwrap(),
+        ])
+    };
+    let rules = serde_json::json!([
+        {"id":"chatgpt","url":"https://chatgpt.com/connector_platform_oauth_redirect","setup_provider":"chatgpt"},
+        {"id":"loopback","origin":"http://127.0.0.1","path_pattern":"/neo/oauth/callback","port_range":[1024,65535]},
+        {"id":"relay","origin":"https://relay.example","path_pattern":"/r/[a-z]{24}","get_navigation":true}
+    ]);
+    assert!(change(Value::Null, rules.clone()).status.success());
+    assert_eq!(get(), rules);
+    let written = fs::read_to_string(f.config()).unwrap();
+    assert!(written.contains("[[mcp.oauth.callbacks]]") && written.contains("other = true # keep"));
+    assert!(written.contains("# owner comment") && written.contains("port = 6767 # keep"));
+    assert!(!change(Value::Null, serde_json::json!([])).status.success());
+    assert_eq!(fs::read_to_string(f.config()).unwrap(), written);
+    f.ok(&[
+        "config",
+        "set",
+        "workspace.neoRoot",
+        f.second.to_str().unwrap(),
+    ]);
+    assert_eq!(get(), rules);
+    assert!(change(rules, serde_json::json!([])).status.success());
+    assert_eq!(get(), serde_json::json!([]));
+    assert_eq!(
+        fs::metadata(f.config()).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
 }
