@@ -336,20 +336,22 @@ fn destination(name: &str, state: &Value, gateway: &Gateway) -> Result<Destinati
                 .as_u64()
                 .filter(|v| *v > 0)
                 .ok_or("Missing Vast instance ID")?;
-            if let Some(port) = gateway
-                .tunnels
-                .lock()
-                .map_err(|_| "Compute tunnel lock poisoned")?
-                .get(name)
-                .filter(|(old, _)| *old == id)
-                .map(|(_, t)| t.port)
             {
-                return Ok(Destination {
-                    host: "127.0.0.1".into(),
-                    port,
-                    tls: false,
-                    bearer: None,
-                });
+                let mut tunnels = gateway.tunnels.lock()
+                    .map_err(|_| "Compute tunnel lock poisoned")?;
+                if let Some((old, tunnel)) = tunnels.get_mut(name) {
+                    if *old == id && tunnel.alive()? {
+                        return Ok(Destination {
+                            host: "127.0.0.1".into(),
+                            port: tunnel.port,
+                            tls: false,
+                            bearer: None,
+                        });
+                    }
+                }
+                // A healthy forward is reused; only a dead or obsolete
+                // instance's child is replaced.
+                tunnels.remove(name);
             }
             // New SSH tunnel is created only once per service/instance and
             // only after a validated paid session. Browser gets 503 while
@@ -359,7 +361,6 @@ fn destination(name: &str, state: &Value, gateway: &Gateway) -> Result<Destinati
                 .lock()
                 .map_err(|_| "Tunnel request lock poisoned")?;
             if pending.get(name) != Some(&id) {
-                pending.insert(name.into(), id);
                 let tunnels = gateway.tunnels.clone();
                 let tasks = gateway.pending.clone();
                 let key = name.to_string();
@@ -367,19 +368,44 @@ fn destination(name: &str, state: &Value, gateway: &Gateway) -> Result<Destinati
                     .as_i64()
                     .unwrap_or(0)
                     .saturating_sub(chrono::Utc::now().timestamp_millis());
-                let duration = (deadline.max(0) as u64 / 1000).min(420);
+                let duration = Duration::from_millis(deadline.max(0) as u64).min(Duration::from_secs(900));
+                let started = state["startedAt"].as_i64().ok_or("Missing Vast Web lease start")?;
+                let end = state["deadline"].as_i64().ok_or("Missing Vast Web lease deadline")?;
+                let seconds = end.saturating_sub(started).max(0) as u64 / 1000;
+                let config = compute_web::service(name)?;
+                let hourly = state["maxHourly"].as_f64().or_else(|| config["maxHourly"].as_f64()).ok_or("Missing Vast Web hourly ceiling")?;
+                let budget = state["budget"].as_f64().ok_or("Missing Vast Web budget")?;
+                let price = compute::VastPriceLimit::new(hourly, budget, seconds)?;
+                let lease = state["lease"].as_str().map(str::to_owned);
                 let ssh_key = std::env::var_os("NEO_COMPUTE_VAST_SSH_KEY")
                     .map(PathBuf::from)
                     .unwrap_or_else(|| compute::home().unwrap_or_default().join(".ssh/id_ed25519"));
+                pending.insert(name.into(), id);
                 thread::spawn(move || {
                     let result = compute::vast_tunnel(
                         id,
                         &ssh_key,
-                        Instant::now() + Duration::from_secs(duration),
+                        Instant::now() + duration,
+                        Some(price),
                     );
-                    if let Ok(tunnel) = result {
-                        if let Ok(mut map) = tunnels.lock() {
-                            map.insert(key.clone(), (id, tunnel));
+                    match result {
+                        Ok(tunnel) => {
+                            if compute_web::safe_status(&key).is_ok_and(|s| s["phase"] == "running" && s["instanceId"].as_u64() == Some(id)) {
+                                if let Ok(mut map) = tunnels.lock() {
+                                    map.insert(key.clone(), (id, tunnel));
+                                }
+                            }
+                        }
+                        Err(error) => {
+                            // All startup messages are bounded safe classifications.
+                            eprintln!("{error}");
+                            if error.starts_with("Vast actual all-in rate") {
+                                if let Some(ref path) = lease {
+                                    if compute::cleanup_lease(&["--lease".into(), path.clone()]).is_err() {
+                                        eprintln!("Vast Web over-budget cleanup not verified; watchdog retained");
+                                    }
+                                }
+                            }
                         }
                     }
                     if let Ok(mut map) = tasks.lock() {

@@ -5,6 +5,9 @@ use crate::process_guard;
 mod lip_sync;
 #[path = "compute_kaggle.rs"]
 mod kaggle;
+#[path = "compute_vast_startup.rs"]
+mod vast_startup;
+pub(crate) use vast_startup::{batch_readiness_deadline, lease_deadline, vast_tunnel, verify_created_price, Tunnel, VastPriceLimit};
 use regex::Regex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -890,11 +893,14 @@ pub(crate) fn hf_cleanup(lease: &Value) -> Result<String, String> {
     hf_reconcile_label(label)
 }
 pub(crate) fn vast_instances() -> Result<Vec<Value>, String> {
+    vast_instances_with_timeout(Duration::from_secs(45))
+}
+fn vast_instances_with_timeout(timeout: Duration) -> Result<Vec<Value>, String> {
     let text = capture(
         "vastai",
         &["show", "instances", "--raw"],
         None,
-        Duration::from_secs(45),
+        timeout,
     )?;
     let rows: Value = serde_json::from_str(&text).map_err(|_| "Invalid Vast instance list JSON")?;
     rows.as_array()
@@ -1163,9 +1169,11 @@ pub(crate) fn vast_offers(plan: &Value) -> Result<Vec<Value>, String> {
         "gpu_name={} num_gpus=1 rentable=true",
         gpu.replace(' ', "_")
     );
+    let disk = plan["disk"].as_u64().ok_or("Vast disk requirement missing")?;
+    let storage = disk.to_string();
     let text = capture(
         "vastai",
-        &["search", "offers", &filter, "--raw"],
+        &["search", "offers", &filter, "--storage", &storage, "--raw"],
         None,
         Duration::from_secs(45),
     )?;
@@ -1174,9 +1182,6 @@ pub(crate) fn vast_offers(plan: &Value) -> Result<Vec<Value>, String> {
     let max = plan["maxHourly"]
         .as_f64()
         .ok_or("Vast hourly rate limit missing")?;
-    let disk = plan["disk"]
-        .as_u64()
-        .ok_or("Vast disk requirement missing")?;
     let countries = plan["countries"]
         .as_array()
         .ok_or("Vast countries list missing")?;
@@ -1243,129 +1248,6 @@ pub(crate) fn watchdog_start(path: &Path) -> Result<(), String> {
 fn watchdog_start(_path: &Path) -> Result<(), String> {
     Err("Vast rental requires a supported watchdog host".into())
 }
-fn vast_ssh_url(instance: u64, deadline: std::time::Instant) -> Result<url::Url, String> {
-    while std::time::Instant::now() < deadline {
-        let raw = capture(
-            "vastai",
-            &["ssh-url", &instance.to_string()],
-            None,
-            Duration::from_secs(15),
-        );
-        if let Ok(text) = raw {
-            if let Ok(parsed) = url::Url::parse(text.trim()) {
-                let username = parsed.username();
-                if parsed.scheme() == "ssh"
-                    && parsed.host_str().is_some()
-                    && parsed.port().is_some_and(|p| p > 0)
-                    && (username.is_empty() || rx(r"^[A-Za-z0-9_.-]+$").is_match(username))
-                {
-                    return Ok(parsed);
-                }
-            }
-        }
-        std::thread::sleep(Duration::from_secs(3));
-    }
-    Err("Vast SSH destination unavailable".into())
-}
-pub(crate) struct Tunnel {
-    child: std::process::Child,
-    pub(crate) port: u16,
-}
-impl Drop for Tunnel {
-    fn drop(&mut self) {
-        #[cfg(unix)]
-        unsafe {
-            libc::kill(-(self.child.id() as i32), libc::SIGTERM);
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
-    }
-}
-pub(crate) fn vast_tunnel(
-    instance: u64,
-    key: &Path,
-    deadline: std::time::Instant,
-) -> Result<Tunnel, String> {
-    use std::net::TcpListener;
-    #[cfg(unix)]
-    use std::os::unix::process::CommandExt;
-    use std::process::Stdio;
-    if !key.is_file() {
-        return Err("Vast SSH private key not found".into());
-    }
-    let url = vast_ssh_url(instance, deadline)?;
-    let host = url.host_str().ok_or("Missing Vast SSH hostname")?;
-    let port = url.port().ok_or("Missing Vast SSH port")?;
-    let user = if url.username().is_empty() {
-        "root"
-    } else {
-        url.username()
-    };
-    if !rx(r"^[A-Za-z0-9_.-]+$").is_match(host) {
-        return Err("Unsafe Vast SSH hostname".into());
-    }
-    for _ in 0..35 {
-        if std::time::Instant::now() >= deadline {
-            break;
-        }
-        let reserved =
-            TcpListener::bind("127.0.0.1:0").map_err(|_| "Cannot reserve loopback tunnel port")?;
-        let local = reserved.local_addr().map_err(|e| e.to_string())?.port();
-        drop(reserved);
-        let alias = format!("vast-{instance}");
-        let mapping = format!("127.0.0.1:{local}:127.0.0.1:8000");
-        let destination = format!("{user}@{host}");
-        let mut command = Command::new("ssh");
-        command.args(["-N", "-T", "-i"]).arg(key).args([
-            "-p",
-            &port.to_string(),
-            "-o",
-            "BatchMode=yes",
-            "-o",
-            "ConnectTimeout=8",
-            "-o",
-            "ServerAliveInterval=8",
-            "-o",
-            "ServerAliveCountMax=3",
-            "-o",
-            "StrictHostKeyChecking=accept-new",
-            "-o",
-            &format!("HostKeyAlias={alias}"),
-            "-L",
-            &mapping,
-            &destination,
-        ]);
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null());
-        #[cfg(unix)]
-        command.process_group(0);
-        let child = command
-            .spawn()
-            .map_err(|_| "Cannot launch Vast SSH tunnel")?;
-        let mut tunnel = Tunnel { child, port: local };
-        let endpoint = crate::compute_transport::Endpoint::local(local)?;
-        for _ in 0..3 {
-            std::thread::sleep(Duration::from_secs(2));
-            if tunnel
-                .child
-                .try_wait()
-                .map_err(|_| "Cannot observe Vast tunnel")?
-                .is_some()
-            {
-                break;
-            }
-            if endpoint
-                .json_get("/health", Duration::from_secs(2))
-                .is_ok_and(|r| r["ok"] == true && r["service"] == "neo-gpu-v1")
-            {
-                return Ok(tunnel);
-            }
-        }
-    }
-    Err("Vast SSH tunnel/service unavailable".into())
-}
 fn run_vast(plan: &Value) -> Result<Value, String> {
     let instances = vast_instances()?;
     if instances.iter().any(|i| {
@@ -1384,14 +1266,17 @@ fn run_vast(plan: &Value) -> Result<Value, String> {
         .as_u64()
         .ok_or("Vast timeout unavailable")?;
     let budget = plan["budget"].as_f64().ok_or("Vast budget unavailable")?;
-    if rate * seconds as f64 / 3600.0 + 1.0 > budget {
-        return Err("Vast cost estimate + safety margin exceeds budget".into());
-    }
+    let max_hourly = plan["maxHourly"].as_f64().ok_or("Vast hourly rate limit missing")?;
+    let price = VastPriceLimit::new(max_hourly, budget, seconds)?;
+    price.verify(rate).map_err(|_| "Vast cost estimate + safety margin exceeds approved budget or hourly rate")?;
     let offer = best["id"].as_u64().ok_or("Vast offer ID missing")?;
     let image = plan["image"].as_str().ok_or("Vast image unavailable")?;
     let (lease, mut data) = lease_new("vast", plan)?;
+    let deadline = lease_deadline(data["deadline"].as_i64().ok_or("Vast lease deadline missing")?);
+    let readiness = batch_readiness_deadline(deadline, seconds);
     let label = format!("neo-gpu-{}", uid()?);
     data["label"] = json!(label);
+    data["quotedRate"] = json!(rate);
     data["rate"] = json!(rate);
     write_private_state(&lease, &data)?;
     // The watchdog is independent of this CLI and starts before provider
@@ -1401,6 +1286,12 @@ fn run_vast(plan: &Value) -> Result<Value, String> {
     let onstart = runtime_onstart(false);
     let mut instance: Option<u64> = None;
     let result = (|| {
+        let create_timeout = readiness
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_secs(55));
+        if create_timeout.is_zero() {
+            return Err("Vast original lease startup deadline expired before creation".into());
+        }
         let text = capture(
             "vastai",
             &[
@@ -1421,7 +1312,7 @@ fn run_vast(plan: &Value) -> Result<Value, String> {
                 "--raw",
             ],
             None,
-            Duration::from_secs(55),
+            create_timeout,
         )?;
         let response: Value = serde_json::from_str(&text)
             .map_err(|_| "Vast create returned invalid JSON; reconcile by label")?;
@@ -1437,21 +1328,13 @@ fn run_vast(plan: &Value) -> Result<Value, String> {
             .as_str()
             .map(PathBuf::from)
             .unwrap_or_else(|| home().unwrap_or_default().join(".ssh/id_ed25519"));
-        let deadline = std::time::Instant::now() + Duration::from_secs(seconds);
-        let tunnel = vast_tunnel(
-            id,
-            &key,
-            std::cmp::min(
-                deadline
-                    .checked_sub(Duration::from_secs(120))
-                    .unwrap_or(deadline),
-                std::time::Instant::now() + Duration::from_secs(420),
-            ),
-        )?;
+        let tunnel = vast_tunnel(id, &key, readiness, Some(price))?;
+        data["rate"] = json!(tunnel.hourly_rate);
+        write_private_state(&lease, &data)?;
         let endpoint = crate::compute_transport::Endpoint::local(tunnel.port)?;
         let inputs = plan["inputs"].as_array().ok_or("Vast inputs missing")?;
         let outputs = plan["outputs"].as_array().ok_or("Vast outputs missing")?;
-        let files = crate::compute_transport::run_service(&endpoint, inputs, outputs, deadline)?;
+        let files = crate::compute_transport::run_service_with_readiness(&endpoint, inputs, outputs, deadline, readiness)?;
         drop(tunnel);
         Ok(
             json!({"event":"NEO_GPU_RUN_PASS","provider":"vast","instanceId":id,"outputs":files,"lease":lease}),

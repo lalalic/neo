@@ -66,6 +66,27 @@ endpoint with the remaining startup time, reserving one third of the requested t
 batch and output. Allocation timeout and service-readiness failures are
 reported separately; the lease watchdog and provider timeout remain in force.
 
+For Vast, price offers with the **configured** disk using `vastai search
+offers --storage GIB --raw`, rather than the CLI's default storage quote.
+Verify the exact allocated instance's actual all-in hourly rate against both
+`--max-hourly` and the full original time-budget plus $1 cleanup reserve,
+while loading and again before input transfer. An over-ceiling rental is
+destroyed and verified, not silently continued; price verification cannot
+guarantee the provider's final bill.
+
+A Vast batch's hard deadline begins **before instance creation** and is never
+reset when allocation/image startup is slow. Startup gets at most 900 seconds
+of that original budget, reserving at least one third (and at least 120
+seconds) for work and output. Wait for the actual instance status
+`running`/ready and verified quote before SSH. Retain an open tunnel through
+the container health wait; replace it only if the SSH child actually exits.
+No additional rental is created by startup retries. Startup diagnostics
+distinguish provider allocation/image delay, SSH auth/host identity/forwarding,
+and container health. Raw provider responses, SSH stderr, credentials and
+destinations are never logged by this path. Web startup verifies the all-in
+price before linking the browser; its cached tunnel is reused only while the
+exact instance is current and SSH remains alive.
+
 ## Kaggle notebook batch provider
 
 Kaggle uses its official Notebook API rather than the Docker wrapper. For legitimate bounded ML/data-science experiments, see [Kaggle ML example](examples/kaggle-ml/README.md). The separate capability accepts Python source or notebooks with explicit `--provider kaggle --notebook FILE`; Docker service/image, web gateway, paid rental and production lip-sync remain HF/Vast only. It verifies pinned private notebook execution and named outputs, retaining a lease on uncertainty. No provider fallback or notebook deletion is automatic.
@@ -73,6 +94,7 @@ Kaggle uses its official Notebook API rather than the Docker wrapper. For legiti
 ## Architecture
 
 - `cli/compute.rs`: native image building, registry, HF/Vast provider orchestration, and cleanup watchdog; private service metadata stays under `~/.config/neo/compute/services.json`.
+- `cli/compute_vast_startup.rs`: exact-instance status/rate, bounded allocation, SSH forwarding and redacted readiness diagnostics.
 - `cli/compute_kaggle.rs`: private notebook batch, version-pinned status/output and terminal-state lease reconciliation.
 - `cli/compute_transport.rs`: input/output validation, authenticated transfer, and result checks.
 - `cli/compute_web.rs` and `cli/compute_gateway.rs`: bounded web session lifecycle and authenticated gateway.
@@ -84,7 +106,7 @@ The host CLI remains compiled into `neo` and is invoked as `neo compute`. Provid
 ## Testing
 
 ```sh
-cargo test --locked -p neo-harness-cli --test compute_native --test compute_gateway --test compute_transport
+cargo test --locked -p neo-harness-cli --lib --test compute_native --test compute_gateway --test compute_transport
 neo compute build --dockerfile skills/neo-compute/examples/hello/Dockerfile --dry-run
 ```
 

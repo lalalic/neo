@@ -386,6 +386,11 @@ fn start(args: &[String]) -> Result<Value, String> {
     if !matches!(prior["phase"].as_str(), Some("stopped" | "failed")) {
         return Err("Compute Web session already active or requires reconciliation".into());
     }
+    if config["provider"] == "vast" && compute::vast_instances()?.iter().any(|r| {
+        r["label"].as_str().is_some_and(|v| v.starts_with("neo-gpu-"))
+    }) {
+        return Err("An existing Neo Vast GPU instance must be reconciled first".into());
+    }
     let (rate, offer) = provider_rate(&config)?;
     let seconds = config["seconds"]
         .as_u64()
@@ -415,6 +420,10 @@ fn start(args: &[String]) -> Result<Value, String> {
     let mut session = json!({"provider":provider,"image":image,"phase":"starting",
         "startedAt":now,"deadline":deadline,"budget":budget,"rate":rate,"service":name,
         "label":label,"lease":lease});
+    if provider == "vast" {
+        session["maxHourly"] = config["maxHourly"].clone();
+        data["quotedRate"] = json!(rate);
+    }
     compute::write_private_state(&session_file(name)?, &session)?;
     // Start an independent watchdog before the provider create, and retain
     // an unreconciled lease if the provider's response is ambiguous.
@@ -455,13 +464,6 @@ fn start(args: &[String]) -> Result<Value, String> {
         }
         json!({"jobId":id})
     } else {
-        if compute::vast_instances()?.iter().any(|r| {
-            r["label"]
-                .as_str()
-                .is_some_and(|v| v.starts_with("neo-gpu-"))
-        }) {
-            return Err("An existing Neo Vast GPU instance must be reconciled first".into());
-        }
         let chosen = offer.ok_or("No Vast Web offer")?;
         let disk = config["disk"].as_u64().ok_or("Vast Web disk unavailable")?;
         let onstart = compute::runtime_onstart(true);
@@ -499,6 +501,45 @@ fn start(args: &[String]) -> Result<Value, String> {
     {
         session[key] = value.clone();
         data[key] = value.clone();
+    }
+    if provider == "vast" {
+        // Store exact allocated identity before price readback/cleanup. The
+        // watchdog must know the same instance even if this process crashes.
+        compute::write_private_state(&lease, &data)?;
+        let ceiling = compute::VastPriceLimit::new(
+            config["maxHourly"].as_f64().ok_or("Missing Vast Web hourly ceiling")?,
+            budget, seconds,
+        )?;
+        let id = data["instanceId"].as_u64().ok_or("Vast Web instance ID unavailable")?;
+        let until = compute::lease_deadline(deadline).min(std::time::Instant::now()+Duration::from_secs(45));
+        match compute::verify_created_price(id, ceiling, until) {
+            Ok(actual) => {
+                data["rate"] = json!(actual);
+                session["rate"] = json!(actual);
+            }
+            Err(error) => {
+                data["phase"] = json!("cleanup_requested");
+                let _ = compute::write_private_state(&lease, &data);
+                match compute::cleanup_vast(&data) {
+                    Ok(status) => {
+                        data["phase"] = json!("destroyed");
+                        data["terminalStatus"] = json!(status);
+                        session["phase"] = json!("failed");
+                        session["terminalStatus"] = data["terminalStatus"].clone();
+                        compute::write_private_state(&lease, &data)?;
+                        compute::write_private_state(&session_file(name)?, &session)?;
+                        return Err(error);
+                    }
+                    Err(_) => {
+                        data["phase"] = json!("cleanup_failed");
+                        session["phase"] = json!("cleanup_failed");
+                        let _ = compute::write_private_state(&lease, &data);
+                        let _ = compute::write_private_state(&session_file(name)?, &session);
+                        return Err("Vast Web price verification failed and cleanup unconfirmed; watchdog retained".into());
+                    }
+                }
+            }
+        }
     }
     data["phase"] = json!("running");
     compute::write_private_state(&lease, &data)?;

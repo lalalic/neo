@@ -1198,3 +1198,245 @@ fn kaggle_wrong_authenticated_owner_never_submits() {
     let r=f.run(&args); assert!(!r.status.success()); assert!(String::from_utf8_lossy(&r.stderr).contains("--owner"));
     assert!(!f.home.join("push-count").exists()); assert!(!f.temp.path().join("leases").exists());
 }
+
+#[test]
+fn vast_batch_waits_for_actual_allocation_and_reuses_live_ssh_until_http_ready() {
+    let f = Fixture::new();
+    // The provider, SSH and remote HTTP service are all isolated stubs.
+    // A real local TCP listener stands in for the SSH loopback forward.
+    f.fake("vastai", r#"set -eu
+case "$1:$2" in
+show:instances)
+  if ! test -f "$HOME/instance"; then echo '[]'; exit 0; fi
+  if test -f "$HOME/reported-running"; then
+    printf 'provider-running
+' >> "$HOME/trace"
+    echo '[{"id":19,"label":"neo-gpu-fixture","actual_status":"running","dph_total":0.41}]'
+  elif test -f "$HOME/loading-once"; then
+    touch "$HOME/reported-running"
+    printf 'provider-loading
+' >> "$HOME/trace"
+    echo '[{"id":19,"label":"neo-gpu-fixture","actual_status":"loading","dph_total":0.41}]'
+  else
+    touch "$HOME/loading-once"
+    printf 'provider-loading
+' >> "$HOME/trace"
+    echo '[{"id":19,"label":"neo-gpu-fixture","actual_status":"loading","dph_total":0.41}]'
+  fi;;
+search:offers)
+  case "$*" in *'--storage 80 '*) ;; *) exit 91;; esac
+  echo '[{"id":12,"gpu_name":"RTX 4090","num_gpus":1,"rentable":true,"verification":"verified","reliability2":0.99,"gpu_ram":24576,"cpu_ram":64000,"disk_space":120,"dph_total":0.40,"driver_version":"580.1","geolocation":"Chicago, US"}]';;
+create:instance)
+  test ! -f "$HOME/instance"
+  touch "$HOME/instance"
+  printf 'create
+' >> "$HOME/trace"
+  echo '{"new_contract":19}';;
+ssh-url:19)
+  test -f "$HOME/reported-running"
+  printf 'ssh-url
+' >> "$HOME/trace"
+  echo 'ssh://root@127.0.0.1:2222';;
+destroy:instance)
+  test "$3" = '19'
+  rm -f "$HOME/instance"
+  printf 'destroy
+' >> "$HOME/trace";;
+*) exit 99;;
+esac"#);
+    f.fake("ssh", r#"set -eu
+test -f "$HOME/reported-running"
+printf 'ssh-start
+' >> "$HOME/trace"
+case "$*" in *ExitOnForwardFailure=yes*) ;; *) exit 92;; esac
+port=""
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = -L ]; then
+    shift
+    port=$(printf '%s' "$1" | cut -d: -f2)
+  fi
+  shift
+done
+test -n "$port"
+exec python3 - "$port" <<'PY'
+from http.server import BaseHTTPRequestHandler, HTTPServer
+import os,sys,json
+trace=os.path.join(os.environ["HOME"],"trace")
+checks=0
+class H(BaseHTTPRequestHandler):
+    def log_message(self,*_): pass
+    def record(self,text):
+        with open(trace,"a") as f: f.write(text+"\n")
+    def send(self,code,obj,raw=False):
+        b=obj if raw else json.dumps(obj).encode()
+        self.send_response(code); self.send_header("Content-Length",str(len(b)))
+        self.send_header("Content-Type","application/octet-stream" if raw else "application/json")
+        self.end_headers(); self.wfile.write(b)
+    def do_GET(self):
+        global checks
+        if self.path=="/health":
+            checks+=1; self.record("health "+str(checks))
+            # More than the old 3-check tunnel limit: only a retained SSH
+            # child will reach successful health. Restarting resets checks.
+            if checks < 5: self.send(503,{"loading":True})
+            else: self.send(200,{"ok":True,"service":"neo-gpu-v1"})
+        elif self.path=="/status": self.send(200,{"phase":"completed"})
+        elif self.path=="/outputs/result.bin":
+            self.record("download"); self.send(200,b"synthetic-result",True)
+        else: self.send(404,{})
+    def do_POST(self):
+        data=self.rfile.read(int(self.headers.get("content-length","0")))
+        if self.path=="/inputs/input.bin":
+            assert data==b"authorized synthetic input"
+            self.record("upload"); self.send(200,{"bytes":len(data)})
+        elif self.path=="/start":
+            self.record("workload-start"); self.send(200,{"ok":True})
+        else: self.send(404,{})
+HTTPServer(("127.0.0.1",int(sys.argv[1])),H).serve_forever()
+PY"#);
+    let key=f.home.join("fake-key");
+    fs::write(&key,b"not-a-real-key").unwrap();
+    let input=f.project.join("input.bin");
+    fs::write(&input,b"authorized synthetic input").unwrap();
+    let output=f.temp.path().join("result.bin");
+    let input_binding=format!("input.bin={}",input.display());
+    let output_binding=format!("result.bin={}",output.display());
+    let result=f.run(&["compute","run","--image","ghcr.io/test/demo:v1","--provider","vast",
+        "--disk","80","--max-hourly",".45","--max-seconds","180","--budget","1.25",
+        "--ssh-key",key.to_str().unwrap(),"--input",&input_binding,"--output",&output_binding,
+        "--allow-spend","--allow-upload"]);
+    assert!(result.status.success(),"{}",String::from_utf8_lossy(&result.stderr));
+    let receipt:Value=serde_json::from_slice(&result.stdout).unwrap();
+    assert_eq!(receipt["event"],"NEO_GPU_RUN_PASS");
+    assert_eq!(receipt["instanceId"],19);
+    assert_eq!(fs::read(&output).unwrap(),b"synthetic-result");
+    let trace=fs::read_to_string(f.home.join("trace")).unwrap();
+    assert_eq!(trace.lines().filter(|line|*line=="create").count(),1);
+    assert_eq!(trace.lines().filter(|line|*line=="ssh-start").count(),1);
+    assert_eq!(trace.lines().filter(|line|*line=="workload-start").count(),1);
+    assert_eq!(trace.lines().filter(|line|*line=="destroy").count(),1);
+    assert!(trace.find("provider-loading").unwrap()<trace.find("provider-running").unwrap());
+    assert!(trace.find("provider-running").unwrap()<trace.find("ssh-start").unwrap());
+    assert!(trace.find("health 5").unwrap()<trace.find("upload").unwrap());
+    let durable:Value=serde_json::from_slice(&fs::read(receipt["lease"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(durable["phase"],"destroyed");
+    assert_eq!(durable["quotedRate"],0.40);
+    assert_eq!(durable["rate"],0.41);
+}
+
+#[test]
+fn vast_actual_quote_above_hourly_or_total_ceiling_destroys_before_ssh() {
+    for (hourly,budget,quote,expected) in [
+        (".45","1.25","0.488889","hourly limit"),
+        (".85","1.20","0.488889","total budget"),
+    ] {
+        let f=Fixture::new();
+        fs::write(f.home.join("rate"),quote).unwrap();
+        f.fake("vastai",r#"set -eu
+case "$1:$2" in
+show:instances)
+ if test -f "$HOME/instance"; then
+   printf '[{"id":73,"actual_status":"loading","dph_total":%s}]\n' "$(cat "$HOME/rate")"
+ else echo '[]'; fi;;
+search:offers)
+ case "$*" in *'--storage 80 '*) ;; *) exit 91;; esac
+ echo '[{"id":12,"gpu_name":"RTX 4090","num_gpus":1,"rentable":true,"verification":"verified","reliability2":0.99,"gpu_ram":24576,"cpu_ram":64000,"disk_space":120,"dph_total":0.30,"driver_version":"580.1","geolocation":"Chicago, US"}]';;
+create:instance)
+ touch "$HOME/instance"; printf 'create\n' >> "$HOME/trace"; echo '{"new_contract":73}';;
+destroy:instance)
+ test "$3" = 73; rm "$HOME/instance"; printf 'destroy\n' >> "$HOME/trace";;
+ssh-url:*) touch "$HOME/ssh-url"; exit 97;;
+*) exit 99;;
+esac"#);
+        f.fake("ssh",r#"touch "$HOME/ssh"; exit 98"#);
+        let key=f.home.join("fake-key");
+        fs::write(&key,b"fake-only").unwrap();
+        let output=f.temp.path().join("result.bin");
+        let binding=format!("result.bin={}",output.display());
+        let result=f.run(&["compute","run","--image","ghcr.io/test/demo:v1","--provider","vast",
+            "--disk","80","--max-hourly",hourly,"--max-seconds","1800","--budget",budget,
+            "--ssh-key",key.to_str().unwrap(),"--output",&binding,"--allow-spend"]);
+        assert!(!result.status.success());
+        let err=String::from_utf8_lossy(&result.stderr);
+        assert!(err.contains(expected) && err.contains("0.4889"),"{err}");
+        assert!(!f.home.join("ssh-url").exists());
+        assert!(!f.home.join("ssh").exists());
+        assert!(!output.exists());
+        assert_eq!(fs::read_to_string(f.home.join("trace")).unwrap(),"create
+destroy
+");
+        let lease=fs::read_dir(f.temp.path().join("leases")).unwrap().next().unwrap().unwrap().path();
+        let data:Value=serde_json::from_slice(&fs::read(lease).unwrap()).unwrap();
+        assert_eq!(data["phase"],"destroyed");
+    }
+}
+
+#[test]
+fn vast_ssh_auth_failure_is_classified_and_sanitized_before_upload() {
+    let f=Fixture::new();
+    f.fake("vastai",r#"set -eu
+case "$1:$2" in
+show:instances)
+ if test -f "$HOME/instance"; then
+   echo '[{"id":51,"actual_status":"running","dph_total":0.4}]'
+ else echo '[]'; fi;;
+search:offers)
+ echo '[{"id":12,"gpu_name":"RTX 4090","num_gpus":1,"rentable":true,"verification":"verified","reliability2":0.99,"gpu_ram":24576,"cpu_ram":64000,"disk_space":120,"dph_total":0.4,"driver_version":"580.1","geolocation":"Chicago, US"}]';;
+create:instance)
+ touch "$HOME/instance"; printf 'create\n' >> "$HOME/trace"; echo '{"new_contract":51}';;
+destroy:instance)
+ test "$3" = 51; rm "$HOME/instance"; printf 'destroy\n' >> "$HOME/trace";;
+ssh-url:51) echo 'ssh://root@127.0.0.1:2222';;
+*) exit 99;;
+esac"#);
+    f.fake("ssh",r#"printf 'ssh\n' >> "$HOME/trace"
+echo 'root@private-auth-host.test: Permission denied (publickey). SECRET /private/key' >&2
+exit 255"#);
+    let key=f.home.join("fake-key");
+    fs::write(&key,b"fake-only").unwrap();
+    let output=f.temp.path().join("result.bin");
+    let binding=format!("result.bin={}",output.display());
+    let result=f.run(&["compute","run","--image","ghcr.io/test/demo:v1","--provider","vast",
+        "--max-seconds","180","--budget","1.25","--ssh-key",key.to_str().unwrap(),
+        "--output",&binding,"--allow-spend"]);
+    assert!(!result.status.success());
+    let err=String::from_utf8_lossy(&result.stderr);
+    assert!(err.contains("SSH authentication/key rejected"),"{err}");
+    assert!(!err.contains("SECRET") && !err.contains("private-auth-host") && !err.contains("/private/key"));
+    assert_eq!(fs::read_to_string(f.home.join("trace")).unwrap(),"create\nssh\ndestroy\n");
+    assert!(!output.exists());
+}
+
+#[test]
+fn vast_web_quote_mismatch_cleans_exact_contract_without_linking_browser() {
+    let f=Fixture::new();
+    web_fixture(&f);
+    f.json(&["compute","web","add","demo","--provider","vast","--disk","80","--max-hourly",".45"]);
+    f.fake("vastai",r#"set -eu
+case "$1:$2" in
+show:instances)
+ if test -f "$HOME/instance"; then
+   echo '[{"id":58,"actual_status":"loading","dph_total":0.48888889}]'
+ else echo '[]'; fi;;
+search:offers)
+ case "$*" in *'--storage 80 '*) ;; *) exit 91;; esac
+ echo '[{"id":12,"gpu_name":"RTX 4090","num_gpus":1,"rentable":true,"verification":"verified","reliability2":0.99,"gpu_ram":24576,"cpu_ram":64000,"disk_space":120,"dph_total":0.4,"driver_version":"580.1","geolocation":"Chicago, US"}]';;
+create:instance)
+ touch "$HOME/instance"; printf 'create\n' >> "$HOME/trace"; echo '{"new_contract":58}';;
+destroy:instance)
+ test "$3" = 58; rm "$HOME/instance"; printf 'destroy\n' >> "$HOME/trace";;
+ssh-url:*) touch "$HOME/ssh-url"; exit 97;;
+*) exit 99;;
+esac"#);
+    let result=f.run(&["compute","web","start","demo","--allow-spend"]);
+    assert!(!result.status.success());
+    let err=String::from_utf8_lossy(&result.stderr);
+    assert!(err.contains("0.4889") && err.contains("hourly limit"),"{err}");
+    assert_eq!(fs::read_to_string(f.home.join("trace")).unwrap(),"create\ndestroy\n");
+    assert!(!f.home.join("ssh-url").exists());
+    let session=f.json(&["compute","web","status","demo"]);
+    assert_eq!(session["session"]["phase"],"failed");
+    let lease:Value=serde_json::from_slice(&fs::read(session["session"]["lease"].as_str().unwrap()).unwrap()).unwrap();
+    assert_eq!(lease["phase"],"destroyed");
+    assert_eq!(lease["instanceId"],58);
+}
