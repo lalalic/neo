@@ -1022,15 +1022,31 @@ pub(crate) fn hf_rate(flavor: &str) -> Result<f64, String> {
     }
     Ok(rate)
 }
-fn run_hf(plan: &Value) -> Result<Value, String> {
+const HF_BUDGET_RESERVE: f64 = 0.25;
+fn run_hf(original: &Value) -> Result<Value, String> {
+    // Only high-level callers that leave the deadline unspecified opt in.
+    // The owner's budget is unchanged; use the current quoted rate to choose
+    // a deadline within it. Explicit generic Compute deadlines still fail
+    // closed when over budget.
+    let mut bounded = original.clone();
+    let flavor = bounded["flavor"].as_str().ok_or("HF flavor missing")?;
+    let rate = hf_rate(flavor)?;
+    let budget = bounded["budget"].as_f64().ok_or("Compute budget missing")?;
+    let requested = bounded["maxSeconds"].as_u64().ok_or("Compute timeout missing")?;
+    if bounded["fitDeadlineToBudget"].as_bool() == Some(true) {
+        let affordable = ((budget - HF_BUDGET_RESERVE) * 3600.0 / rate).floor();
+        if !affordable.is_finite() || affordable < 180.0 {
+            return Err("HF budget does not cover the minimum 180-second runtime plus reserve; no Job created".into());
+        }
+        bounded["maxSeconds"] = json!(requested.min(affordable as u64));
+    }
+    let plan = &bounded;
     let image = plan["image"].as_str().ok_or("Compute image missing")?;
     let flavor = plan["flavor"].as_str().ok_or("HF flavor missing")?;
     let seconds = plan["maxSeconds"]
         .as_u64()
         .ok_or("Compute timeout missing")?;
-    let budget = plan["budget"].as_f64().ok_or("Compute budget missing")?;
-    let rate = hf_rate(flavor)?;
-    if rate * seconds as f64 / 3600.0 + 0.25 > budget {
+    if rate * seconds as f64 / 3600.0 + HF_BUDGET_RESERVE > budget {
         return Err("HF estimated cost exceeds budget; no Job created".into());
     }
     let deadline = Instant::now() + Duration::from_secs(seconds);

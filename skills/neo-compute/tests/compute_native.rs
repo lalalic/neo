@@ -1009,6 +1009,51 @@ esac"#);
     assert!(!f.home.join("provider-called").exists());
 }
 
+#[test]
+fn lip_sync_fits_default_hf_timeout_to_same_approved_budget_only() {
+    let f = Fixture::new();
+    fs::write(f.temp.path().join("services.json"), r#"{"version":1,"services":{"lip-sync-video":{"image":"ghcr.io/test-owner/lip:sha-123456abcdef"}}}"#).unwrap();
+    fs::write(f.project.join("visual.mp4"), b"fixture").unwrap();
+    fs::write(f.project.join("speech.wav"), b"fixture").unwrap();
+    f.fake("ffprobe", r#"for last in "$@"; do :; done
+case "$last" in
+  *.mp4) echo '{"streams":[{"codec_type":"video"}],"format":{"duration":"32.8"}}';;
+  *.wav) echo '{"streams":[{"codec_type":"audio"}],"format":{"duration":"32.69375"}}';;
+  *) exit 1;;
+esac"#);
+    f.fake("ffmpeg", r#"for last in "$@"; do :; done; printf normalized > "$last""#);
+    f.fake("hf", r#"
+if [ "$1" = jobs ] && [ "$2" = hardware ]; then
+ echo '[{"name":"l4x1","cost/hour":"$0.80"}]'; exit 0
+fi
+if [ "$1" = jobs ] && [ "$2" = run ]; then
+ printf '%s\n' "$*" >> "$HOME/create-args"; exit 72
+fi
+exit 0
+"#);
+    let dry = f.json(&["compute","lip-sync","visual.mp4","speech.wav","result.mp4","--budget","0.5","--dry-run"]);
+    assert_eq!(dry["fitDeadlineToBudget"],true);
+    assert_eq!(dry["maxSeconds"],1800);
+    assert_eq!(dry["budget"],0.5);
+    assert!(!f.home.join("create-args").exists());
+    let explicit=f.run(&["compute","lip-sync","visual.mp4","speech.wav","result.mp4","--budget","0.5","--max-seconds","1800","--allow-spend","--allow-upload"]);
+    assert!(!explicit.status.success());
+    assert!(String::from_utf8_lossy(&explicit.stderr).contains("exceeds budget"));
+    assert!(!f.home.join("create-args").exists());
+    let too_small=f.run(&["compute","lip-sync","visual.mp4","speech.wav","result.mp4","--budget","0.26","--allow-spend","--allow-upload"]);
+    assert!(!too_small.status.success());
+    assert!(String::from_utf8_lossy(&too_small.stderr).contains("minimum 180-second"));
+    assert!(!f.home.join("create-args").exists());
+    // Only the fake provider is reached here. No real Job is allocated.
+    let run=f.run(&["compute","lip-sync","visual.mp4","speech.wav","result.mp4","--budget","0.5","--allow-spend","--allow-upload"]);
+    assert!(!run.status.success());
+    let calls=fs::read_to_string(f.home.join("create-args")).unwrap();
+    assert_eq!(calls.lines().count(),1);
+    assert!(calls.contains("--timeout 1125s"));
+    assert!(!f.project.join("result.mp4").exists());
+}
+
+
 fn kaggle_args<'a>(source: &'a str, output: &'a str) -> Vec<&'a str> {
     vec!["compute", "run", "--provider", "kaggle", "--notebook", source, "--owner", "fixture-user", "--accelerator", "t4", "--output", output, "--max-seconds", "180"]
 }

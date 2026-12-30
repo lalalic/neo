@@ -317,6 +317,12 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         argv.extend(["--allow-spend".into(), "--allow-upload".into()]);
     }
     let mut plan = plan_run(&argv)?;
+    if plan["provider"] == "hf" && !opt.values.contains_key("--max-seconds") {
+        // Default deadline is a ceiling, not a requirement to rent
+        // unnecessarily long. The actual live quote determines the
+        // bounded deadline while leaving the user's budget untouched.
+        plan["fitDeadlineToBudget"] = json!(true);
+    }
     if dry {
         plan["mode"] = json!("dry_run");
         plan["inputs"][0]["file"] = json!(portrait);
