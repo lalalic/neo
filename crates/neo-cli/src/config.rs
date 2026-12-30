@@ -63,6 +63,29 @@ struct CallbackChange {
     replacement: Vec<CallbackRule>,
 }
 
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CallbackPolicy {
+    defaults: Vec<CallbackRule>,
+    legacy: Option<Vec<CallbackRule>>,
+    overrides: Option<Vec<CallbackRule>>,
+    disabled: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PolicyChange {
+    expected: CallbackPolicy,
+    overrides: Vec<CallbackRule>,
+    disabled: Vec<String>,
+}
+
+fn callback_defaults() -> Result<Vec<CallbackRule>, String> {
+    let defaults: CallbackTable = toml::from_str(include_str!("oauth-callback-defaults.toml"))
+        .map_err(|_| "Invalid shipped OAuth callback defaults")?;
+    Ok(defaults.callbacks)
+}
+
 fn child_table<'a>(
     parent: &'a mut dyn toml_edit::TableLike,
     key: &str,
@@ -125,26 +148,101 @@ impl NeoConfig {
         Ok(())
     }
 
-    fn callbacks(&self) -> Result<Option<Vec<CallbackRule>>, String> {
+    fn oauth(&self) -> Result<Option<&toml::Table>, String> {
         let Some(mcp) = self.sections.get("mcp") else {
             return Ok(None);
         };
         let mcp = mcp.as_table().ok_or("Invalid Neo MCP configuration")?;
-        let Some(oauth) = mcp.get("oauth") else {
-            return Ok(None);
+        mcp.get("oauth")
+            .map(|oauth| {
+                oauth
+                    .as_table()
+                    .ok_or("Invalid Neo OAuth configuration".into())
+            })
+            .transpose()
+    }
+
+    fn callback_field<T: serde::de::DeserializeOwned>(
+        &self,
+        key: &str,
+    ) -> Result<Option<T>, String> {
+        self.oauth()?
+            .and_then(|oauth| oauth.get(key))
+            .map(|value| {
+                value
+                    .clone()
+                    .try_into()
+                    .map_err(|_| "Invalid Neo OAuth callback configuration".into())
+            })
+            .transpose()
+    }
+
+    fn policy(&self) -> Result<CallbackPolicy, String> {
+        let policy = CallbackPolicy {
+            defaults: callback_defaults()?,
+            legacy: self.callback_field("callbacks")?,
+            overrides: self.callback_field("callback_overrides")?,
+            disabled: self.callback_field("disabled_callbacks")?,
         };
-        let oauth = oauth.as_table().ok_or("Invalid Neo OAuth configuration")?;
-        let Some(callbacks) = oauth.get("callbacks") else {
-            return Ok(None);
-        };
-        let value: Vec<CallbackRule> = callbacks
-            .clone()
-            .try_into()
-            .map_err(|_| "Invalid Neo OAuth callback configuration")?;
-        if value.len() > 128 {
+        if policy.legacy.is_some() && (policy.overrides.is_some() || policy.disabled.is_some()) {
+            return Err("Conflicting legacy and override OAuth callback configurations".into());
+        }
+        if [&policy.legacy, &policy.overrides]
+            .iter()
+            .any(|rules| rules.as_ref().is_some_and(|r| r.len() > 128))
+            || policy.disabled.as_ref().is_some_and(|ids| ids.len() > 128)
+        {
             return Err("OAuth callback rule limit exceeded".into());
         }
-        Ok(Some(value))
+        Ok(policy)
+    }
+
+    fn callbacks(&self) -> Result<Option<Vec<CallbackRule>>, String> {
+        let policy = self.policy()?;
+        if policy.overrides.is_some() || policy.disabled.is_some() {
+            return Err("OAuth callback overrides require a compatible policy reader".into());
+        }
+        Ok(policy.legacy)
+    }
+
+    fn replace_policy(&mut self, change: PolicyChange) -> Result<(), String> {
+        if self.policy()? != change.expected {
+            return Err("OAuth callback configuration changed; retry the operation".into());
+        }
+        if change.overrides.len() > 128 || change.disabled.len() > 128 {
+            return Err("OAuth callback rule limit exceeded".into());
+        }
+        let mcp = self
+            .sections
+            .entry("mcp")
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+        let mcp = mcp.as_table_mut().ok_or("Invalid Neo MCP configuration")?;
+        let oauth = mcp
+            .entry("oauth")
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()));
+        let oauth = oauth
+            .as_table_mut()
+            .ok_or("Invalid Neo OAuth configuration")?;
+        oauth.remove("callbacks");
+        if change.overrides.is_empty() {
+            oauth.remove("callback_overrides");
+        } else {
+            oauth.insert(
+                "callback_overrides".into(),
+                toml::Value::try_from(change.overrides)
+                    .map_err(|_| "Cannot encode OAuth callback overrides")?,
+            );
+        }
+        if change.disabled.is_empty() {
+            oauth.remove("disabled_callbacks");
+        } else {
+            oauth.insert(
+                "disabled_callbacks".into(),
+                toml::Value::try_from(change.disabled)
+                    .map_err(|_| "Cannot encode disabled OAuth callbacks")?,
+            );
+        }
+        Ok(())
     }
 
     fn replace_callbacks(&mut self, change: CallbackChange) -> Result<(), String> {
@@ -268,15 +366,30 @@ fn update(
             *current.decor_mut() = decor;
         }
         if previous.sections != config.sections {
-            let callbacks = config.callbacks()?.ok_or("Missing callback replacement")?;
-            let encoded = toml::to_string(&CallbackTable { callbacks })
-                .map_err(|_| "Cannot encode OAuth callback configuration")?;
-            let replacement = encoded
-                .parse::<toml_edit::DocumentMut>()
-                .map_err(|_| "Cannot encode OAuth callback configuration")?;
+            let policy = config.policy()?;
             let mcp = child_table(document.as_table_mut(), "mcp")?;
             let oauth = child_table(mcp, "oauth")?;
-            oauth.insert("callbacks", replacement["callbacks"].clone());
+            for (key, rules) in [
+                ("callbacks", policy.legacy),
+                ("callback_overrides", policy.overrides),
+            ] {
+                if let Some(callbacks) = rules {
+                    let encoded = toml::to_string(&CallbackTable { callbacks })
+                        .map_err(|_| "Cannot encode OAuth callback configuration")?;
+                    let replacement = encoded
+                        .parse::<toml_edit::DocumentMut>()
+                        .map_err(|_| "Cannot encode OAuth callback configuration")?;
+                    oauth.insert(key, replacement["callbacks"].clone());
+                } else {
+                    oauth.remove(key);
+                }
+            }
+            if let Some(disabled) = policy.disabled {
+                let array: toml_edit::Array = disabled.into_iter().collect();
+                oauth.insert("disabled_callbacks", toml_edit::value(array));
+            } else {
+                oauth.remove("disabled_callbacks");
+            }
         }
         document.to_string()
     } else {
@@ -314,7 +427,7 @@ fn update(
     Ok(config)
 }
 
-pub const HELP: &str = "Neo configuration (workspace and OAuth callbacks)\n\n  neo config path\n  neo config paths                     # read-only storage diagnostics\n  neo config validate\n  neo config get workspace.neoRoot\n  neo config set workspace.neoRoot ABSOLUTE_PATH\n  neo config workspace                 # saved workspace JSON receipt\n  neo config migrate                   # explicit legacy workspace import\n\nDefault: ~/.neo/config.toml; NEO_HOME selects an absolute directory.\nNEO_ROOT overrides the effective project root for an invocation.\nStorage migration is owned by the installer; workspace import retains legacy JSON.\nOAuth callback policy: neo config oauth-callbacks get (JSON; null means not initialized), or neo config oauth-callbacks replace ABSOLUTE_CHANGE_JSON (compare-and-set). Other modules and Relay are unchanged.";
+pub const HELP: &str = "Neo configuration (workspace and OAuth callbacks)\n\n  neo config path\n  neo config paths                     # read-only storage diagnostics\n  neo config validate\n  neo config get workspace.neoRoot\n  neo config set workspace.neoRoot ABSOLUTE_PATH\n  neo config workspace                 # saved workspace JSON receipt\n  neo config migrate                   # explicit legacy workspace import\n\nDefault: ~/.neo/config.toml; NEO_HOME selects an absolute directory.\nNEO_ROOT overrides the effective project root for an invocation.\nStorage migration is owned by the installer; workspace import retains legacy JSON.\nOAuth callback policy: neo config oauth-callbacks get (JSON; null means not initialized), or neo config oauth-callbacks replace ABSOLUTE_CHANGE_JSON (compare-and-set). Layered policy: neo config oauth-callbacks policy (JSON), or neo config oauth-callbacks policy-replace ABSOLUTE_CHANGE_JSON (compare-and-set). Other modules and Relay are unchanged.";
 
 pub fn run(args: &[String]) -> Result<String, String> {
     if matches!(args, []) || args == ["--help"] || args == ["-h"] || args == ["help"] {
@@ -351,7 +464,17 @@ pub fn run(args: &[String]) -> Result<String, String> {
             serde_json::to_string(&config.callbacks()?)
                 .map_err(|_| "Cannot encode OAuth callback configuration".into())
         }
-        ["oauth-callbacks", "replace", input] => {
+        ["oauth-callbacks", "policy"] => {
+            let config = NeoConfig::parse(&paths.config)?
+                .ok_or("Neo configuration does not exist; run neo config migrate")?;
+            serde_json::to_string(&config.policy()?)
+                .map_err(|_| "Cannot encode OAuth callback policy".into())
+        }
+        [
+            "oauth-callbacks",
+            action @ ("replace" | "policy-replace"),
+            input,
+        ] => {
             let path = Path::new(input);
             if !path.is_absolute() {
                 return Err("Callback change input must be an absolute path".into());
@@ -374,6 +497,18 @@ pub fn run(args: &[String]) -> Result<String, String> {
                 .map_err(|_| "Cannot read callback change input")?;
             if bytes.len() as u64 > MAX_CONFIG_BYTES {
                 return Err("Oversized callback change input".into());
+            }
+            if *action == "policy-replace" {
+                let change: PolicyChange = serde_json::from_slice(&bytes)
+                    .map_err(|_| "Invalid callback policy change input")?;
+                let config = update(&paths, |current| {
+                    let mut config = current
+                        .ok_or("Neo configuration does not exist; run neo config migrate")?;
+                    config.replace_policy(change)?;
+                    Ok(config)
+                })?;
+                return serde_json::to_string(&config.policy()?)
+                    .map_err(|_| "Cannot encode OAuth callback policy".into());
             }
             let change: CallbackChange =
                 serde_json::from_slice(&bytes).map_err(|_| "Invalid callback change input")?;

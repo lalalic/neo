@@ -1,0 +1,48 @@
+# Shipped Neo MCP OAuth callback defaults. User overrides belong in config.toml.
+
+[[callbacks]]
+id = "chatgpt"
+url = "https://chatgpt.com/connector_platform_oauth_redirect"
+setup_provider = "chatgpt"
+
+[[callbacks]]
+id = "chatgpt-connector"
+origin = "https://chatgpt.com"
+path_pattern = "/connector/oauth/[A-Za-z0-9_-]{1,128}"
+
+[[callbacks]]
+id = "claude"
+url = "https://claude.ai/api/mcp/auth_callback"
+setup_provider = "claude"
+
+[[callbacks]]
+id = "grok"
+url = "https://grok.com/connectors-oauth-exchange-code/"
+setup_provider = "grok"
+
+[[callbacks]]
+id = "neo-loopback"
+origin = "http://127.0.0.1"
+path_pattern = "/neo/oauth/callback"
+port_range = [1024, 65535]
+
+[[callbacks]]
+id = "gemini"
+origin = "https://oauth-redirect.googleusercontent.com"
+path_pattern = "/[ra]/user_bound_custom-mcp-(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+setup_provider = "gemini"
+get_navigation = true
+
+[[callbacks]]
+id = "gemini-sandbox"
+origin = "https://oauth-redirect-sandbox.googleusercontent.com"
+path_pattern = "/[ra]/user_bound_custom-mcp-(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+setup_provider = "gemini"
+get_navigation = true
+
+[[callbacks]]
+id = "gemini-test"
+origin = "https://oauth-redirect-test.googleusercontent.com"
+path_pattern = "/[ra]/user_bound_custom-mcp-(?:[0-9a-f]{24}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+setup_provider = "gemini"
+get_navigation = true

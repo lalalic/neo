@@ -35,22 +35,31 @@ repaired with `neo config set workspace.neoRoot ABSOLUTE_PATH`.
 
 ## MCP OAuth callbacks
 
-The native OAuth gateway owns callback matching, PKCE and migration from
-legacy JSON; the same Rust configuration manager owns atomic TOML reads
-and compare-and-set writes. The canonical section is:
+The native OAuth gateway owns matching, PKCE and migration. Rust owns the
+shared TOML lock, atomic writes, and the shipped default catalog
+(`crates/neo-cli/src/oauth-callback-defaults.toml`, embedded in the CLI).
+Only user differences belong in `config.toml`:
 
 ```toml
-[[mcp.oauth.callbacks]]
-id = "chatgpt"
-url = "https://chatgpt.com/connector_platform_oauth_redirect"
-setup_provider = "chatgpt"
+[mcp.oauth]
+disabled_callbacks = ["chatgpt-connector"]
+
+[[mcp.oauth.callback_overrides]]
+id = "my-custom-client"
+url = "https://example.org/oauth/callback"
+consent_origin = true
 ```
 
-`neo config oauth-callbacks get` reads the typed list (null means not yet
-initialized). `neo config oauth-callbacks replace ABSOLUTE_CHANGE_JSON`
-requires expected and replacement arrays; expected null permits initialization
-only while the section is absent. Empty lists are persisted, not reseeded.
-An overlapping edit is refused; unrelated TOML sections and comments survive.
+An override with the same ID replaces a shipped rule; disabled IDs suppress
+shipped rules after upgrades. Missing lists mean no user differences.
+The gateway migrates the previous full `callbacks` array, retaining modified
+and custom rules and recording missing default IDs as disabled, including an
+explicitly empty legacy policy. Invalid or conflicting policy fails closed.
+`neo config oauth-callbacks policy` reads defaults and raw user state;
+`policy-replace ABSOLUTE_CHANGE_JSON` compare-and-sets that snapshot.
+Unrelated TOML sections and comments survive. Use authenticated setup commands
+for effective policy. Older incompatible readers require restoring the saved
+pre-migration configuration on rollback.
 
 ## Unified storage layout
 
