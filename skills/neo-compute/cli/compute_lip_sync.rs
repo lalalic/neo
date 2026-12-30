@@ -173,8 +173,8 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         return Err("Visual must be a local still image or short video".into());
     }
     let visual_video = !still(&portrait);
-    if visual_video && seconds(&visual_probe).is_none_or(|d| d > 30.) {
-        return Err("Visual video must be 0–30 seconds".into());
+    if visual_video && seconds(&visual_probe).is_none() {
+        return Err("Visual video must have a positive finite duration".into());
     }
     let audio_probe = probe(&audio)?;
     if !stream(&audio_probe, "audio") {
@@ -253,14 +253,20 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     }
     let mut preparation = json!({"speech":"PCM WAV mono 24kHz", "durationSeconds":normalized_duration});
     if visual_video {
+        // Longer reference recordings supply only the frames the narration needs.
+        // Round up at 25 fps to preserve the final syllable and avoid decoding or
+        // uploading unused footage. Shorter shots retain their existing reuse.
+        let source_cap = (normalized_duration * 25.0 - 1e-6).ceil() / 25.0;
+        let source_cap_text = format!("{source_cap:.8}");
         ff(&[
             "-nostdin", "-v", "error", "-protocol_whitelist", "file,pipe",
             "-i", text_path(&portrait)?, "-map", "0:v:0", "-an",
             "-vf", "fps=25,scale=trunc(iw/2)*2:trunc(ih/2)*2",
+            "-t", &source_cap_text,
             "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18",
             text_path(&prepared)?,
         ])?;
-        preparation["visualVideo"] = json!({"preserveShot":true,"sourceMotion":"forward/reverse reuse","backgroundReplacement":background.is_some()});
+        preparation["visualVideo"] = json!({"preserveShot":true,"sourceMotion":"forward/reverse reuse","maxPreparedSeconds":source_cap,"backgroundReplacement":background.is_some()});
         if background.is_some() {
             capture("python3", &["-c","import cv2,numpy"], None, Duration::from_secs(15))?;
             capture("swift", &["--version"], None, Duration::from_secs(15))?;

@@ -4,7 +4,9 @@
 
 A real video input is a reference shot, not a headshot and not a source for
 inventing or inpainting a replacement room. The same command accepts a
-local video as VISUAL and a local audio/video as VOICE:
+local video of any positive finite duration as VISUAL and a local audio/video
+(up to 120 seconds) as VOICE. Only the source frames needed for the narration
+are prepared and uploaded; each normalized upload remains bounded to 64 MiB:
 
     neo compute lip-sync room.mp4 narration.mp4
 
