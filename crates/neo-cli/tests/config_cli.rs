@@ -147,9 +147,11 @@ fn simultaneous_processes_cannot_truncate_config_or_other_sections() {
         assert!(child.wait().unwrap().success());
     }
     f.ok(&["config", "validate"]);
-    assert!(fs::read_to_string(f.config())
-        .unwrap()
-        .contains("enabled = true"));
+    assert!(
+        fs::read_to_string(f.config())
+            .unwrap()
+            .contains("enabled = true")
+    );
 }
 
 #[test]
@@ -215,15 +217,16 @@ fn unsafe_config_and_lock_paths_never_modify_the_target_or_fall_back() {
     fs::rename(f.config(), &target).unwrap();
     symlink(&target, f.config()).unwrap();
     assert!(!f.run(&["workspace", "show"]).status.success());
-    assert!(!f
-        .run(&[
+    assert!(
+        !f.run(&[
             "config",
             "set",
             "workspace.neoRoot",
             f.second.to_str().unwrap()
         ])
         .status
-        .success());
+        .success()
+    );
     assert_eq!(fs::read_to_string(&target).unwrap(), saved);
     fs::remove_file(f.config()).unwrap();
     symlink(f.neo_home.join("not-present"), f.config()).unwrap();
@@ -236,15 +239,16 @@ fn unsafe_config_and_lock_paths_never_modify_the_target_or_fall_back() {
     let lock = f.neo_home.join("config.lock");
     fs::remove_file(&lock).unwrap();
     symlink(&f.config(), &lock).unwrap();
-    assert!(!f
-        .run(&[
+    assert!(
+        !f.run(&[
             "config",
             "set",
             "workspace.neoRoot",
             f.second.to_str().unwrap()
         ])
         .status
-        .success());
+        .success()
+    );
     assert_eq!(fs::read_to_string(f.config()).unwrap(), saved);
 }
 
@@ -302,10 +306,11 @@ fn oversized_result_is_rejected_without_replacing_readable_config() {
     original.push_str(&"x".repeat(1024 * 1024 - original.len()));
     fs::write(f.config(), &original).unwrap();
     f.ok(&["config", "validate"]);
-    assert!(!f
-        .run(&["config", "set", "workspace.neoRoot", long.to_str().unwrap()])
-        .status
-        .success());
+    assert!(
+        !f.run(&["config", "set", "workspace.neoRoot", long.to_str().unwrap()])
+            .status
+            .success()
+    );
     assert_eq!(fs::read_to_string(f.config()).unwrap(), original);
     f.ok(&["config", "validate"]);
 }
@@ -419,5 +424,76 @@ fn oauth_callbacks_compare_and_set_preserves_workspace_and_unrelated_tables() {
     assert_eq!(
         fs::metadata(f.config()).unwrap().permissions().mode() & 0o777,
         0o600
+    );
+}
+
+#[test]
+fn layered_callback_policy_migrates_atomically_and_preserves_unrelated_settings() {
+    let f = Fixture::new();
+    f.ok(&["config", "migrate"]);
+    let original = fs::read_to_string(f.config()).unwrap();
+    let policy =
+        || serde_json::from_str::<Value>(&f.ok(&["config", "oauth-callbacks", "policy"])).unwrap();
+    let fresh = policy();
+    assert_eq!(fresh["defaults"].as_array().unwrap().len(), 8);
+    assert!(
+        fresh["legacy"].is_null() && fresh["overrides"].is_null() && fresh["disabled"].is_null()
+    );
+    assert_eq!(fs::read_to_string(f.config()).unwrap(), original);
+    let input = f.tmp.path().join("policy.json");
+    let change = |expected: Value, overrides: Value, disabled: Value| {
+        fs::write(
+            &input,
+            serde_json::json!({"expected":expected,"overrides":overrides,"disabled":disabled})
+                .to_string(),
+        )
+        .unwrap();
+        f.run(&[
+            "config",
+            "oauth-callbacks",
+            "policy-replace",
+            input.to_str().unwrap(),
+        ])
+    };
+    let custom = serde_json::json!([{"id":"custom","url":"https://custom.example/callback"}]);
+    fs::write(
+        f.config(),
+        format!("{original}\n[mcp.oauth]\ncallbacks = []\nother = true # keep\n"),
+    )
+    .unwrap();
+    let legacy = policy();
+    assert_eq!(legacy["legacy"], serde_json::json!([]));
+    let disabled = serde_json::json!(["chatgpt", "claude"]);
+    assert!(
+        change(legacy.clone(), custom.clone(), disabled.clone())
+            .status
+            .success()
+    );
+    let current = policy();
+    assert!(current["legacy"].is_null());
+    assert_eq!(current["overrides"], custom);
+    assert_eq!(current["disabled"], disabled);
+    let text = fs::read_to_string(f.config()).unwrap();
+    assert!(
+        text.contains("[[mcp.oauth.callback_overrides]]") && text.contains("other = true # keep")
+    );
+    assert!(!text.contains("chatgpt.com") && !text.contains("callbacks = []"));
+    assert!(
+        !change(legacy, serde_json::json!([]), serde_json::json!([]))
+            .status
+            .success()
+    );
+    assert_eq!(fs::read_to_string(f.config()).unwrap(), text);
+    assert!(
+        change(current, serde_json::json!([]), serde_json::json!([]))
+            .status
+            .success()
+    );
+    assert!(policy()["overrides"].is_null());
+    assert!(policy()["disabled"].is_null());
+    assert!(
+        fs::read_to_string(f.config())
+            .unwrap()
+            .contains("other = true # keep")
     );
 }
