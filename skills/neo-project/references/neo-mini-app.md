@@ -11,18 +11,56 @@ prompt panel that has to stay out of a screen recording.
 
 ## Shape
 
-| Part | Owner | Contents |
-| --- | --- | --- |
-| Native support | Neo.app (`neox/mac/NeoY`) | Screen, camera, microphone, speech, files on this Mac, OS permissions, long work; one store that both the page API and the Neo.app MCP tool use. |
-| Workshop page | Site app on the owner's Neo site, `https://my.neo.qili2.com/<app>/`, next to Sprite Studio | The working surface: lists, media, results, evaluation, editing, discussion. Plain HTML/CSS/ES modules bundled in Neo.app resources. |
-| Agent surface | The same page | WebMCP tools (`document.modelContext.registerTool`), named `<app>_<verb>`, for every action the owner can take, plus read tools for context (selection, playhead, state). The same calls on `window.<appName>` for browsers without native WebMCP (WebHelm `js(...)`). |
-| Agent tool | Neo.app MCP facade (optional) | Start/open the app and read status without a browser; returns `page_url`. |
+Each new app is one folder in the Harness: `apps/<id>/`.
+
+| Path | Contents |
+| --- | --- |
+| `mini-app.json` | `schema: 1`, `id` (the folder name), `title`, `detail`, `mark` (1–2 characters), `color`, optional `guest: true`, optional `server: "server/main.mjs"` |
+| `web/owner/` | The owner's page. Relative URLs only; plain HTML/CSS/ES modules. |
+| `web/guest/` | Optional page for one person with a private link. |
+| `server/` | Optional Node service holding the product logic. No dependencies to install. |
+| `test/`, `README.md` | For developers; never installed. |
+
+| Owner | Responsibility |
+| --- | --- |
+| Harness, `neo app` | Install, update, roll back, start and stop. A version that does not start gives way to the former one. |
+| Neo.app host, `https://my.neo.qili2.com/apps/<id>/` | Sign-in, guest links, request checks, headers, pages, forwarding. Reads what the Harness installed on each request, so no app needs a Neo.app restart. |
+| The app | Its pages, rules and data, and WebMCP tools `<app>_<verb>` for every action the owner can take. |
+
+Add code to Neo.app only for screen, camera, microphone or other native access.
+The recording plan, Digital Human and the studios predate this shape and keep
+their own routes until each is moved.
+
+## Service contract
+
+- `NEO_APP_RUN` names a JSON file with `port` and `token`; `NEO_APP_DATA` is the
+  app's private folder. Listen on `127.0.0.1` only and refuse any request without
+  `authorization: Bearer <token>`. `GET /health` answers `{"id": "<id>"}`.
+- The host sends `/owner/...` or `/guest/...` for `api/` and `media/` after
+  checking who asks. The app decides what each may see and do. Cookies are never
+  forwarded; only `content-type` and `x-app-*` headers are.
+- Answers are JSON. To serve a file, answer 200 with `x-neo-file: <path under
+  NEO_APP_DATA>`; the host streams it with Range support.
+- Page requests send `x-neo-app: 1`. Request bodies are at most 4 MB; send larger
+  files in pieces.
+- Guest links: the owner page calls `_host/guest` (`{"action":"new"|"revoke"}`),
+  the guest page posts the key from `#key=` to `_host/enter`. The key opens only
+  that app's guest side. Apps never store it.
+- The service can stop at any time. Recover unknown work as unknown; never repeat
+  a publication or payment by itself.
+
+```bash
+neo app list
+neo app install <id> --apply        # from the Harness; also updates
+neo app rollback <id> --apply
+neo app start|stop|restart|remove <id> --apply   # remove keeps the data
+```
 
 ## Rules
 
 - **One site, one sign-in.** Serve from Neo.app's gateway on the personal host
-  with the existing personal-site cookie and login return path. No new port,
-  server or credential.
+  with the existing personal-site cookie and login return path. No new public
+  port, sign-in or credential; an app's service is loopback only.
 - **Locked down like Sprite Studio.** Strict CSP (`default-src 'none'`, self
   scripts/styles/media/connect), `frame-ancestors 'none'`, no service worker,
   navigation checks for the document, `sec-fetch-site: same-origin` plus an app
@@ -45,12 +83,8 @@ prompt panel that has to stay out of a screen recording.
 
 ## Reference implementation
 
-The recording plan (录制计划) in neox: `RecordingPlanSite.swift` (routes,
-checks, status, commands, media, Design Mode entry), `Resources/RecordingPlan*`
-(page with `recording_plan_*` WebMCP tools and `window.neoRecordingPlan`),
-`CaptureTour.swift` (shared store and `tour` MCP facade) and
-`docs/recording-plan.md`. Sprite Studio and Studio Live are the earlier site
-apps on the same host.
+`apps/doodle-order/`: owner and guest pages, a small service split by
+responsibility, and browser jobs through WebHelm Actions.
 
 ## Checklist before calling a Neo 小程序 done
 

@@ -26,7 +26,7 @@ fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     Ok(result.stdout)
 }
 fn safe_relative(path: &str) -> bool {
-    if !["agents", "skills"]
+    if !["agents", "apps", "skills"]
         .iter()
         .any(|namespace| path.starts_with(&format!("{namespace}/")))
     {
@@ -50,7 +50,7 @@ fn safe_relative(path: &str) -> bool {
 fn write_committed_assets(root: &Path, out: &Path) -> Result<(usize, Vec<String>), String> {
     let rows = git(
         root,
-        &["ls-files", "--stage", "-z", "--", "agents", "skills"],
+        &["ls-files", "--stage", "-z", "--", "agents", "apps", "skills"],
     )?;
     let mut total = 0;
     let mut excluded = Vec::new();

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "doodle-order",
+  "title": "画画订单",
+  "detail": "系列订单、交稿、审片与不公开上传",
+  "mark": "单",
+  "color": "mint",
+  "guest": true,
+  "server": "server/main.mjs"
+}

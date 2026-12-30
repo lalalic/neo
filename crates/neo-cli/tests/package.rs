@@ -296,7 +296,7 @@ fn package_manifest_uses_only_tracked_assets_and_no_live_user_state() {
     let f = Fixture::new();
     assert!(f.stage().status.success());
     let list = Command::new("git")
-        .args(["ls-files", "--stage", "-z", "--", "agents", "skills"])
+        .args(["ls-files", "--stage", "-z", "--", "agents", "apps", "skills"])
         .current_dir(&f.root)
         .output()
         .unwrap();

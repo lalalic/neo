@@ -37,6 +37,7 @@ pub mod eval;
 pub mod eval_report;
 pub mod mcp_local;
 pub mod mcp_token;
+pub mod mini_app;
 pub mod package;
 pub mod prompt_parts_client;
 pub mod process_guard;

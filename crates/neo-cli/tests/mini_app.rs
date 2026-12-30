@@ -1,0 +1,195 @@
+#![cfg(unix)]
+//! `neo app` against a stand-in PM2 that runs the real Node process.
+use serde_json::Value;
+use std::{
+    fs,
+    os::unix::fs::PermissionsExt,
+    path::{Path, PathBuf},
+    process::{Command, Output},
+};
+
+const SERVER: &str = r#"import http from 'node:http'; import fs from 'node:fs';
+if (process.env.SHELL_SECRET) process.exit(3);
+const { port, token } = JSON.parse(fs.readFileSync(process.env.NEO_APP_RUN));
+fs.appendFileSync(process.env.NEO_APP_DATA + '/started', 'x');
+http.createServer((q, r) => { if (q.headers.authorization !== 'Bearer ' + token) { r.writeHead(401); return r.end(); } r.end(JSON.stringify({ id: process.env.NEO_APP_ID })); }).listen(port, '127.0.0.1');"#;
+const PM2: &str = r#"#!/bin/sh
+pid="$HOME/pm2.pid"
+if [ "$1" = delete ]; then [ -f "$pid" ] || exit 1; kill "$(cat "$pid")" 2>/dev/null; rm -f "$pid"; exit 0; fi
+[ "$1" = start ] || exit 9
+node "$2" >/dev/null 2>&1 &
+echo $! > "$pid"
+"#;
+
+struct Fixture {
+    temp: tempfile::TempDir,
+}
+impl Fixture {
+    fn new() -> Self {
+        let f = Self {
+            temp: tempfile::tempdir().unwrap(),
+        };
+        for dir in [
+            "home",
+            "bin",
+            "harness/apps",
+            "harness/agents",
+            "harness/skills",
+        ] {
+            fs::create_dir_all(f.path(dir)).unwrap();
+        }
+        fs::write(f.path("bin/pm2"), PM2).unwrap();
+        fs::set_permissions(f.path("bin/pm2"), fs::Permissions::from_mode(0o755)).unwrap();
+        f.source(SERVER, "one");
+        f
+    }
+    fn path(&self, name: &str) -> PathBuf {
+        self.temp.path().canonicalize().unwrap().join(name)
+    }
+    fn data(&self, name: &str) -> PathBuf {
+        self.path("home/.neo/data/mini-apps/demo-app").join(name)
+    }
+    fn source(&self, server: &str, page: &str) {
+        let app = self.path("harness/apps/demo-app");
+        for dir in ["web/owner", "web/guest", "server", "test"] {
+            fs::create_dir_all(app.join(dir)).unwrap();
+        }
+        let manifest = r#"{"schema":1,"id":"demo-app","title":"Demo","detail":"A demo","mark":"D","color":"mint","guest":true,"server":"server/main.mjs"}"#;
+        fs::write(app.join("mini-app.json"), manifest).unwrap();
+        fs::write(app.join("web/owner/index.html"), page).unwrap();
+        fs::write(app.join("web/guest/index.html"), "guest").unwrap();
+        fs::write(app.join("server/main.mjs"), server).unwrap();
+        fs::write(app.join("test/private.txt"), "never packaged").unwrap();
+    }
+    fn call(&self, args: &[&str]) -> Output {
+        let path = format!(
+            "{}:{}",
+            self.path("bin").display(),
+            std::env::var("PATH").unwrap()
+        );
+        Command::new(env!("CARGO_BIN_EXE_neo-rs"))
+            .arg("app")
+            .args(args)
+            .env_remove("NEO_HOME")
+            .env("HOME", self.path("home"))
+            .env("NEO_HARNESS_ROOT", self.path("harness"))
+            .env("SHELL_SECRET", "must not reach the app")
+            .env("PATH", path)
+            .output()
+            .unwrap()
+    }
+    fn ok(&self, args: &[&str]) -> Value {
+        let out = self.call(args);
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+    fn err(&self, args: &[&str]) -> String {
+        let out = self.call(args);
+        assert!(!out.status.success(), "{args:?} should fail");
+        String::from_utf8_lossy(&out.stderr).to_string()
+    }
+    fn page(&self, digest: &Value) -> String {
+        let root = self.path("home/.neo/versions/mini-apps/demo-app");
+        fs::read_to_string(
+            root.join(digest.as_str().unwrap())
+                .join("web/owner/index.html"),
+        )
+        .unwrap()
+    }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        let _ = self.call(&["stop", "demo-app", "--apply"]);
+    }
+}
+fn mode(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
+}
+
+#[test]
+fn installs_updates_and_rolls_back_from_the_harness_folder() {
+    let f = Fixture::new();
+    assert_eq!(f.ok(&["list"])[0]["installed"], false);
+    let one = f.ok(&["install", "demo-app", "--apply"]);
+    assert_eq!(
+        (&one["server"], &one["path"]),
+        (&"running".into(), &"/apps/demo-app/".into())
+    );
+    let version = f
+        .path("home/.neo/versions/mini-apps/demo-app")
+        .join(one["active"].as_str().unwrap());
+    assert!(!version.join("test").exists());
+    assert_eq!(
+        (mode(&f.data("run.json")), mode(&f.data("files"))),
+        (0o600, 0o700)
+    );
+
+    // Starting something that already runs changes nothing.
+    let run = fs::read(f.data("run.json")).unwrap();
+    f.ok(&["start", "demo-app", "--apply"]);
+    assert_eq!(fs::read(f.data("run.json")).unwrap(), run);
+
+    fs::write(f.data("files/kept.txt"), "mine").unwrap();
+    f.source(SERVER, "two");
+    let two = f.ok(&["install", "demo-app", "--apply"]);
+    assert_eq!(
+        (f.page(&two["active"]).as_str(), &two["previous"]),
+        ("two", &one["active"])
+    );
+    let back = f.ok(&["rollback", "demo-app", "--apply"]);
+    assert_eq!(
+        (&back["active"], &back["server"]),
+        (&one["active"], &"running".into())
+    );
+
+    f.ok(&["remove", "demo-app", "--apply"]);
+    assert!(!f.data("install.json").exists() && !f.data("run.json").exists());
+    assert_eq!(
+        fs::read_to_string(f.data("files/kept.txt")).unwrap(),
+        "mine"
+    );
+}
+
+#[test]
+fn a_version_that_does_not_start_gives_way_to_the_former_one() {
+    let f = Fixture::new();
+    let one = f.ok(&["install", "demo-app", "--apply"]);
+    f.source("process.exit(1)", "broken");
+    assert!(f
+        .err(&["install", "demo-app", "--apply"])
+        .contains("former version is running again"));
+    let now = f.ok(&["status", "demo-app"]);
+    assert_eq!(
+        (&now["active"], &now["server"]),
+        (&one["active"], &"running".into())
+    );
+}
+
+#[test]
+fn refuses_unsafe_or_unconfirmed_requests() {
+    let f = Fixture::new();
+    for args in [
+        vec!["install", "demo-app"],
+        vec!["install", "../demo-app", "--apply"],
+        vec!["start", "demo-app", "--apply"],
+        vec!["status", "../../x"],
+        vec![],
+    ] {
+        f.err(&args);
+    }
+    let app = f.path("harness/apps/demo-app");
+    std::os::unix::fs::symlink("/etc/hosts", app.join("web/owner/hosts")).unwrap();
+    assert!(f
+        .err(&["install", "demo-app", "--apply"])
+        .contains("links are not allowed"));
+    fs::remove_file(app.join("web/owner/hosts")).unwrap();
+    fs::write(app.join("web/owner/.env"), "x").unwrap();
+    assert!(f
+        .err(&["install", "demo-app", "--apply"])
+        .contains("not allowed"));
+    assert!(!f.data("install.json").exists());
+}
