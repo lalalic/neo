@@ -138,12 +138,16 @@ impl Gateway {
         }
         if matches!(
             route,
-            "/dots/_machine/responses" | "/dots/_machine/sprite-concepts"
+            "/dots/_machine/responses"
+                | "/dots/_machine/sprite-concepts"
+                | "/dots/_machine/style-workshop"
         ) {
             return if method == "POST" && !h.contains_key("origin") {
                 Ok(Dispatch::Forward(
                     if route == "/dots/_machine/responses" {
                         "/owner/model"
+                    } else if route == "/dots/_machine/style-workshop" {
+                        "/owner/style-workshop"
                     } else {
                         "/owner/sprite-concepts"
                     },

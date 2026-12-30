@@ -59,7 +59,7 @@ const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; work
 fn body_cap(route: &str) -> usize {
     if matches!(route, "/owner/answer" | "/owner/steer") {
         14_050_000
-    } else if route == "/owner/sprite-concepts" {
+    } else if matches!(route, "/owner/sprite-concepts" | "/owner/style-workshop") {
         1_409_000
     } else {
         131072
@@ -89,6 +89,8 @@ struct Backend {
     catalog: Catalog,
     #[cfg(unix)]
     studio: Option<crate::studio::Studio>,
+    #[cfg(unix)]
+    art: Option<crate::style_workshop::Art>,
 }
 impl Backend {
     fn asset(&self, r: &impl WireRequest) -> Option<(&'static str, &'static str)> {
@@ -227,6 +229,7 @@ impl Backend {
                     | "/owner/model"
                     | "/owner/model-files"
                     | "/owner/sprite-concepts"
+                    | "/owner/style-workshop"
                     | "/private/tool"
             )
         {
@@ -317,6 +320,16 @@ impl Backend {
                 Err(e) => convert(Err(e)),
             },
             "/owner/mobile-thread" => convert(views::mobile_thread(&self.db, &body)),
+            #[cfg(unix)]
+            "/owner/style-workshop" => {
+                let Some(art) = &self.art else {
+                    return reject(404, "Unknown route");
+                };
+                match art.request(&mut self.db, &body, now) {
+                    Ok(pair) => pair,
+                    Err(error) => convert(Err(error)),
+                }
+            }
             #[cfg(unix)]
             "/owner/sprite-concepts" => {
                 let Some(studio) = &mut self.studio else {
@@ -451,6 +464,8 @@ pub fn run_synthetic() -> Result<(), Error> {
     let mut fixture = Backend {
         #[cfg(unix)]
         studio: None,
+        #[cfg(unix)]
+        art: None,
         uploads: Uploads::new(&folder)?,
         catalog: match std::env::var_os("NEOS_SYNTHETIC_CATALOG") {
             Some(path) => Catalog::from_listing(&serde_json::from_slice(&std::fs::read(path)?)?),
@@ -501,6 +516,9 @@ pub fn run_native() -> Result<(), Error> {
     socket.set_nonblocking(true)?;
     let host = socket.local_addr()?.to_string();
     let mut backend = Backend {
+        art: Some(crate::style_workshop::Art::new(
+            &Path::new(dir).canonicalize()?,
+        )),
         studio: if std::env::var("NEOS_ENABLE_LOCAL_STUDIO").as_deref() == Ok("1") {
             Some(crate::studio::Studio::new(&Path::new(dir).canonicalize()?)?)
         } else {
