@@ -409,7 +409,11 @@ async fn from_gateway(
             return edge_json(reject(429, "Too many requests in progress"), !machine);
         };
         _read_permit = permit;
-        let max = if bundle || matches!(route, "/owner/sprite-concepts" | "/owner/api-prompt") {
+        let max = if bundle
+            || matches!(
+                route,
+                "/owner/sprite-concepts" | "/owner/api-prompt" | "/owner/style-workshop"
+            ) {
             body_cap(route)
         } else {
             65_536
@@ -530,7 +534,8 @@ async fn serve(
                 let mut guard = state.borrow_mut();
                 let at = clock();
                 if guard.backend.uploads.sweep(at).is_err(){eprintln!("Neos attachment cleanup failed");}
-                let Backend {studio, db, ..} = &mut guard.backend;
+                let Backend {studio, art, db, ..} = &mut guard.backend;
+                if let Some(art)=art{if art.reap(db,at).is_err(){eprintln!("Style Workshop cleanup failed");}}
                 if let Some(studio) = studio {
                     if studio.reap(db, at).is_err(){eprintln!("Neos Studio cleanup failed");}
                 }

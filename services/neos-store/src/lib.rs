@@ -15,6 +15,8 @@ mod startup;
 pub mod studio;
 #[cfg(unix)]
 pub mod studio_files;
+#[cfg(unix)]
+mod style_workshop;
 pub mod uploads;
 pub mod views;
 pub mod worker;
