@@ -33,6 +33,25 @@ read is still present for staged compatibility. `NEO_ROOT` remains an effective 
 selects legacy input only before migration. A missing saved directory can be
 repaired with `neo config set workspace.neoRoot ABSOLUTE_PATH`.
 
+## MCP OAuth callbacks
+
+The native OAuth gateway owns callback matching, PKCE and migration from
+legacy JSON; the same Rust configuration manager owns atomic TOML reads
+and compare-and-set writes. The canonical section is:
+
+```toml
+[[mcp.oauth.callbacks]]
+id = "chatgpt"
+url = "https://chatgpt.com/connector_platform_oauth_redirect"
+setup_provider = "chatgpt"
+```
+
+`neo config oauth-callbacks get` reads the typed list (null means not yet
+initialized). `neo config oauth-callbacks replace ABSOLUTE_CHANGE_JSON`
+requires expected and replacement arrays; expected null permits initialization
+only while the section is absent. Empty lists are persisted, not reseeded.
+An overlapping edit is refused; unrelated TOML sections and comments survive.
+
 ## Unified storage layout
 
 The native `neo-paths` crate owns the CLI and Models Gateway storage
