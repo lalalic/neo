@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "dashboard",
+  "title": "任务看板",
+  "detail": "查看 Neo 工作流与任务进展",
+  "mark": "表",
+  "color": "slate",
+  "order": 80,
+  "opens": "/dashboard/"
+}

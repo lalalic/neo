@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "studio-live",
+  "title": "Studio Live",
+  "detail": "摄像头实时驱动角色与表情",
+  "mark": "动",
+  "color": "blue",
+  "order": 50,
+  "opens": "/sprite-studio/live/"
+}

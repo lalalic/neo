@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "sprite-studio",
+  "title": "Sprite Studio",
+  "detail": "设计自己的 3D 角色与形象",
+  "mark": "形",
+  "color": "mint",
+  "order": 40,
+  "opens": "/sprite-studio/"
+}

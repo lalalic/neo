@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "digital-human",
+  "title": "数字人 Playground",
+  "detail": "生成口播、比较口型与数字人方案",
+  "mark": "人",
+  "color": "violet",
+  "order": 30,
+  "opens": "/digital-human/"
+}

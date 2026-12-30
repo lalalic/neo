@@ -23,6 +23,13 @@ pub(super) struct Manifest {
     pub guest: bool,
     #[serde(default)]
     pub server: Option<String>,
+    /// Place on the home page, lowest first.
+    #[serde(default)]
+    pub order: Option<u16>,
+    /// An app that still lives at its own address on the site. The folder then
+    /// holds only the manifest, and there is nothing to install or run.
+    #[serde(default)]
+    pub opens: Option<String>,
 }
 pub(super) type Files = Vec<(String, Vec<u8>)>;
 
@@ -71,6 +78,19 @@ impl Manifest {
                 "mini-app.json color must be one of {}",
                 COLORS.join(", ")
             ));
+        }
+        if let Some(path) = &m.opens {
+            let safe = path.starts_with('/')
+                && !path.contains("//")
+                && path[1..]
+                    .bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-/".contains(&c));
+            if !safe || path.len() < 2 || path.starts_with("/apps/") {
+                return Err("mini-app.json opens must be a plain path on the owner's site".into());
+            }
+            if m.guest || m.server.is_some() {
+                return Err("mini-app.json opens cannot be combined with guest or server".into());
+            }
         }
         if let Some(server) = &m.server {
             if !server.starts_with("server/")
@@ -128,6 +148,9 @@ pub(super) fn collect(source: &Path) -> Result<(Manifest, Files), String> {
     let bytes = fs::read(source.join("mini-app.json"))
         .map_err(|e| format!("Cannot read mini-app.json: {e}"))?;
     let manifest = Manifest::parse(&bytes)?;
+    if manifest.opens.is_some() {
+        return Err("this app opens an existing page; there is nothing to install".into());
+    }
     let mut files = vec![("mini-app.json".to_string(), bytes)];
     let mut total = 0;
     for part in ["server", "web"] {

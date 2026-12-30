@@ -170,6 +170,68 @@ fn a_version_that_does_not_start_gives_way_to_the_former_one() {
 }
 
 #[test]
+fn every_app_folder_in_the_harness_is_valid_and_entries_need_no_install() {
+    let f = Fixture::new();
+    let entry = |opens: &str| {
+        format!(
+            r#"{{"schema":1,"id":"old-app","title":"Old","detail":"d","mark":"O","color":"ink","order":5,"opens":"{opens}"}}"#
+        )
+    };
+    let file = f.path("harness/apps/old-app/mini-app.json");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, entry("/old-app/")).unwrap();
+    let rows = f.ok(&["list"]);
+    let old = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "old-app")
+        .unwrap();
+    assert_eq!(old["path"], "/old-app/");
+    assert!(f
+        .err(&["install", "old-app", "--apply"])
+        .contains("nothing to install"));
+    for bad in [
+        "https://evil.example/",
+        "//evil.example",
+        "/a?b",
+        "/",
+        "/apps/demo-app/",
+    ] {
+        fs::write(&file, entry(bad)).unwrap();
+        assert!(
+            f.ok(&["list"]).to_string().contains("must be a plain path"),
+            "{bad}"
+        );
+    }
+
+    let harness = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_neo-rs"))
+        .args(["app", "list"])
+        .env_remove("NEO_HOME")
+        .env("HOME", f.path("home"))
+        .env("NEO_HARNESS_ROOT", &harness)
+        .output()
+        .unwrap();
+    let shipped: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(
+        shipped.as_array().unwrap().len(),
+        fs::read_dir(harness.join("apps")).unwrap().count()
+    );
+    assert!(
+        shipped
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|r| r["error"].is_null()),
+        "{shipped}"
+    );
+}
+
+#[test]
 fn refuses_unsafe_or_unconfirmed_requests() {
     let f = Fixture::new();
     for args in [

@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "recording-plan",
+  "title": "录制计划",
+  "detail": "规划拍摄镜头与采集素材",
+  "mark": "录",
+  "color": "amber",
+  "order": 60,
+  "opens": "/recording-plan/"
+}

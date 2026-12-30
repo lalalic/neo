@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "neos",
+  "title": "Neos",
+  "detail": "与个人智能体聊天、管理并行任务",
+  "mark": "N",
+  "color": "ink",
+  "order": 70,
+  "opens": "/dots"
+}

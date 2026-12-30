@@ -208,6 +208,20 @@ fn install(paths: &NeoPaths, source: &str) -> Result<Value, String> {
     app.describe()
 }
 
+/// An app folder that is not installed: an entry to an existing page, an app
+/// waiting for `install`, or a folder with a mistake in it.
+fn in_harness(name: &str) -> Value {
+    let manifest = harness_apps().and_then(|apps| Manifest::read(&apps.join(name)));
+    match manifest {
+        Ok(m) if m.id != name => json!({"id": name, "error": "the folder name and id differ"}),
+        Ok(m) => match m.opens {
+            Some(path) => json!({"id": name, "title": m.title, "path": path, "order": m.order}),
+            None => json!({"id": name, "title": m.title, "installed": false}),
+        },
+        Err(error) => json!({"id": name, "error": error}),
+    }
+}
+
 fn list(paths: &NeoPaths) -> Result<Value, String> {
     let folders = [Some(paths.home.join("data/mini-apps")), harness_apps().ok()];
     let mut names: Vec<String> = folders
@@ -228,7 +242,7 @@ fn list(paths: &NeoPaths) -> Result<Value, String> {
             app.describe()
                 .unwrap_or_else(|e| json!({"id": name, "error": e}))
         } else {
-            json!({"id": name, "installed": false})
+            in_harness(&name)
         });
     }
     Ok(json!(rows))

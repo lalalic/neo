@@ -15,7 +15,7 @@ Each new app is one folder in the Harness: `apps/<id>/`.
 
 | Path | Contents |
 | --- | --- |
-| `mini-app.json` | `schema: 1`, `id` (the folder name), `title`, `detail`, `mark` (1–2 characters), `color`, optional `guest: true`, optional `server: "server/main.mjs"` |
+| `mini-app.json` | `schema: 1`, `id` (the folder name), `title`, `detail`, `mark` (1–2 characters), `color`, optional `order` (home page place, lowest first), `guest: true`, `server: "server/main.mjs"` |
 | `web/owner/` | The owner's page. Relative URLs only; plain HTML/CSS/ES modules. |
 | `web/guest/` | Optional page for one person with a private link. |
 | `server/` | Optional Node service holding the product logic. No dependencies to install. |
@@ -28,8 +28,11 @@ Each new app is one folder in the Harness: `apps/<id>/`.
 | The app | Its pages, rules and data, and WebMCP tools `<app>_<verb>` for every action the owner can take. |
 
 Add code to Neo.app only for screen, camera, microphone or other native access.
-The recording plan, Digital Human and the studios predate this shape and keep
-their own routes until each is moved.
+The recording plan, Digital Human and the studios predate this shape. Until each
+is moved, its folder holds only `mini-app.json` with `opens: "/its-path/"`.
+
+The home page (`/apps/`) collects its cards from these manifests: installed apps,
+and folders with `opens` in the active Harness. It keeps no list of its own.
 
 ## Service contract
 

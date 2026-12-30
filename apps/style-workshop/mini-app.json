@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "style-workshop",
+  "title": "画风工坊",
+  "detail": "原版 Frame Atlas 图鉴 · 文字与照片创作",
+  "mark": "画",
+  "color": "peach",
+  "order": 20,
+  "opens": "/style-workshop/"
+}
