@@ -968,6 +968,47 @@ esac"#);
     assert!(!f.home.join("provider-called").exists());
 }
 
+#[test]
+fn lip_sync_accepts_long_reference_and_prepares_only_narration_frames() {
+    let f = Fixture::new();
+    fs::write(f.temp.path().join("services.json"), r#"{"version":1,"services":{"lip-sync-video":{"image":"ghcr.io/test-owner/lip:sha-123456abcdef"}}}"#).unwrap();
+    for name in ["shot32.mp4", "shot180.mp4", "invalid.mp4", "speech.wav", "long-voice.wav"] {
+        fs::write(f.project.join(name), b"fixture").unwrap();
+    }
+    f.fake("ffprobe", r#"for last in "$@"; do :; done
+case "$last" in
+  */shot32.mp4) echo '{"streams":[{"codec_type":"video"}],"format":{"duration":"32.8"}}';;
+  */shot180.mp4) echo '{"streams":[{"codec_type":"video"}],"format":{"duration":"180"}}';;
+  */invalid.mp4) echo '{"streams":[{"codec_type":"video"}],"format":{"duration":"NaN"}}';;
+  */long-voice.wav) echo '{"streams":[{"codec_type":"audio"}],"format":{"duration":"120.04"}}';;
+  *.wav) echo '{"streams":[{"codec_type":"audio"}],"format":{"duration":"32.69375"}}';;
+  *) exit 1;;
+esac"#);
+    f.fake("ffmpeg", r#"printf '%s\n' "$*" >> "$HOME/ffmpeg-args"; for last in "$@"; do :; done; printf normalized > "$last""#);
+    f.fake("hf", r#"touch "$HOME/provider-called"; exit 99"#);
+    for shot in ["shot32.mp4", "shot180.mp4"] {
+        let plan = f.json(&["compute", "lip-sync", shot, "speech.wav", "result.mp4", "--dry-run"]);
+        assert_eq!(plan["service"], "lip-sync-video");
+        assert_eq!(plan["preserveShot"], true);
+        assert_eq!(plan["localPreparation"]["durationSeconds"], 32.69375);
+        assert_eq!(plan["localPreparation"]["visualVideo"]["maxPreparedSeconds"], 32.72);
+        assert_eq!(plan["allowSpend"], false);
+        assert_eq!(plan["allowUpload"], false);
+    }
+    let args = fs::read_to_string(f.home.join("ffmpeg-args")).unwrap();
+    for shot in ["shot32.mp4", "shot180.mp4"] {
+        assert!(args.lines().any(|line| line.contains(shot) && line.contains("-t 32.72000000")));
+    }
+    let rejected = f.run(&["compute", "lip-sync", "invalid.mp4", "speech.wav", "result.mp4", "--dry-run"]);
+    assert!(!rejected.status.success());
+    assert!(String::from_utf8_lossy(&rejected.stderr).contains("positive finite duration"));
+    let too_long = f.run(&["compute", "lip-sync", "shot180.mp4", "long-voice.wav", "result.mp4", "--dry-run"]);
+    assert!(!too_long.status.success());
+    assert!(String::from_utf8_lossy(&too_long.stderr).contains("Voice must be 0–120 seconds"));
+    assert!(!f.project.join("result.mp4").exists());
+    assert!(!f.home.join("provider-called").exists());
+}
+
 fn kaggle_args<'a>(source: &'a str, output: &'a str) -> Vec<&'a str> {
     vec!["compute", "run", "--provider", "kaggle", "--notebook", source, "--owner", "fixture-user", "--accelerator", "t4", "--output", output, "--max-seconds", "180"]
 }
