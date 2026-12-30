@@ -171,11 +171,11 @@ fn install(paths: &NeoPaths, source: &str) -> Result<Value, String> {
     if !folder.is_absolute() {
         return Err("install needs an app in the Harness or an absolute folder path".into());
     }
-    let (manifest, files) = package::collect(&folder)?;
-    if in_harness && manifest.id != source {
+    let app = App::new(paths, &Manifest::read(&folder)?.id)?;
+    if in_harness && app.id != source {
         return Err("the app folder name and its id differ".into());
     }
-    let app = App::new(paths, &manifest.id)?;
+    let (manifest, files) = package::collect(&folder, Some(&app.versions))?;
     private_dir(&app.data.join("files"))?;
     private_dir(&app.versions)?;
     let _lock = app.lock()?;

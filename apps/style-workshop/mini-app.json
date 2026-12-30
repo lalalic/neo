@@ -6,5 +6,9 @@
   "mark": "画",
   "color": "peach",
   "order": 20,
-  "opens": "/style-workshop/"
+  "was": "/style-workshop/",
+  "server": "server/main.mjs",
+  "allows": [
+    "files"
+  ]
 }

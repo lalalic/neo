@@ -1,0 +1,1 @@
+{ "name": "neo-mini-apps", "private": true, "type": "module", "imports": { "#service": "./_shared/service.mjs", "#neos": "./_shared/neos.mjs" } }

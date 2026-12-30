@@ -8,6 +8,9 @@ use std::{
 
 const MAX_FILES: usize = 500;
 const MAX_BYTES: u64 = 50 * 1024 * 1024;
+const ALLOWS: [&str; 3] = ["camera", "wasm", "files"];
+/// Code every service shares, next to the app folders in the Harness.
+const SHARED: [&str; 2] = ["package.json", "_shared"];
 const COLORS: [&str; 7] = ["peach", "violet", "mint", "blue", "amber", "ink", "slate"];
 
 #[derive(Deserialize)]
@@ -30,6 +33,26 @@ pub(super) struct Manifest {
     /// holds only the manifest, and there is nothing to install or run.
     #[serde(default)]
     pub opens: Option<String>,
+    /// The address the app had before it moved here; Neo.app redirects it.
+    #[serde(default)]
+    pub was: Option<String>,
+    /// Browser and file permissions the app needs beyond the strict default.
+    #[serde(default)]
+    pub allows: Vec<String>,
+    /// What the app's service may ask of Neo.app (screen, desktop, paired node).
+    #[serde(default)]
+    pub native: Vec<String>,
+    /// Public libraries fetched at install and checked by digest, so that
+    /// large third-party files stay out of the repository.
+    #[serde(default)]
+    pub vendor: Vec<Vendor>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Vendor {
+    file: String,
+    url: String,
+    sha256: String,
 }
 pub(super) type Files = Vec<(String, Vec<u8>)>;
 
@@ -53,6 +76,16 @@ fn valid_name(name: &str) -> bool {
         && name
             .bytes()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'-' | b'_' | b'.'))
+}
+
+fn plain_path(path: &str) -> bool {
+    path.len() > 1
+        && path.starts_with('/')
+        && !path.contains("//")
+        && !path.starts_with("/apps/")
+        && path[1..]
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-/".contains(&c))
 }
 
 impl Manifest {
@@ -79,18 +112,34 @@ impl Manifest {
                 COLORS.join(", ")
             ));
         }
-        if let Some(path) = &m.opens {
-            let safe = path.starts_with('/')
-                && !path.contains("//")
-                && path[1..]
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-/".contains(&c));
-            if !safe || path.len() < 2 || path.starts_with("/apps/") {
-                return Err("mini-app.json opens must be a plain path on the owner's site".into());
+        for (name, path) in [("opens", &m.opens), ("was", &m.was)] {
+            if path.as_ref().is_some_and(|p| !plain_path(p)) {
+                return Err(format!(
+                    "mini-app.json {name} must be a plain path on the owner's site"
+                ));
             }
-            if m.guest || m.server.is_some() {
-                return Err("mini-app.json opens cannot be combined with guest or server".into());
-            }
+        }
+        if m.opens.is_some() && (m.guest || m.server.is_some() || m.was.is_some()) {
+            return Err("mini-app.json opens cannot be combined with guest, server or was".into());
+        }
+        if !m.allows.iter().all(|a| ALLOWS.contains(&a.as_str())) {
+            return Err(format!(
+                "mini-app.json allows can only list {}",
+                ALLOWS.join(", ")
+            ));
+        }
+        if !m.native.iter().all(|n| valid_id(n)) || (!m.native.is_empty() && m.server.is_none()) {
+            return Err("mini-app.json native needs plain names and a server".into());
+        }
+        if !m.vendor.iter().all(|v| {
+            v.file.starts_with("web/")
+                && v.file
+                    .split('/')
+                    .all(|part| !part.is_empty() && valid_name(part))
+                && v.url.starts_with("https://")
+                && valid_digest(&v.sha256)
+        }) {
+            return Err("mini-app.json vendor needs a web/ file, an https url and a sha256".into());
         }
         if let Some(server) = &m.server {
             if !server.starts_with("server/")
@@ -142,9 +191,42 @@ fn walk(root: &Path, relative: &Path, out: &mut Files, total: &mut u64) -> Resul
     Ok(())
 }
 
-/// Reads only the manifest, `web/` and `server/`; tests, notes and private
-/// project files never enter a package.
-pub(super) fn collect(source: &Path) -> Result<(Manifest, Files), String> {
+fn sha256(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+/// The same file from a version installed before, or a checked download.
+fn vendored(vendor: &Vendor, versions: Option<&Path>) -> Result<Vec<u8>, String> {
+    let kept = versions.and_then(|dir| fs::read_dir(dir).ok());
+    for entry in kept.into_iter().flatten().flatten() {
+        if let Ok(bytes) = fs::read(entry.path().join(&vendor.file)) {
+            if sha256(&bytes) == vendor.sha256 {
+                return Ok(bytes);
+            }
+        }
+    }
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(120)))
+        .build()
+        .into();
+    let bytes = agent
+        .get(&vendor.url)
+        .call()
+        .and_then(|mut r| r.body_mut().with_config().limit(MAX_BYTES).read_to_vec())
+        .map_err(|e| format!("Cannot download {}: {e}", vendor.url))?;
+    if sha256(&bytes) != vendor.sha256 {
+        return Err(format!(
+            "{} differs from the sha256 in mini-app.json",
+            vendor.url
+        ));
+    }
+    Ok(bytes)
+}
+
+/// Reads only the manifest, `web/`, `server/`, the shared service code and the
+/// vendored libraries; tests, notes and private files never enter a package.
+/// `versions` holds the app's installed versions.
+pub(super) fn collect(source: &Path, versions: Option<&Path>) -> Result<(Manifest, Files), String> {
     let bytes = fs::read(source.join("mini-app.json"))
         .map_err(|e| format!("Cannot read mini-app.json: {e}"))?;
     let manifest = Manifest::parse(&bytes)?;
@@ -153,13 +235,44 @@ pub(super) fn collect(source: &Path) -> Result<(Manifest, Files), String> {
     }
     let mut files = vec![("mini-app.json".to_string(), bytes)];
     let mut total = 0;
+    let mut folder =
+        |root: &Path, part: &str, files: &mut Files| match fs::symlink_metadata(root.join(part)) {
+            Ok(meta) if meta.is_dir() => walk(root, Path::new(part), files, &mut total),
+            Ok(_) => Err(format!("{part} must be a real folder")),
+            Err(_) => Ok(()),
+        };
     for part in ["server", "web"] {
-        match fs::symlink_metadata(source.join(part)) {
-            Ok(meta) if meta.is_dir() => walk(source, Path::new(part), &mut files, &mut total)?,
-            Ok(_) => return Err(format!("{part} must be a real folder")),
-            Err(_) => {}
+        folder(source, part, &mut files)?;
+    }
+    if manifest.server.is_some() {
+        // An installed package has its own copy; an app folder uses its neighbour.
+        let own = source.join(SHARED[1]).is_dir();
+        let root = if own {
+            Some(source)
+        } else {
+            source.parent().filter(|p| p.join(SHARED[1]).is_dir())
+        };
+        if let Some(root) = root {
+            let bytes = fs::read(root.join(SHARED[0])).map_err(|e| e.to_string())?;
+            files.push((SHARED[0].into(), bytes));
+            folder(root, SHARED[1], &mut files)?;
         }
     }
+    for vendor in &manifest.vendor {
+        match files.iter().find(|(path, _)| *path == vendor.file) {
+            Some((_, bytes)) if sha256(bytes) == vendor.sha256 => {}
+            Some(_) => return Err(format!("{} is not the vendored file", vendor.file)),
+            None => {
+                let bytes = vendored(vendor, versions)?;
+                total += bytes.len() as u64;
+                if total > MAX_BYTES {
+                    return Err("mini app is larger than 50 MB".into());
+                }
+                files.push((vendor.file.clone(), bytes));
+            }
+        }
+    }
+    files.sort_by(|a, b| a.0.cmp(&b.0));
     let has = |name: &str| files.iter().any(|(path, _)| path == name);
     if !has("web/owner/index.html") {
         return Err("web/owner/index.html is required".into());
@@ -187,7 +300,7 @@ pub(super) fn digest(files: &Files) -> String {
 pub(super) fn store(files: &Files, target: &Path) -> Result<(), String> {
     if target.exists() {
         // Same content was installed before; make sure it is still intact.
-        if collect(target).is_ok_and(|(_, stored)| digest(&stored) == digest(files)) {
+        if collect(target, None).is_ok_and(|(_, stored)| digest(&stored) == digest(files)) {
             return Ok(());
         }
         fs::remove_dir_all(target).map_err(|e| e.to_string())?;

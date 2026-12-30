@@ -219,7 +219,11 @@ fn every_app_folder_in_the_harness_is_valid_and_entries_need_no_install() {
     let shipped: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(
         shipped.as_array().unwrap().len(),
-        fs::read_dir(harness.join("apps")).unwrap().count()
+        fs::read_dir(harness.join("apps"))
+            .unwrap()
+            .flatten()
+            .filter(|e| e.path().join("mini-app.json").exists())
+            .count()
     );
     assert!(
         shipped
@@ -254,4 +258,62 @@ fn refuses_unsafe_or_unconfirmed_requests() {
         .err(&["install", "demo-app", "--apply"])
         .contains("not allowed"));
     assert!(!f.data("install.json").exists());
+}
+
+#[test]
+fn packages_shared_code_and_checked_libraries() {
+    let f = Fixture::new();
+    let apps = f.path("harness/apps");
+    fs::create_dir_all(apps.join("_shared")).unwrap();
+    fs::write(apps.join("_shared/service.mjs"), "export const one = 1;").unwrap();
+    let map = r##"{"type":"module","imports":{"#service":"./_shared/service.mjs"}}"##;
+    fs::write(apps.join("package.json"), map).unwrap();
+    let app = apps.join("demo-app");
+    let manifest = |digest: &str| {
+        let vendor = format!(
+            r#"{{"file":"web/owner/lib.mjs","url":"https://localhost:9/lib.mjs","sha256":"{digest}"}}"#
+        );
+        let text = format!(
+            r#"{{"schema":1,"id":"demo-app","title":"Demo","detail":"d","mark":"D","color":"mint","server":"server/main.mjs","was":"/demo/","allows":["camera"],"native":["desk"],"vendor":[{vendor}]}}"#
+        );
+        fs::write(app.join("mini-app.json"), text).unwrap();
+    };
+    f.source(
+        &format!("import {{ one }} from '#service'; if (one !== 1) process.exit(4);{SERVER}"),
+        "one",
+    );
+    fs::write(app.join("web/owner/lib.mjs"), "lib").unwrap();
+    manifest(&"0".repeat(64));
+    assert!(f
+        .err(&["install", "demo-app", "--apply"])
+        .contains("not the vendored file"));
+    manifest("76b5a357391276b282a516f54f48ef3c207f46d8192dc58c208d5183d38415f8");
+    assert_eq!(
+        f.ok(&["install", "demo-app", "--apply"])["server"],
+        "running"
+    );
+
+    // Not in the repository: an update takes it from the installed version.
+    fs::remove_file(app.join("web/owner/lib.mjs")).unwrap();
+    fs::write(app.join("web/owner/index.html"), "two").unwrap();
+    let two = f.ok(&["install", "demo-app", "--apply"]);
+    let package = f
+        .path("home/.neo/versions/mini-apps/demo-app")
+        .join(two["active"].as_str().unwrap());
+    assert_eq!(
+        fs::read_to_string(package.join("web/owner/lib.mjs")).unwrap(),
+        "lib"
+    );
+    assert!(package.join("_shared/service.mjs").exists());
+    manifest(&"0".repeat(64));
+    assert!(f
+        .err(&["install", "demo-app", "--apply"])
+        .contains("Cannot download"));
+    for bad in [r#""allows":["microphone"]"#, r#""was":"/apps/x/""#] {
+        let text = format!(
+            r#"{{"schema":1,"id":"demo-app","title":"D","detail":"d","mark":"D","color":"mint",{bad}}}"#
+        );
+        fs::write(app.join("mini-app.json"), text).unwrap();
+        f.err(&["install", "demo-app", "--apply"]);
+    }
 }

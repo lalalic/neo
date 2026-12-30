@@ -6,5 +6,12 @@
   "mark": "录",
   "color": "amber",
   "order": 60,
-  "opens": "/recording-plan/"
+  "was": "/recording-plan/",
+  "server": "server/main.mjs",
+  "native": [
+    "recording-plan"
+  ],
+  "allows": [
+    "files"
+  ]
 }

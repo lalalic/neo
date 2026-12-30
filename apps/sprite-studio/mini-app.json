@@ -6,5 +6,12 @@
   "mark": "形",
   "color": "mint",
   "order": 40,
-  "opens": "/sprite-studio/"
+  "was": "/sprite-studio/",
+  "server": "server/main.mjs",
+  "native": [
+    "desktop-sprite"
+  ],
+  "allows": [
+    "camera"
+  ]
 }

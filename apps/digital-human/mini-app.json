@@ -6,5 +6,12 @@
   "mark": "人",
   "color": "violet",
   "order": 30,
-  "opens": "/digital-human/"
+  "was": "/digital-human/",
+  "server": "server/main.mjs",
+  "native": [
+    "paired-node"
+  ],
+  "allows": [
+    "files"
+  ]
 }
