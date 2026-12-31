@@ -20,7 +20,8 @@ One page for every Neo Project under `NEO_ROOT`, at `https://my.neo.qili2.com/pr
   checks the Mermaid text (header, cycles, agent-bound nodes, agents not in `agents/`) and the page
   draws it. Errors block a save; warnings do not. A DAG used by a `sources` entry cannot be removed.
 - An agent still used in a DAG cannot be deleted.
-- **Workflow:** the first tab (there is no separate DAG tab) draws the chosen DAG with each agent's own flowchart (the
+- **Workflow:** the first tab (there is no separate DAG tab) draws the chosen DAG (the picker names
+  each DAG by its first comment when that starts `%% Name:`, e.g. `%% 开通: …`) with each agent's own flowchart (the
   `## Flow` mermaid block in its agent.md) inside its node, using `web/owner/project-chart.js`. A
   flowchart is optional: an agent without one is one box with its description. “只看 DAG” collapses
   the agent charts; a click on a stage opens its agent, where the agent's chart redraws as you type.
