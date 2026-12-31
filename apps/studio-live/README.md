@@ -271,7 +271,9 @@ Select the CoreML portrait engine and a node with `portraitAvailable: true`.
 The 512×512 output animates the source portrait (including hair and its
 cropped background) with the camera's expressions and head orientation.
 It is **not** a full-head composite onto the camera body/background.
-FaceFusion remains the default, and nodes are never silently substituted.
+FaceFusion remains the default. When switching to CoreML, the UI selects a
+ready node if needed, visibly identifies it, and resets authorization before
+any source image or camera frame is sent. No active session changes nodes.
 The separate optional FaceFusion 2D hair overlay does not run in this mode.
 
 Runtime: `~/.neo/data/app/studio-live-liveportrait-coreml/v1`. FP16 compiled

@@ -16,18 +16,34 @@ function sized(canvas,w,h,max=640){
 export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
   const video=$('fusion-input'),file=$('fusion-file'),consent=$('fusion-consent'),message=$('fusion-message'),portrait=$('fusion-preview'),node=$('fusion-node'),hair=$('fusion-hair'),engine=$('fusion-engine');
   const scratch=document.createElement('canvas'),sc=scratch.getContext('2d');
-  let source=null,sourceCanvas=null,state=null,session=null,generation=0,sourceGeneration=0,enabled=false;
+  let source=null,sourceCanvas=null,state=null,session=null,generation=0,sourceGeneration=0,statusGeneration=0,enabled=false;
   function say(text,error=false){message.textContent=text;message.dataset.error=String(error);}
   const native=()=>engine.value==='portrait';
   const ready=()=>state?.available&&(!native()||state.portraitAvailable);
   const name=()=>native()?'CoreML 肖像驱动':'FaceFusion';
   function controls(disabled){file.disabled=consent.disabled=node.disabled=engine.disabled=disabled;hair.disabled=disabled||native();}
-  async function status(){
-    try{const result=await api('status');state=result.nodes?.[node.value];if(native()&&state?.available){say(state.portraitAvailable?'CoreML · 本地肖像驱动已就绪':'此节点尚未部署 CoreML'+(result.nodes?.master?.portraitAvailable?'，请选择 Neo Master':''));return;}say(state?.available?'FaceFusion '+state.version+' · 本地推理':state?.reason==='offline'?'Worknode 离线，请选择 Neo Master':state?.reason==='disk'?'推理节点磁盘空间不足（至少需要 8 GiB）':state?.reason==='verification'?'模型已下载，等待推理验证':'FaceFusion 模型尚未就绪');}
-    catch{state=null;say('FaceFusion 服务暂不可用',true);}
+  async function status(selectAvailable=false){
+    const seq=++statusGeneration,selectedEngine=engine.value;
+    try{
+      const result=await api('status');if(seq!==statusGeneration||selectedEngine!==engine.value)return;
+      const nodes=result.nodes??{};
+      for(const option of node.options)option.disabled=native()&&(!nodes[option.value]?.available||!nodes[option.value]?.portraitAvailable);
+      let switched=false;
+      if(native()&&selectAvailable&&node.selectedOptions[0]?.disabled){
+        const available=[...node.options].find(o=>!o.disabled);
+        if(available){node.value=available.value;consent.checked=false;switched=true;}
+      }
+      state=nodes[node.value];
+      if(native()){
+        if(ready())say((switched?'原节点尚未部署 CoreML，已选择 '+(node.value==='master'?'Neo Master':'Worknode')+'。':'CoreML 模型已就绪。')+' 请确认授权后点击开启摄像头。');
+        else say('所选节点尚未部署 CoreML，请选择可用节点。',true);
+        return;
+      }
+      say(state?.available?'FaceFusion '+state.version+' · 本地推理':state?.reason==='offline'?'Worknode 离线，请选择 Neo Master':state?.reason==='disk'?'推理节点磁盘空间不足（至少需要 8 GiB）':state?.reason==='verification'?'模型已下载，等待推理验证':'FaceFusion 模型尚未就绪');
+    }catch{if(seq===statusGeneration){state=null;say('推理服务暂不可用，请重试。',true);}}
   }
-  engine.addEventListener('change',()=>{consent.checked=false;hair.disabled=native();$('fusion-hair-label').hidden=native();$('fusion-hair-description').hidden=native();$('fusion-description').textContent=native()?'使用源照片的头部、发型和背景，跟随摄像头表情和头部姿态。输出为肖像画面，暂不合成到摄像头身体和背景。':'更换面部身份，保留原摄像头的身体和背景；可选叠加源照片发型。';state=null;void status();});
-  node.addEventListener('change',()=>{consent.checked=false;state=null;void status();});
+  engine.addEventListener('change',()=>{consent.checked=false;hair.disabled=native();$('fusion-hair-label').hidden=native();$('fusion-hair-description').hidden=native();$('fusion-description').textContent=native()?'使用源照片的头部、发型和背景，跟随摄像头表情和头部姿态。输出为肖像画面，暂不合成到摄像头身体和背景。':'更换面部身份，保留原摄像头的身体和背景；可选叠加源照片发型。';state=null;say('正在检查推理节点…');set('idle','请选择模型和授权照片');void status(true);});
+  node.addEventListener('change',()=>{consent.checked=false;state=null;say('正在检查推理节点…');void status();});
   file.addEventListener('change',async()=>{
     const chosen=file.files?.[0],token=++sourceGeneration;source=null;sourceCanvas=null;consent.checked=false;portrait.hidden=true;
     if(!chosen)return;
@@ -45,12 +61,12 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
     if(s?.id)void api('stop',{id:s.id,node:s.node}).catch(()=>{});
     frame.dataset.show='false';frame.style.removeProperty('aspect-ratio');fps.textContent='';
   }
-  function mode(value){enabled=value;file.disabled=false;if(value)void status();else stop();}
+  function mode(value){enabled=value;file.disabled=false;if(value)void status(true);else {++statusGeneration;stop();}}
   async function start(){
     if(session||!enabled)return;
-    if(!ready()){await status();if(!ready())return;}
+    if(!ready()){say('正在检查推理节点…');await status(true);if(session||!enabled)return;if(!ready()){set('error','推理节点未就绪，请检查右侧设置');return;}}
     if(session||!enabled)return;
-    if(!source||!consent.checked){say('选择授权照片，并确认实时处理后再开启。',true);return;}
+    if(!source||!consent.checked){say('选择授权照片，并确认实时处理后再开启。',true);set('error','请先选择照片并勾选授权');return;}
     const gen=++generation,s={stream:null,id:crypto.randomUUID(),node:node.value,engine:engine.value};session=s;controls(true);
     set('loading','正在初始化 '+name());
     try{
