@@ -2,7 +2,7 @@
 // Every page action is also a WebMCP tool (projects_<verb>) with the same effect.
 // Agents built into Agents Relay rather than the project.
 const API = './api/', HEADERS = { 'x-neo-app': '1' };
-let list = null, current = null, tab = 'chart', chartDag = null, chartExpanded = true;
+let list = null, current = null, tab = 'chart', chartDag = null, chartExpanded = false;
 const PC = globalThis.ProjectChart;
 
 const $ = s => document.querySelector(s);
