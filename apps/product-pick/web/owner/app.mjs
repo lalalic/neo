@@ -42,7 +42,8 @@ function figures(item) {
   const sold = d && el('figure', {}, d.image ? picture(item.id, 'demand', d.url, `在卖的 ${item.name}`) : null,
     el('figcaption', {}, d.url ? link(d.url, '在卖的 ↗') : '在卖的', ` ${d.platform ?? ''} ${d.price_text ?? ''} ${d.logistics ?? ''}`));
   const offers = item.offers.map((o, n) => el('figure', {}, o.image ? picture(item.id, String(n), o.url, `${o.platform} 货源`) : null,
-    el('figcaption', {}, link(o.url, `${o.platform} 货源 ↗`), ` ${o.price_text ?? ''}`)));
+    el('figcaption', {}, link(o.url, `${o.platform} 货源 ↗`), ` ${o.price_text ?? ''}`),
+    o.invest_cny != null && el('div', { className: `offer ${o.profit_php < 0 ? 'bad' : 'good'}` }, `投入 ¥${o.invest_cny.toLocaleString()}（${o.qty} 件）`, el('br'), `单件 ${peso(o.profit_php)}`)));
   return el('div', { className: 'pictures' }, sold, ...offers);
 }
 function stat(label, value, sub, tone) {

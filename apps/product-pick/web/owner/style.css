@@ -41,6 +41,9 @@ figcaption a { color: var(--teal); font-weight: 600; }
 .stat span { font-size: 12px; color: var(--muted); }
 .stat.good b { color: var(--ok); }
 .stat.bad b { color: var(--accent); }
+.offer { font-size: 13px; font-weight: 700; margin-top: 2px; }
+.offer.good { color: var(--ok); }
+.offer.bad { color: var(--accent); }
 .facts { color: var(--muted); font-size: 13px; margin-top: 6px; overflow-wrap: anywhere; }
 .item details { border: 0; padding: 0; margin: 6px 0 0; background: none; font-size: 13px; }
 table { border-collapse: collapse; }

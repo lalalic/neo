@@ -13,6 +13,8 @@ test('money, decisions, settings and picture limits', async () => {
     assert.equal(lashes().money.invest_cny, 145.8);
     assert.equal(lashes().money.lines.reduce((n, [, v]) => n + v, 0).toFixed(0), '-7');
     assert.ok(lashes().stops.includes('亏钱'));
+    // By hand: 1200 x 1.65 + 8 = 1988; 119.2 - 15.87 - 0.06 - 30.5 - 10.85 - 3.48 - 5 - 5.96 = 47.5
+    assert.deepEqual([lashes().offers[1].qty, lashes().offers[1].invest_cny, lashes().offers[1].profit_php], [1200, 1988, 47.5]);
     const send = (command, args) => a.post('api/command', { command, args });
 
     // The price it says we need really gives the minimum margin.

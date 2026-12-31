@@ -51,5 +51,11 @@ export function assess(item, s) {
   if (has(item.weight_g) && item.weight_g > s.max_weight_g) stops.push('超重');
   if (has(m.profit_php)) { if (m.profit_php < 0) stops.push('亏钱'); else if (m.margin_pct < s.min_margin_pct) stops.push('利润不足'); }
   const cheapest = has(item.cost_low_cny) && item.cost_low_cny !== item.cost_cny ? money(item, s, item.cost_low_cny) : null;
-  return { money: m, cheapest_profit_php: cheapest?.profit_php ?? null, stops };
+  // Each supplier at its own dearest price and minimum order; weight is taken from the main offer.
+  const offers = (item.offers ?? []).map(o => {
+    if (!has(o.cost_cny)) return o;
+    const qty = Math.max(s.test_qty, o.moq ?? 1), x = money(item, { ...s, test_qty: qty }, o.cost_cny);
+    return x.missing.length ? o : { ...o, qty, invest_cny: x.invest_cny, profit_php: x.profit_php };
+  });
+  return { money: m, offers, cheapest_profit_php: cheapest?.profit_php ?? null, stops };
 }
