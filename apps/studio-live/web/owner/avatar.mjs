@@ -1,4 +1,5 @@
 import * as T from './three.mjs';
+import {createBust} from './upper-body.mjs';
 import {anchorPositions,chinAnchor,fitPinhole,isGnmHead} from './gnm-projection.mjs';
 
 // Original "soft vinyl" sculpt. This is a closed, profiled head surface,
@@ -146,9 +147,9 @@ function irisPaint(iris){
 }
 
 function builtin(kind){
-  const mint=kind==='orbit',head=new T.Group(),resources=new Set();
+  const mint=kind==='orbit',violet=kind==='violet',head=new T.Group(),resources=new Set();
   const theme=mint?{...palette,skin:0x8cd0b7,shadow:0x4b7d83,blush:0x579097,
-    hair:0x293d52,hairHigh:0x4a7a88,lip:0x507476,iris:0x357d82,lash:0x283d54,trim:0xd9b563}:palette;
+    hair:0x293d52,hairHigh:0x4a7a88,lip:0x507476,iris:0x357d82,lash:0x283d54,trim:0xd9b563}:violet?{...palette,skin:0xc49bdb,shadow:0x805e9a,blush:0xc279a5,hair:0x43315e,hairHigh:0x80629a,iris:0x7659bd,lip:0xa75f96}:palette;
   const color=k=>new T.Color(theme[k]);
   const skin=color('skin'),warm=color('blush'),hair=color('hair'),glint=color('hairHigh');
   const makeMat=opts=>{const m=new T.MeshStandardMaterial(opts);resources.add(m);return m;};
@@ -291,9 +292,16 @@ function builtin(kind){
   return {head,apply,dispose(){for(const x of resources)x.dispose();}};
 }
 
+function upper(key,name,kind,style){
+  return {key,name,upper:true,create(){const face=builtin(kind),bust=createBust(style);return {...face,body:bust.body,dispose(){face.dispose();bust.dispose();}};}};
+}
+
 export const builtins={
   pip:{key:'pip',name:'栗子少年',create:()=>builtin('pip')},
-  orbit:{key:'orbit',name:'薄荷旅人',create:()=>builtin('orbit')}
+  orbit:{key:'orbit',name:'薄荷旅人',create:()=>builtin('orbit')},
+  hoodie:upper('hoodie','栗子 · 卫衣少年','pip','hoodie'),
+  pilot:upper('pilot','薄荷 · 飞行员','orbit','pilot'),
+  host:upper('host','紫罗兰 · 主播','violet','host')
 };
 
 export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
@@ -318,10 +326,10 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
   let active=null,label=null;
   function setModel(descriptor){
     const next=descriptor.create();
-    rig.add(next.head);
+    rig.add(next.head);if(next.body)rig.add(next.body);
     const last=active;
     active=next;label=descriptor.key;placement=null;
-    if(last){rig.remove(last.head);last.dispose();}
+    if(last){rig.remove(last.head);if(last.body)rig.remove(last.body);last.dispose();}
   }
   try{setModel(selected);}catch(error){render.dispose();if(preview)render.forceContextLoss();throw error;}
 
@@ -353,7 +361,7 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
     // A broader oval at yaw preserves coverage without recolouring the body.
     const szY=f.height*H*.58;
     const szX=Math.max(f.width*W*.62,szY*.72)*(1+Math.abs(Euler.y)*.10);
-    const goal={x:f.x*W,y,szX,szY};
+    const goal=active.body?{x:W*.5,y:H*.30,szX:Math.min(W*.23,H*.185),szY:Math.min(W*.23,H*.185)}:{x:f.x*W,y,szX,szY};
     for(const k of expressionKeys)goal[k]=Number.isFinite(f[k])?f[k]:
       /^smile[LR]$/.test(k)&&Number.isFinite(f.smile)?f.smile:0;
     const dt=clamp(now-last,0,125),blend=state?1-Math.exp(-dt/54):1;
@@ -398,11 +406,12 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
       rig.scale.setScalar(Math.max(state.szY,state.szX*.93/active.halfWidth));
     }else rig.scale.set(state.szX,state.szY,Math.min(state.szX,state.szY));
     active.head.quaternion.copy(qSmooth);
+    if(active.body){active.body.rotation.set(0,Euler.y*.24,Euler.z*.16);}
     const rigState=active.apply(state);
     render.render(scene,cam);
     return {yaw:Euler.y,pitch:Euler.x,roll:Euler.z,x:state.x,y:state.y,
       jaw:state.jaw,smile:state.smile,blinkL:state.blinkL,blinkR:state.blinkR,
-      model:label,...rigState};
+      model:label,projection:active.body?'upper-body':'generic',...rigState};
   }
   return {draw,setModel,clear(){state=null;placement=null;render.clear();},dispose(){
     active?.dispose();render.dispose();if(preview)render.forceContextLoss();

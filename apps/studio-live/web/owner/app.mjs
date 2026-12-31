@@ -150,7 +150,11 @@ function cycle(s,now,metadata){
       if(backdrop.width!==w||backdrop.height!==h){
         backdrop.width=w;backdrop.height=h;frame.style.aspectRatio=w+'/'+h;fitStage();
       }
-      ctx.drawImage(video,0,0,w,h);
+      if(chosen.upper){
+        const bg=ctx.createRadialGradient(w*.5,h*.35,0,w*.5,h*.45,Math.max(w,h)*.72);
+        bg.addColorStop(0,'#51456d');bg.addColorStop(1,'#19162c');
+        ctx.fillStyle=bg;ctx.fillRect(0,0,w,h);
+      }else ctx.drawImage(video,0,0,w,h);
       const pose=s.avatar.draw(result,w,h,now);
       if(!pose){frame.dataset.show='false';s.avatar.clear();set('looking','请正对摄像头');}
       else if(pose.projection==='gnm-pinhole'&&!s.compositor){

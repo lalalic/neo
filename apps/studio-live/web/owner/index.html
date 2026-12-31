@@ -19,7 +19,7 @@
       <div>
         <div class="eyebrow">NEO / CAMERA EFFECT</div>
         <h1>我的 3D 数字人</h1>
-        <p>从摄像头创建个人 GNM 头部模型，并实时驱动表情。</p>
+        <p>选择半身数字人或替换头部，用摄像头实时驱动表情。</p>
       </div>
       <div class="controls">
         <button type="button" id="start" class="primary" disabled>开启摄像头</button>
@@ -73,13 +73,13 @@
       </div>
       <p id="scan-status" role="status" aria-live="polite">正在检查本地 GNM 环境…</p>
     </details>
-    <section class="avatars" aria-label="卡通头选择">
-      <canvas id="avatar-preview" width="104" height="104" aria-label="卡通头预览"></canvas>
+    <section class="avatars" aria-label="数字人选择">
+      <canvas id="avatar-preview" width="104" height="104" aria-label="数字人预览"></canvas>
       <div class="avatar-picker">
-        <label for="avatar-select">卡通头</label>
+        <label for="avatar-select">实时角色</label>
         <select id="avatar-select" disabled>
-          <option value="pip">栗子少年</option>
-          <option value="orbit">薄荷旅人</option>
+          <optgroup label="头部替换"><option value="pip">栗子少年</option><option value="orbit">薄荷旅人</option></optgroup>
+          <optgroup label="半身数字人"><option value="hoodie">栗子 · 卫衣少年</option><option value="pilot">薄荷 · 飞行员</option><option value="host">紫罗兰 · 主播</option></optgroup>
           <option id="local-avatar" value="local" hidden disabled></option>
         </select>
       </div>
@@ -94,7 +94,7 @@
       </div>
       <p id="avatar-message" role="status" aria-live="polite" hidden></p>
     </section>
-    <section class="stage" aria-label="卡通头画面">
+    <section class="stage" aria-label="实时数字人画面">
       <div class="stagebar">
         <span class="pulse" id="indicator" data-state="idle"></span>
         <span id="status" role="status" aria-live="polite">摄像头已关闭</span>

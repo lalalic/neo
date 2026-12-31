@@ -65,6 +65,30 @@ The GNM sparse-68 landmark data is from the upstream Apache-2.0 repository
 The pinned multiclass segmentation checkpoint is served with the app, not from
 a third-party CDN at runtime.
 
+## Upper-body avatars
+
+Select a bust in **半身数字人**: hoodie, pilot or host. These original stylized
+characters use the same face landmark, expression and pose rig as the existing
+heads, with separate shoulders, neck and clothing geometry. The camera frame
+is not shown in this mode: only the character and a rendered background.
+The upper torso has a small face-pose-driven lean, not independent body or
+hand tracking. Switching modes preserves the current camera track; losing
+face tracking hides the entire output. No webcam frames are sent to a server.
+
+## FaceFusion live research (not implemented)
+
+FaceFusion's official webcam layout exposes inline, UDP and Linux V4L2 output
+([documentation](https://docs.facefusion.io/usage/deepfake-webcam)).
+Its face swapper is not a full-head replacement: the target's hair and head
+silhouette generally remain. For a consented live face swap, evaluate a
+pinned local FaceFusion worker with the CoreML execution provider on Neo Master,
+or a CUDA worker on already-authorized hardware. First benchmark synthetic
+clips, including expression fidelity and end-to-end latency. Prefer a bounded
+latest-frame stream (no accumulation) through an owner-only adapter, preserving
+the existing browser camera and stopping inference on disconnect. Do not
+send frames to a remote provider without explicit authorization. No new
+runtime, webcam transfer or model downloads are enabled by this research.
+
 ## Replaceable head
 
 Choose **栗子少年** or **薄荷旅人**, or import a local **GLB 2.0**. The
