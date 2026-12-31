@@ -7,6 +7,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { fail, neoHome } from './service.mjs';
 
 /** NEO_ROOT in the documented order: the variable, `workspace.neoRoot` in config.toml, the legacy file, ~/Workspace. */
@@ -25,13 +26,17 @@ export function neoRoot() {
   return path.join(os.homedir(), 'Workspace');
 }
 
-/** The app's own manifest: the nearest mini-app.json above its server file. */
+/**
+ * The app's own manifest. In an installed package this file sits in
+ * `_shared/` beside `mini-app.json`; in the Harness folder `_shared/` is a
+ * neighbour of `<id>/`. (pm2 starts the service, so argv does not name it.)
+ */
 function manifest() {
-  for (let dir = path.dirname(path.resolve(process.argv[1] || '.')); ; dir = path.dirname(dir)) {
-    const file = path.join(dir, 'mini-app.json');
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  for (const file of [path.join(here, '..', 'mini-app.json'), path.join(here, '..', process.env.NEO_APP_ID || '.', 'mini-app.json')]) {
     if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8'));
-    if (path.dirname(dir) === dir) return {};
   }
+  return {};
 }
 let own;
 /** `[{ext, type, label}]` from this app's mini-app.json. */
@@ -126,6 +131,10 @@ export function readFile(relative, { summarize } = {}) {
 export function fileRoutes({ summarize } = {}) {
   return {
     'GET api/files': () => collect({ summarize }),
-    'POST api/file': ({ body }) => readFile(body.path, { summarize }),
+    // The page gets JSON as data and Markdown as text, not both, and no absolute path.
+    'POST api/file': ({ body }) => {
+      const { absolute, text, ...file } = readFile(body.path, { summarize });
+      return file.ext.endsWith('.json') ? file : { ...file, text };
+    },
   };
 }

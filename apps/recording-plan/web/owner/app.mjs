@@ -256,7 +256,7 @@ async function poll() {
 poll();
 
 // ---------- plan files (.rp.json) in the Neo Projects folder ----------
-// The service collects them; the page lists them and shows one. `?file=` picks one.
+// The service collects them; the page lists them and shows one. `#file=<path>` picks one (the site takes no query on pages).
 
 let files = null, chosenFile = null, fileView = null;
 async function loadFiles() {
@@ -302,7 +302,7 @@ async function chooseFile(path) {
   for (const b of $('file-list').querySelectorAll('.file')) b.classList.toggle('selected', b.dataset.path === path);
   try { fileView = await readPlanFile(path); } catch (e) { fileView = null; $('file-detail').replaceChildren(h('p', { class: 'muted', text: e.message })); throw e; }
   const plan = fileView.data || {}, tour = plan.tour_id;
-  $('file-detail').replaceChildren(
+  $('file-detail').replaceChildren(...[
     h('h3', { text: plan.title || fileView.name }),
     h('p', { class: 'note', text: `${fileView.path} · ${(fileView.size / 1024).toFixed(1)} KB · ${new Date(fileView.modified).toLocaleString()}` }),
     CHECK[fileView.check] ? h('p', { class: 'badge warn', text: CHECK[fileView.check] }) : null,
@@ -311,14 +311,16 @@ async function chooseFile(path) {
       : h('p', { class: 'note', text: '这份计划还没在 Neo.app 的录制器里。' }),
     h('ol', {}, ...(Array.isArray(plan.shots) ? plan.shots : []).map(s => h('li', {},
       h('strong', { text: s.title || s.id }), ' ', h('span', { class: 'note', text: KIND[s.kind] || s.kind || '' }),
-      s.script ? h('div', { class: 'note', text: String(s.script).split('\n')[0] }) : null))));
+      s.script ? h('div', { class: 'note', text: String(s.script).split('\n')[0] }) : null)))].filter(Boolean));
   return fileView;
 }
 $('files-toggle').addEventListener('click', () => showFiles($('files').hidden));
-{
-  const wanted = new URLSearchParams(location.search).get('file');
-  if (wanted) { chosenFile = wanted; showFiles(true); }
+function fromHash() {
+  const wanted = new URLSearchParams(location.hash.slice(1)).get('file');
+  if (wanted && wanted !== chosenFile) { chosenFile = wanted; fileView = null; showFiles(true); }
 }
+window.addEventListener('hashchange', fromHash);
+fromHash();
 
 // ---------- agent tools (WebMCP + window.neoRecordingPlan) ----------
 

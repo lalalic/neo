@@ -276,7 +276,7 @@ fn files(paths: &NeoPaths, file: Option<&str>) -> Result<Value, String> {
                 })
                 .collect();
             answer["open"] = json!(format!(
-                "/apps/{}/?file={query}",
+                "/apps/{}/#file={query}",
                 found["app"].as_str().unwrap_or_default()
             ));
             answer["relative"] = json!(rel);

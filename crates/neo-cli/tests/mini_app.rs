@@ -379,7 +379,7 @@ fn each_app_owns_its_kinds_of_file_and_no_two_share_one() {
         (&opened["app"], &opened["open"]),
         (
             &"plan-app".into(),
-            &"/apps/plan-app/?file=demo/a%20b/Shot.RP.json".into()
+            &"/apps/plan-app/#file=demo/a%20b/Shot.RP.json".into()
         )
     );
     let elsewhere = f.path("else.rp.json");

@@ -33,5 +33,6 @@ test('collects the plan files (.rp.json) in the Neo Projects folder', async t =>
   assert.deepEqual(files.find(f => f.check === 'ok').summary, { title: 'WebHelm 演示', tour_id: 'webhelm-market', language: 'zh', shots: 2 });
   const one = (await plan.post('api/file', { path: 'market/runs/webhelm/demo.rp.json' })).body;
   assert.equal(one.data.shots.length, 2);
+  assert.equal(one.text, undefined); assert.equal(one.absolute, undefined);
   assert.equal((await plan.post('api/file', { path: 'market/plan.json' })).status, 403);
 });
