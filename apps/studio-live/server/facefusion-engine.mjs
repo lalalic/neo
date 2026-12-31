@@ -9,6 +9,14 @@ const revision='a498f3d6182e318fdb0d9ec0f597f1a15b7a559d';
 export function createEngine({runtime,fail,program=fileURLToPath(new URL('./facefusion_worker.py',import.meta.url))}){
 const python=path.join(runtime,'.venv/bin/python'),upstream=path.join(runtime,'upstream');
 const minimumFree=8*1024**3;
+const portraitRuntime=path.resolve(runtime,'../../studio-live-liveportrait-coreml/v1');
+const portraitProgram=fileURLToPath(new URL('./liveportrait_worker.py',import.meta.url));
+const portraitRevision='313d70b7273f5227cf08b00909e9577d786c66c5';
+function portraitReadiness(){
+  try{
+    return readiness().available&&fs.existsSync(path.join(portraitRuntime,'.venv/bin/python'))&&fs.readFileSync(path.join(portraitRuntime,'ready'),'utf8').trim()===portraitRevision;
+  }catch{return false;}
+}
 function marker(name){
   try{return fs.readFileSync(path.join(runtime,name),'utf8').trim()===revision;}catch{return false;}
 }
@@ -39,9 +47,10 @@ function close(s){
 function keep(s){
   clearTimeout(s.idle);s.idle=setTimeout(()=>close(s),25000);s.idle.unref();
 }
-function begin(id){
-  const s={id,child:spawn(python,[program],{
-    cwd:upstream,env:{...process.env,PYTHONPATH:upstream,PYTHONNOUSERSITE:'1',OMP_NUM_THREADS:'1'},
+function begin(id,engine){
+  const native=engine==='portrait';
+  const s={id,engine,child:spawn(native?path.join(portraitRuntime,'.venv/bin/python'):python,[native?portraitProgram:program],{
+    cwd:upstream,env:{...process.env,PYTHONPATH:upstream,PYTHONNOUSERSITE:'1',OMP_NUM_THREADS:'1',NEO_LIVEPORTRAIT_RUNTIME:portraitRuntime,NEO_FACEFUSION_RUNTIME:runtime},
     stdio:['pipe','pipe','ignore']
   }),pending:null,buffer:'',idle:null};
   active=s;
@@ -82,14 +91,17 @@ async function send(s,op,frame){
 }
 process.once('exit',()=>close(active));
 return {
-  'GET api/facefusion/status':({who})=>{owner(who);return {...readiness(),busy:!!active,model:'hyperswap_1a_256',version:'3.5.4'};},
+  'GET api/facefusion/status':({who})=>{owner(who);return {...readiness(),busy:!!active,portraitAvailable:portraitReadiness(),model:'hyperswap_1a_256',version:'3.5.4'};},
   'POST api/facefusion/start':async({who,body})=>{
     owner(who);const ready=readiness();if(!ready.available)fail(ready.reason==='disk'?'推理节点磁盘空间不足（需至少 8 GiB）':'FaceFusion 本地模型尚未验证就绪',503);
-    if(active)fail('FaceFusion 正被另一个镜头使用',409);
+    if(active)fail('推理服务正被另一个镜头使用',409);
+    const engine=body.engine??'facefusion';
+    if(!['facefusion','portrait'].includes(engine))fail('未知推理引擎',422);
+    if(engine==='portrait'&&!portraitReadiness())fail('CoreML 肖像模型尚未验证就绪',503);
     const bytes=jpeg(body.jpeg);if(body.consent!==true)fail('需要照片及镜头处理确认');
     const id=body.id??randomUUID();if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))fail('会话无效');
-    const s=begin(id);const answer=await send(s,'source',bytes);
-    return {id:s.id,model:answer.model,providers:answer.providers};
+    const s=begin(id,engine);const answer=await send(s,'source',bytes);
+    return {id:s.id,engine:s.engine,model:answer.model,providers:answer.providers};
   },
   'POST api/facefusion/frame':async({who,body})=>{
     owner(who);const s=active;if(!s||body.id!==s.id)fail('实时会话已结束',410);

@@ -11,6 +11,8 @@ test('FaceFusion requires local readiness, owner consent and one bounded session
   const initial=(await s.get(api+'status')).body;
   assert.equal(initial.available,false);
   assert.equal(initial.nodes.master.available,false);
+  assert.equal(initial.nodes.master.portraitAvailable,false);
+  assert.equal((await s.post(api+'start',{jpeg,consent:true,node:'work',engine:'invalid'})).status,422);
   assert.equal(initial.nodes.work.available,false);
   assert.equal((await s.post(api+'start',{jpeg,consent:true,node:'invalid'})).status,422);
   assert.equal((await s.post(api+'start',{jpeg,consent:true})).status,503);
@@ -27,13 +29,24 @@ rl.on('line',line=>{const msg=JSON.parse(line);console.log(JSON.stringify(msg.op
   const checked=(await s.get(api+'status')).body;
   if(checked.reason==='disk'){assert.equal(checked.available,false);assert.equal((await s.post(api+'start',{jpeg,consent:true})).status,503);t.diagnostic('Low disk readiness guard verified; worker lifecycle tested only with sufficient storage');return;}
   assert.equal(checked.available,true);
+  assert.equal(checked.portraitAvailable,false);
+  assert.equal((await s.post(api+'start',{jpeg,consent:true,engine:'portrait'})).status,503);
   assert.equal((await s.post(api+'start',{jpeg,consent:false})).status,422);
   assert.equal((await s.post(api+'start',{jpeg:'bad',consent:true})).status,422);
-  const a=await s.post(api+'start',{jpeg,consent:true});assert.equal(a.status,200);assert.ok(a.body.id);
+  const a=await s.post(api+'start',{jpeg,consent:true});assert.equal(a.status,200);assert.ok(a.body.id);assert.equal(a.body.engine,'facefusion');
   assert.equal((await s.post(api+'start',{jpeg,consent:true})).status,409);
   assert.equal((await s.post(api+'frame',{id:'other',jpeg})).status,410);
   const frame=await s.post(api+'frame',{id:a.body.id,jpeg});assert.equal(frame.status,200);assert.equal(frame.body.jpeg,jpeg);
   assert.equal((await s.post(api+'stop',{id:a.body.id})).status,200);
   assert.equal((await s.get(api+'status')).body.busy,false);
   assert.equal((await s.post(api+'frame',{id:a.body.id,jpeg})).status,410);
+  const portrait=path.join(s.home,'.neo/data/app/studio-live-liveportrait-coreml/v1');
+  const native=path.join(portrait,'.venv/bin/python');
+  privateFile(native,fs.readFileSync(runner));fs.chmodSync(native,0o700);
+  privateFile(path.join(portrait,'ready'),'313d70b7273f5227cf08b00909e9577d786c66c5\n');
+  assert.equal((await s.get(api+'status')).body.portraitAvailable,true);
+  const b=await s.post(api+'start',{jpeg,consent:true,engine:'portrait'});assert.equal(b.status,200);assert.equal(b.body.engine,'portrait');
+  assert.equal((await s.post(api+'start',{jpeg,consent:true})).status,409);
+  assert.equal((await s.post(api+'frame',{id:b.body.id,jpeg})).status,200);
+  assert.equal((await s.post(api+'stop',{id:b.body.id})).status,200);
 });

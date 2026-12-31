@@ -14,7 +14,6 @@ from PIL import Image
 from facefusion import content_analyser, face_classifier, face_detector, face_landmarker, face_recognizer, face_masker, hash_helper, logger, state_manager
 from facefusion.face_analyser import get_many_faces
 from facefusion.face_store import clear_static_faces
-from facefusion.processors.modules.face_swapper import core as swapper
 import inspect
 
 MODEL = 'hyperswap_1a_256'
@@ -38,6 +37,7 @@ def setup():
         raise RuntimeError('Upstream content analyser checksum mismatch')
 
 def prepare():
+    from facefusion.processors.modules.face_swapper import core as swapper
     # Official prechecks fetch and verify the model hashes. Voice extraction
     # isn't used by this silent, image-only adapter.
     modules=(content_analyser,face_classifier,face_detector,face_landmarker,face_recognizer,swapper)
@@ -64,6 +64,7 @@ def emit(value):
     print(json.dumps(value,separators=(',',':')),flush=True)
 
 def run():
+    from facefusion.processors.modules.face_swapper import core as swapper
     source=None
     last_check=0
     for line in sys.stdin:
