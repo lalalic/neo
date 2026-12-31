@@ -2,12 +2,14 @@
 import { randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import { fail } from '#service';
-import { SEED } from './seed.mjs';
-import { assess, DEFAULTS, DIMENSIONS, FLAGS } from './strategy.mjs';
+import { allowedImage, image } from './images.mjs';
+import { RULED_OUT, SEED, SOURCES } from './seed.mjs';
+import { assess, DEFAULTS, FLAGS, PARAMS } from './strategy.mjs';
 
 export const DECISIONS = ['pending', 'test', 'backup', 'drop'];
-const NUMBERS = ['price_php', 'cost_cny', 'weight_g', 'sales_day'];
-const TEXTS = ['name', 'price_text', 'source', 'source_url', 'note'];
+const NUMBERS = ['price_php', 'cost_cny', 'cost_low_cny', 'weight_g', 'sales_day', 'buyer_ship_php', 'affiliate_pct'];
+const TEXTS = ['name', 'note'];
+const LINKS = ['demand_url', 'supplier_url', 'image_url'];
 const number = (v, name, max = 1e9) => {
   if (v === null || v === '') return null;
   const n = Number(v);
@@ -17,30 +19,53 @@ const number = (v, name, max = 1e9) => {
 export function store(folder) {
   const file = `${folder}/state.json`;
   // A damaged file must not be replaced by the seed: that would lose decisions.
-  const load = () => fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { settings: {}, items: structuredClone(SEED) };
+  function load() {
+    const saved = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : null;
+    if (saved?.v === 2) return saved;
+    // First run, or a file from the scoring version: fresh data, keeping decisions and own items.
+    const old = new Map((saved?.items ?? []).map(i => [i.id, i]));
+    const items = structuredClone(SEED).map(i => {
+      const o = old.get(i.id);
+      return o?.decision && o.decision !== 'pending' ? { ...i, decision: o.decision, reason: o.reason, decided_at: o.decided_at } : i;
+    });
+    items.push(...(saved?.items ?? []).filter(i => /^p[0-9a-f]{8}$/.test(i.id)));
+    return { v: 2, settings: {}, items };
+  }
   const save = state => { fs.mkdirSync(folder, { recursive: true, mode: 0o700 }); fs.writeFileSync(`${file}.tmp`, JSON.stringify(state, null, 1), { mode: 0o600 }); fs.renameSync(`${file}.tmp`, file); };
-  const settingsOf = state => ({ ...DEFAULTS, ...state.settings, weights: { ...DEFAULTS.weights, ...state.settings.weights } });
+  const settingsOf = state => Object.fromEntries(PARAMS.map(p => [p.key, state.settings[p.key] ?? DEFAULTS[p.key]]));
 
   function status() {
     const state = load(), settings = settingsOf(state);
-    const items = state.items.map(i => ({ decision: 'pending', flags: [], ...i, ...assess(i, settings), own_scores: i.scores ?? {} }))
-      .sort((a, b) => (a.decision === 'drop') - (b.decision === 'drop') || Boolean(a.stops.length) - Boolean(b.stops.length) || b.total - a.total);
+    const value = i => i.money.batch_profit_php ?? -Infinity;
+    const items = state.items.map(i => ({ decision: 'pending', flags: [], offers: [], ...i, ...assess(i, settings) }))
+      .sort((a, b) => (a.decision === 'drop') - (b.decision === 'drop') || Boolean(a.stops.length) - Boolean(b.stops.length) || value(b) - value(a));
     const counts = Object.fromEntries(DECISIONS.map(d => [d, items.filter(i => i.decision === d).length]));
-    return { settings, dimensions: DIMENSIONS, flags: FLAGS, items, counts };
+    const invest_test_cny = Math.round(items.filter(i => i.decision === 'test').reduce((sum, i) => sum + (i.money.invest_cny ?? 0), 0) * 100) / 100;
+    const params = PARAMS.map(p => ({ ...p, value: settings[p.key], changed: settings[p.key] !== p.value }));
+    return { market: 'PH', settings, params, items, counts, invest_test_cny, sources: SOURCES, ruled_out: RULED_OUT };
+  }
+
+  // Only pictures that our own data names can be asked for.
+  function picture({ id, n }) {
+    const item = load().items.find(i => i.id === id) ?? fail('没有这个商品');
+    const url = n === 'demand' ? item.demand?.image : item.offers?.[Number(n)]?.image;
+    return url ? image(url) : fail('没有图片', 404);
   }
 
   function fields(item, args) {
     for (const k of NUMBERS) if (k in args) item[k] = number(args[k], k);
     for (const k of TEXTS) if (k in args) item[k] = String(args[k] ?? '').trim().slice(0, 500);
-    if (item.source_url && !/^https:\/\//.test(item.source_url)) fail('来源链接要以 https:// 开头');
-    if ('flags' in args) item.flags = Array.isArray(args.flags) ? args.flags.filter(f => Object.hasOwn(FLAGS, f)) : fail('flags 要是列表');
-    if ('scores' in args) {
-      item.scores ??= {};
-      for (const { id } of DIMENSIONS) if (args.scores && id in args.scores) {
-        const v = number(args.scores[id], id, 5);
-        if (v === null) delete item.scores[id]; else item.scores[id] = v;
+    for (const k of LINKS) if (args[k]) {
+      const url = String(args[k]).trim().slice(0, 1000);
+      if (!/^https:\/\//.test(url)) fail('链接要以 https:// 开头');
+      if (k === 'demand_url') item.demand = { ...item.demand, platform: new URL(url).hostname, url, seen: new Date().toISOString().slice(0, 10) };
+      else if (k === 'supplier_url') item.offers = [{ ...item.offers?.[0], platform: new URL(url).hostname, url }, ...(item.offers ?? []).slice(1)];
+      else {
+        if (!allowedImage(url)) fail('图片只支持 1688、义乌购、FastMoss 的图片链接');
+        item.demand = { ...item.demand, image: url };
       }
     }
+    if ('flags' in args) item.flags = Array.isArray(args.flags) ? args.flags.filter(f => Object.hasOwn(FLAGS, f)) : fail('flags 要是列表');
   }
 
   const commands = {
@@ -69,16 +94,11 @@ export function store(folder) {
     },
     settings(state, args) {
       const next = { ...state.settings };
-      for (const k of ['min_margin_pct', 'max_weight_g', 'test_target', 'fx_php_per_cny', 'first_10g_php', 'extra_10g_php', 'fee_pct']) if (k in args) {
-        next[k] = number(args[k], k, 100000);
-        if (next[k] === null && ['min_margin_pct', 'max_weight_g', 'test_target', 'first_10g_php'].includes(k)) delete next[k];
+      for (const { key } of PARAMS) if (key in args) {
+        const v = number(args[key], key, 100000);
+        if (v === null || v === DEFAULTS[key]) delete next[key]; else next[key] = v;
       }
-      if (args.weights) {
-        const weights = { ...settingsOf(state).weights };
-        for (const { id } of DIMENSIONS) if (id in args.weights) weights[id] = number(args.weights[id], id, 100) ?? 0;
-        if (Object.values(weights).reduce((a, b) => a + b, 0) !== 100) fail('五项权重加起来要等于 100');
-        next.weights = weights;
-      }
+      if (next.test_qty !== undefined && !(Number.isInteger(next.test_qty) && next.test_qty >= 1)) fail('试销件数要是大于 0 的整数');
       state.settings = next;
       return {};
     },
@@ -90,5 +110,5 @@ export function store(folder) {
     save(state);
     return { ...result, ...status() };
   }
-  return { status, command };
+  return { status, command, picture };
 }

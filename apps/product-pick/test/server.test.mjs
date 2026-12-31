@@ -2,36 +2,34 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { app } from '../../_shared/test/harness.mjs';
 
-test('see, score, decide and keep it', async () => {
+test('money, decisions, settings and picture limits', async () => {
   const a = await app('product-pick');
   try {
     let s = (await a.get('api/status')).body;
-    assert.equal(s.items.length, 7);
-    const bag = () => s.items.find(i => i.id === 's7');
-    assert.equal(bag().margin.pct, null);
-    assert.ok(bag().stops.includes('超重'));
-    assert.equal(s.items.find(i => i.id === 's3').scores.demand.value, 4);
-    const send = async (command, args) => (await a.post('api/command', { command, args }));
+    assert.equal(s.items.length, 4);
+    const lashes = () => s.items.find(i => i.id === 's6');
+    // By hand: 119.2 - 6.89*9.615 - 8*9.615/20 - (8+5*4.5) - 119.2*9.1% - (119.2+36)*2.24% - 5 - 119.2*5% = -6.7
+    assert.equal(lashes().money.profit_php, -6.7);
+    assert.equal(lashes().money.invest_cny, 145.8);
+    assert.equal(lashes().money.lines.reduce((n, [, v]) => n + v, 0).toFixed(0), '-7');
+    assert.ok(lashes().stops.includes('亏钱'));
+    const send = (command, args) => a.post('api/command', { command, args });
 
-    assert.equal((await send('decide', { ids: [], decision: 'test' })).status, 422);
-    assert.equal((await send('decide', { ids: ['s3', 'nope'], decision: 'test' })).status, 422);
-    assert.equal((await send('constructor', {})).status, 422);
-    assert.equal((await send('settings', { weights: { demand: 90 } })).status, 422);
-    assert.equal((await send('add', { name: 'x', source_url: 'javascript:alert(1)' })).status, 422);
-
-    await send('decide', { ids: ['s3', 's6'], decision: 'test', reason: '轻' });
-    await send('settings', { fx_php_per_cny: 8, extra_10g_php: 1, fee_pct: 10 });
-    await send('update', { id: 's7', scores: { content: 5 } });
+    // The price it says we need really gives the minimum margin.
+    await send('update', { id: 's6', price_php: lashes().money.price_needed_php });
     s = (await a.get('api/status')).body;
-    assert.equal(s.counts.test, 2);
-    assert.equal(s.items.find(i => i.id === 's3').reason, '轻');
-    // 298 - 21.1*8 - (8 + 34*1) - 29.8 = 57.4 -> 19.3%
-    assert.equal(bag().margin.pct, 19.3);
-    assert.ok(bag().stops.includes('毛利不足'));
-    assert.deepEqual(bag().scores.content, { value: 5, by: 'me' });
+    assert.ok(lashes().money.margin_pct >= 30);
+    await send('settings', { extra_10g_php: 2, test_qty: 10 });
+    await send('decide', { ids: ['s6'], decision: 'test', reason: '轻' });
+    s = (await a.get('api/status')).body;
+    assert.equal(s.invest_test_cny, 76.9);
+    assert.equal(s.params.find(p => p.key === 'extra_10g_php').changed, true);
 
-    const added = (await send('add', { name: '手机壳', sales_day: '600', weight_g: '40' })).body;
-    assert.equal(added.items.length, 8);
-    assert.equal(added.items.find(i => i.id === added.id).scores.fulfilment.value, 5);
+    assert.equal((await send('settings', { test_qty: 0 })).status, 422);
+    assert.equal((await send('decide', { ids: [], decision: 'test' })).status, 422);
+    assert.equal((await send('constructor', {})).status, 422);
+    assert.equal((await send('add', { name: 'x', demand_url: 'javascript:alert(1)' })).status, 422);
+    assert.equal((await send('add', { name: 'x', image_url: 'https://127.0.0.1/a.png' })).status, 422);
+    assert.equal((await a.post('api/image', { id: 'nope', n: '0' })).status, 422);
   } finally { await a.stop(); a.remove(); }
 });
