@@ -1,103 +1,37 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import {spawn} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
-import {fileURLToPath} from 'node:url';
 import {fail,neoHome} from '#service';
-
-const revision='a498f3d6182e318fdb0d9ec0f597f1a15b7a559d';
+import {createEngine} from './facefusion-engine.mjs';
 const runtime=path.join(neoHome(),'data/app/studio-live-facefusion/v3.5.4');
-const program=fileURLToPath(new URL('./facefusion_worker.py',import.meta.url));
-const python=path.join(runtime,'.venv/bin/python'),upstream=path.join(runtime,'upstream');
-const minimumFree=8*1024**3;
-function marker(name){
-  try{return fs.readFileSync(path.join(runtime,name),'utf8').trim()===revision;}catch{return false;}
-}
-function readiness(){
-  if(!fs.existsSync(python)||(!marker('ready')&&!marker('models-ready')))return {available:false,reason:'models'};
+const local=createEngine({runtime,fail});
+const nodeKey=path.join(runtime,'work-token');
+const base='http://127.0.0.1:28790/';
+const route=(op)=> (op==='status'?'GET':'POST')+' api/facefusion/'+op;
+function owner(who){if(who!=='owner')fail('Not found',404);}
+async function remote(op,body){
+  let key;
+  try{key=fs.readFileSync(nodeKey,'utf8').trim();if(!/^[a-f0-9]{64}$/.test(key))throw Error();}
+  catch{fail('Worknode 尚未配置',503);}
+  let res,data;
   try{
-    const disk=fs.statfsSync(runtime),free=disk.bavail*disk.bsize;
-    if(free<minimumFree)return {available:false,reason:'disk',freeGiB:Math.round(free/1024**3*10)/10};
-  }catch{return {available:false,reason:'disk'};}
-  return marker('ready')?{available:true}:{available:false,reason:'verification'};
+    res=await fetch(base+op,{method:op==='status'?'GET':'POST',headers:{authorization:'Bearer '+key,'content-type':'application/json'},body:op==='status'?undefined:JSON.stringify(body),signal:AbortSignal.timeout(op==='status'?1500:op==='start'?50000:20000)});
+    data=await res.json();
+  }catch{fail('Worknode 私有连接中断',503);}
+  if(!res.ok)fail(data.error||'Worknode 推理失败',res.status);
+  return data;
 }
-function jpeg(value){
-  if(typeof value!=='string'||value.length>400000||!/^[A-Za-z0-9+/]+={0,2}$/.test(value))fail('JPEG 格式无效');
-  const b=Buffer.from(value,'base64');
-  if(b.length<100||b[0]!==255||b[1]!==216||b.at(-2)!==255||b.at(-1)!==217)fail('JPEG 格式无效');
-  return value;
+async function call(op,ctx){
+  owner(ctx.who);const node=ctx.body?.node??'master';
+  if(node==='master')return local[route(op)](ctx);
+  if(node==='work')return remote(op,ctx.body);
+  fail('未知推理节点',422);
 }
-const owner=who=>{if(who!=='owner')fail('Not found',404);};
-let active=null;
-function close(s){
-  if(!s)return;
-  if(active===s)active=null;
-  clearTimeout(s.idle);
-  s.pending?.reject(Error('closed'));
-  s.pending=null;
-  s.child.stdin.destroy();s.child.kill('SIGKILL');
-}
-function keep(s){
-  clearTimeout(s.idle);s.idle=setTimeout(()=>close(s),25000);s.idle.unref();
-}
-function begin(id){
-  const s={id,child:spawn(python,[program],{
-    cwd:upstream,env:{...process.env,PYTHONPATH:upstream,PYTHONNOUSERSITE:'1',OMP_NUM_THREADS:'1'},
-    stdio:['pipe','pipe','ignore']
-  }),pending:null,buffer:'',idle:null};
-  active=s;
-  s.child.stdin.on('error',()=>close(s));
-  s.child.once('error',()=>close(s));s.child.once('exit',()=>close(s));
-  s.child.stdout.setEncoding('utf8');
-  s.child.stdout.on('data',data=>{
-    if(active!==s)return;
-    s.buffer+=data;
-    if(s.buffer.length>550000){close(s);return;}
-    const i=s.buffer.indexOf('\n');
-    if(i<0)return;
-    const line=s.buffer.slice(0,i);s.buffer=s.buffer.slice(i+1);
-    const pending=s.pending;s.pending=null;
-    if(!pending){close(s);return;}
-    try{pending.resolve(JSON.parse(line));}catch{pending.reject(Error('invalid worker reply'));close(s);}
-  });
-  return s;
-}
-async function send(s,op,frame){
-  if(s.pending)fail('上一帧正在处理',409);
-  clearTimeout(s.idle);
-  let timer;
-  try{
-    const answer=await new Promise((resolve,reject)=>{
-      s.pending={resolve,reject};
-      timer=setTimeout(()=>{close(s);reject(Error('timeout'));},op==='source'?45000:15000);
-      s.child.stdin.write(JSON.stringify({op,jpeg:frame})+'\n');
-    });
-    if(!answer?.ok){close(s);fail(op==='source'?'源照片未通过检查，请使用清晰且仅有一张面孔的授权照片。':'FaceFusion 处理已停止。',422);}
-    if(active===s)keep(s);
-    return answer;
-  }catch(e){
-    close(s);
-    if(e.status)throw e;
-    fail('FaceFusion 本地推理超时或中断',503);
-  }finally{clearTimeout(timer);}
-}
-process.once('exit',()=>close(active));
 export const faceFusionRoutes={
-  'GET api/facefusion/status':({who})=>{owner(who);return {...readiness(),busy:!!active,model:'hyperswap_1a_256',version:'3.5.4'};},
-  'POST api/facefusion/start':async({who,body})=>{
-    owner(who);const ready=readiness();if(!ready.available)fail(ready.reason==='disk'?'Neo Master 磁盘空间不足（需至少 8 GiB）':'FaceFusion 本地模型尚未验证就绪',503);
-    if(active)fail('FaceFusion 正被另一个镜头使用',409);
-    const bytes=jpeg(body.jpeg);if(body.consent!==true)fail('需要照片及镜头处理确认');
-    const id=body.id??randomUUID();if(typeof id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))fail('会话无效');
-    const s=begin(id);const answer=await send(s,'source',bytes);
-    return {id:s.id,model:answer.model,providers:answer.providers};
+  [route('status')]:async(ctx)=>{
+    owner(ctx.who);
+    const master=local[route('status')](ctx);
+    let work;try{work=await remote('status');}catch{work={available:false,reason:'offline',busy:false};}
+    return {...master,nodes:{master,work}};
   },
-  'POST api/facefusion/frame':async({who,body})=>{
-    owner(who);const s=active;if(!s||body.id!==s.id)fail('实时会话已结束',410);
-    const answer=await send(s,'frame',jpeg(body.jpeg));
-    return answer.found?{found:true,jpeg:jpeg(answer.jpeg),ms:answer.ms}:{found:false};
-  },
-  'POST api/facefusion/stop':({who,body})=>{
-    owner(who);if(active&&body.id===active.id)close(active);return {ok:true};
-  }
+  ...Object.fromEntries(['start','frame','stop'].map(op=>[route(op),ctx=>call(op,ctx)]))
 };

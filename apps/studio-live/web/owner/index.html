@@ -80,10 +80,12 @@
         <section id="fusion-settings" class="fusion-settings" hidden aria-label="实时换脸设置">
           <h2>FaceFusion</h2>
           <p>更换面部身份，保留原摄像头的头发、身体和背景。</p>
+          <label for="fusion-node">推理节点</label>
+          <select id="fusion-node"><option value="work">Worknode · M3 Pro</option><option value="master">Neo Master</option></select>
           <label for="fusion-file">源照片（仅限本人或已授权照片）</label>
           <input id="fusion-file" type="file" accept="image/jpeg,image/png,image/webp">
           <img id="fusion-preview" alt="源照片预览" hidden>
-          <label class="agent-consent"><input type="checkbox" id="fusion-consent"> 我有使用该照片和镜头人物的授权，并同意将照片及实时帧发送至自己的 Neo Master 本地处理。</label>
+          <label class="agent-consent"><input type="checkbox" id="fusion-consent"> 我有使用该照片和镜头人物的授权，并同意将照片及实时帧发送至所选的自己的 Neo 节点本地处理。</label>
           <p id="fusion-message" role="status" aria-live="polite">正在检查本地环境…</p>
           <p class="scan-privacy">不启用麦克风，不使用第三方推理服务。仅处理一张人脸，停止后释放模型会话。</p>
         </section>
@@ -137,7 +139,7 @@
       <p id="scan-status" role="status" aria-live="polite">正在检查本地 GNM 环境…</p>
     </details>
     <footer>
-      <span>3D 追踪在浏览器处理；FaceFusion 在 Neo Master 推理。不启用麦克风。</span>
+      <span>3D 追踪在浏览器处理；FaceFusion 在所选 Neo 节点推理。不启用麦克风。</span>
       <span>MediaPipe · GNM · FaceFusion</span>
     </footer>
   </main>

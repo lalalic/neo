@@ -1,4 +1,4 @@
-// Silent, bounded browser -> owner Neo Master face-swap loop.
+// Silent, bounded browser -> owner Neo node face-swap loop.
 const $=id=>document.getElementById(id);
 const headers={'x-neo-app':'1','content-type':'application/json'};
 async function api(name,body){
@@ -13,14 +13,15 @@ function sized(canvas,w,h,max=640){
   const W=Math.round(w*scale),H=Math.round(h*scale);if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
 }
 export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
-  const video=$('fusion-input'),file=$('fusion-file'),consent=$('fusion-consent'),message=$('fusion-message'),portrait=$('fusion-preview');
+  const video=$('fusion-input'),file=$('fusion-file'),consent=$('fusion-consent'),message=$('fusion-message'),portrait=$('fusion-preview'),node=$('fusion-node');
   const scratch=document.createElement('canvas'),sc=scratch.getContext('2d');
   let source=null,state=null,session=null,generation=0,sourceGeneration=0,enabled=false;
   function say(text,error=false){message.textContent=text;message.dataset.error=String(error);}
   async function status(){
-    try{state=await api('status');say(state.available?'FaceFusion '+state.version+' · 本地推理':state.reason==='disk'?'Neo Master 磁盘空间不足（至少需要 8 GiB）':state.reason==='verification'?'模型已下载，等待推理验证':'FaceFusion 模型尚未就绪');}
+    try{const result=await api('status');state=result.nodes?.[node.value];say(state?.available?'FaceFusion '+state.version+' · 本地推理':state?.reason==='offline'?'Worknode 离线，请选择 Neo Master':state?.reason==='disk'?'推理节点磁盘空间不足（至少需要 8 GiB）':state?.reason==='verification'?'模型已下载，等待推理验证':'FaceFusion 模型尚未就绪');}
     catch{state=null;say('FaceFusion 服务暂不可用',true);}
   }
+  node.addEventListener('change',()=>{consent.checked=false;state=null;void status();});
   file.addEventListener('change',async()=>{
     const chosen=file.files?.[0],token=++sourceGeneration;source=null;consent.checked=false;portrait.hidden=true;
     if(!chosen)return;
@@ -34,7 +35,7 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
   function stop(){
     ++generation;const s=session;session=null;
     s?.stream?.getTracks().forEach(t=>t.stop());video.pause();video.srcObject=null;
-    if(s?.id)void api('stop',{id:s.id}).catch(()=>{});
+    if(s?.id)void api('stop',{id:s.id,node:s.node}).catch(()=>{});
     frame.dataset.show='false';frame.style.removeProperty('aspect-ratio');fps.textContent='';
   }
   function mode(value){enabled=value;file.disabled=false;if(value)void status();else stop();}
@@ -42,13 +43,13 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
     if(session||!enabled)return;
     if(!state?.available){await status();if(!state?.available)return;}
     if(!source||!consent.checked){say('选择授权照片，并确认实时处理后再开启。',true);return;}
-    const gen=++generation,s={stream:null,id:crypto.randomUUID()};session=s;file.disabled=true;consent.disabled=true;
+    const gen=++generation,s={stream:null,id:crypto.randomUUID(),node:node.value};session=s;file.disabled=true;consent.disabled=true;node.disabled=true;
     set('loading','正在初始化 FaceFusion');
     try{
-      const opened=await api('start',{id:s.id,jpeg:source,consent:true});
-      if(gen!==generation){void api('stop',{id:opened.id}).catch(()=>{});return;}
+      const opened=await api('start',{id:s.id,jpeg:source,consent:true,node:s.node});
+      if(gen!==generation){void api('stop',{id:opened.id,node:s.node}).catch(()=>{});return;}
       s.id=opened.id;
-      say('模型已就绪 · '+opened.providers.join(' / '));
+      say((s.node==='work'?'Worknode':'Neo Master')+' · 模型已就绪 · '+opened.providers.join(' / '));
       const stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:640,max:640},height:{ideal:480,max:640},frameRate:{ideal:15,max:30}}});
       if(gen!==generation){stream.getTracks().forEach(t=>t.stop());return;}
       s.stream=stream;video.srcObject=stream;
@@ -57,7 +58,7 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
       while(gen===generation&&enabled){
         if(!video.videoWidth||video.readyState<2){await new Promise(r=>setTimeout(r,50));continue;}
         sized(scratch,video.videoWidth,video.videoHeight);sc.drawImage(video,0,0,scratch.width,scratch.height);
-        const began=performance.now(),out=await api('frame',{id:s.id,jpeg:jpeg(scratch)});
+        const began=performance.now(),out=await api('frame',{id:s.id,jpeg:jpeg(scratch),node:s.node});
         if(gen!==generation)break;
         if(!out.found){frame.dataset.show='false';set('looking','请确保画面中只有一张清晰人脸');}
         else{
@@ -72,7 +73,7 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
         await new Promise(r=>setTimeout(r,30));
       }
     }catch(error){if(gen===generation){stop();set('error','FaceFusion 已停止');say(error.message||'本地推理失败',true);}}
-    finally{if(!session||session===s){file.disabled=false;consent.disabled=false;}}
+    finally{if(!session||session===s){file.disabled=false;consent.disabled=false;node.disabled=false;}}
   }
-  return {start,stop(){stop();file.disabled=false;consent.disabled=false;},mode,status};
+  return {start,stop(){stop();file.disabled=false;consent.disabled=false;node.disabled=false;},mode,status};
 }

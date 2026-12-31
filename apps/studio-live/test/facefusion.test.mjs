@@ -8,7 +8,11 @@ test('FaceFusion requires local readiness, owner consent and one bounded session
   const s=await app('studio-live');t.after(async()=>{await s.stop();s.remove();});
   const api='api/facefusion/';
   const jpeg=Buffer.concat([Buffer.from([255,216]),Buffer.alloc(120),Buffer.from([255,217])]).toString('base64');
-  assert.equal((await s.get(api+'status')).body.available,false);
+  const initial=(await s.get(api+'status')).body;
+  assert.equal(initial.available,false);
+  assert.equal(initial.nodes.master.available,false);
+  assert.equal(initial.nodes.work.available,false);
+  assert.equal((await s.post(api+'start',{jpeg,consent:true,node:'invalid'})).status,422);
   assert.equal((await s.post(api+'start',{jpeg,consent:true})).status,503);
   assert.equal((await s.ask('GET','guest/'+api+'status')).status,404);
   const rt=path.join(s.home,'.neo/data/app/studio-live-facefusion/v3.5.4');

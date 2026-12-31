@@ -78,7 +78,7 @@ face tracking hides the entire output. No webcam frames are sent to a server.
 ## FaceFusion (experimental live face swap)
 
 FaceFusion 3.5.4 (upstream commit a498f3d6182e318fdb0d9ec0f597f1a15b7a559d)
-runs on the owner’s Neo Master using its local CoreML/CPU runtime. It is a
+runs on the owner’s selected Neo Master or Worknode using its local CoreML/CPU runtime. It is a
 separate face-swap mode: the camera subject’s hair, head profile, clothing,
 and background remain, so this is not full-head replacement. HyperSwap 1a
 256 uses ResearchRAIL weights; evaluate the applicable license before
@@ -227,3 +227,22 @@ lost-tracking shutter and actual track release with the same public fixture.
 The paired figures measure the same browser test, not camera-to-screen
 latency or Apple hardware. The script creates redacted three-pose evidence
 boards without a camera image, and it never uses the physical camera.
+
+### Worknode inference
+
+The default selection is Worknode (M3 Pro); Neo Master remains manually
+selectable. Changing nodes clears photo/camera-transfer consent. Requests
+stay on the selected node for the session, with no automatic fallback.
+The Mini App uses the same owner authorization as before. A dedicated
+Worknode bridge listens only on 127.0.0.1:18790, connected through the
+owner's authenticated SSH reverse tunnel to Master 127.0.0.1:28790.
+It requires a randomly generated 32-byte hex token stored in each node's
+private runtime as work-token (mode 0600), rejects browser Origin requests,
+and never writes media files. Do not expose either endpoint publicly.
+Use the already paired Worknode SSH identity and strict known-host checking
+to provision the token and engine/bridge/worker files; do not log the token.
+The two Worknode user LaunchAgents com.neo.studio-live.facefusion.bridge
+and com.neo.studio-live.facefusion.tunnel supervise the processes separately
+from Neo Cluster. To disable, bootout both from the Worknode GUI user domain
+and remove their plist files. The app reports an offline node and lets the
+owner explicitly select Master. Only the selected node handles media.
