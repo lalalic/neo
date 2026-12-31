@@ -50,3 +50,15 @@ test('marks Relay Task states, the path taken and the current step', () => {
   assert.match(svg, /pc-node pc-t-gate pc-s-waiting" data-node="scout\/ok"/);
   assert.equal(P.summary(m, st).stages[1].chart.steps.find(x => x.id === 'ok').state, 'waiting');
 });
+
+test('a stage shows its agent title (for example a Chinese name)', () => {
+  const titled = scout.replace('name: product-scout\n', 'name: product-scout\ntitle: "选品"\n');
+  const m = P.compose(dag, { intake: '---\nname: intake\ntitle: 需求与路线\n---\n# Intake\n', 'product-scout': titled, content: plain });
+  assert.equal(m.flows.scout.title, '选品');
+  assert.equal(m.flows.plain.title, '');
+  const svg = P.toString(P.render(m));
+  assert.match(svg, /class="pc-agent"[^>]*>选品</);
+  assert.match(svg, /class="pc-agent"[^>]*>需求与路线</);
+  assert.match(svg, /class="pc-agent"[^>]*>content</);
+  assert.deepEqual(P.summary(m).stages.map(x => x.title), ['需求与路线', '选品', null, null]);
+});

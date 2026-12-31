@@ -120,7 +120,7 @@ export async function detail(name) {
   const readmeText = readText(path.join(f.dir, 'README.md'));
   const agents = [...known].map(a => {
     const text = readText(path.join(f.dir, 'agents', `${a}.agent.md`)) ?? '', meta = frontmatter(text) ?? {};
-    return { name: a, description: meta.description ?? '', type: meta.type ?? '', extends: meta.extends ?? '', text, version: version(text) };
+    return { name: a, title: meta.title ?? '', description: meta.description ?? '', type: meta.type ?? '', extends: meta.extends ?? '', text, version: version(text) };
   });
   const dags = dagFiles(f.dir, run).map(d => {
     const text = readText(path.join(f.dir, d.file)), graph = parseGraph(text ?? '');

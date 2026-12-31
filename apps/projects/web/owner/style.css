@@ -45,14 +45,6 @@ button.danger{color:var(--danger);border-color:var(--danger)}
 .problems{margin:6px 0;padding-left:18px;font-size:.86rem}
 .problems .error{color:var(--danger)}.problems .warn{color:var(--warn)}
 .ok{color:var(--ok);font-size:.86rem}
-.diagram{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg);margin:8px 0}
-.diagram svg{display:block}
-.diagram rect{fill:var(--paper);stroke:var(--line);stroke-width:1.5}
-.diagram rect.local{stroke:var(--accent)}.diagram rect.missing{stroke:var(--warn);stroke-dasharray:4 3}
-.diagram text{fill:var(--text);font:12px -apple-system,BlinkMacSystemFont,"PingFang SC",sans-serif}
-.diagram text.sub{fill:var(--muted);font-size:10px}
-.diagram line{stroke:var(--muted);stroke-width:1.4}
-.diagram polygon{fill:var(--muted)}
 .danger-zone{border-color:var(--danger)}
 select{font:inherit;color:var(--text);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:7px 10px}
 .chart-tools{margin-bottom:6px}

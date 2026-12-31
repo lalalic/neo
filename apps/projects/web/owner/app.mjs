@@ -12,13 +12,6 @@ const el = (tag, props = {}, ...children) => {
   node.append(...children.flat().filter(c => c !== null && c !== undefined && c !== false));
   return node;
 };
-const SVG = 'http://www.w3.org/2000/svg';
-const svg = (tag, attrs = {}, ...children) => {
-  const node = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
-  node.append(...children);
-  return node;
-};
 const toast = text => { $('#toast').textContent = text; $('#toast').hidden = false; clearTimeout(toast.timer); toast.timer = setTimeout(() => { $('#toast').hidden = true; }, 4000); };
 
 async function call(path, body) {
@@ -100,38 +93,25 @@ function problems(list) {
   if (!list.length) return el('p', { className: 'ok', textContent: '检查通过' });
   return el('ul', { className: 'problems' }, list.map(p => el('li', { className: p.level, textContent: `${p.level === 'error' ? '错误' : '提醒'}：${p.line ? `第 ${p.line} 行 ` : ''}${p.text}` })));
 }
-function diagram(graph, agents) {
-  const W = 150, H = 40, GX = 36, GY = 46, across = graph.direction === 'LR' || graph.direction === 'RL';
-  const levels = new Map();
-  for (const n of graph.nodes) levels.set(n.level, [...(levels.get(n.level) ?? []), n]);
-  const place = new Map(); let wide = 0, deep = 0;
-  for (const [level, nodes] of levels) nodes.forEach((n, i) => {
-    const x = across ? level * (W + GY + 20) : i * (W + GX), y = across ? i * (H + GX) : level * (H + GY);
-    place.set(n.id, { x: x + 12, y: y + 12 }); wide = Math.max(wide, x + W + 24); deep = Math.max(deep, y + H + 24);
+// The DAG tab draws the same chart as 全图, stages only (agent charts folded).
+const RELAY_AGENT_TEXT = { 'dag-coordinator': '---\nname: dag-coordinator\ntitle: Relay 协调 agent\ndescription: 按主 DAG 一个阶段一个阶段地做，可以从上次停下的地方继续\n---\n' };
+function diagram(text) {
+  if (!PC) return el('p', { className: 'muted', textContent: '图表没有加载' });
+  const model = PC.compose(text, { ...RELAY_AGENT_TEXT, ...agentTexts(current) });
+  const svgNode = PC.toDom(PC.render(model, { collapsed: new Set(model.dag.nodes.map(n => n.id)) }), document);
+  svgNode.addEventListener('click', e => {
+    const g = e.target.closest('[data-agent]'); const name = g && g.getAttribute('data-agent');
+    if (name && !RELAY_AGENTS.has(name)) openAgent(name);
   });
-  const known = new Set(agents.map(a => a.name)), parts = [];
-  for (const [a, b] of graph.edges) {
-    const p = place.get(a), q = place.get(b); if (!p || !q) continue;
-    const [x1, y1, x2, y2] = across ? [p.x + W, p.y + H / 2, q.x, q.y + H / 2] : [p.x + W / 2, p.y + H, q.x + W / 2, q.y];
-    const angle = Math.atan2(y2 - y1, x2 - x1), s = 7;
-    parts.push(svg('line', { x1, y1, x2, y2 }), svg('polygon', { points: [[x2, y2], [x2 - s * Math.cos(angle - .4), y2 - s * Math.sin(angle - .4)], [x2 - s * Math.cos(angle + .4), y2 - s * Math.sin(angle + .4)]].map(v => v.join(',')).join(' ') }));
-  }
-  for (const n of graph.nodes) {
-    const { x, y } = place.get(n.id), cut = t => t.length > 20 ? t.slice(0, 19) + '…' : t;
-    const kind = n.agent ? ((known.has(n.agent) || RELAY_AGENTS.has(n.agent)) ? 'local' : 'missing') : 'missing';
-    parts.push(svg('g', {}, svg('title', {}, n.agent ? `${n.id} → agent:${n.agent}` : n.id),
-      svg('rect', { x, y, width: W, height: H, rx: 9, class: kind }),
-      svg('text', { x: x + 10, y: y + 17 }, cut(n.agent ?? n.label)), svg('text', { x: x + 10, y: y + 31, class: 'sub' }, cut(n.id))));
-  }
-  return el('div', { className: 'diagram' }, svg('svg', { width: Math.max(wide, 200), height: Math.max(deep, 64), role: 'img', 'aria-label': `DAG，${graph.nodes.length} 个节点` }, ...parts));
+  return el('div', { className: 'project-chart-scroll' }, svgNode);
 }
 
 function dagPanel(d) {
   const p = current, name = d.names.length ? d.names.join(' / ') : (d.file === 'graph.mmd' ? '默认' : '未登记');
   const area = el('textarea', { name: 'text', rows: Math.min(24, Math.max(6, d.text.split('\n').length + 1)), spellcheck: false, value: d.text });
-  const view = el('div', {}, diagram(d.graph, p.agents), problems(d.graph.problems));
+  const view = el('div', {}, diagram(d.text), problems(d.graph.problems));
   let timer;
-  area.oninput = () => { clearTimeout(timer); timer = setTimeout(() => call('check', { text: area.value }).then(g => view.replaceChildren(diagram(g, p.agents), problems(g.problems)), () => {}), 300); };
+  area.oninput = () => { clearTimeout(timer); timer = setTimeout(() => call('check', { text: area.value }).then(g => view.replaceChildren(diagram(area.value), problems(g.problems)), () => {}), 300); };
   const form = el('form', { className: 'stack' }, area, el('div', { className: 'row' }, el('button', { className: 'primary', textContent: '保存 DAG' })));
   form.onsubmit = e => { e.preventDefault(); act(command('dag', { project: p.name, file: d.file, text: area.value, version: d.version })).then(() => toast(`${d.file} 已保存`), () => {}); };
   const tools = [];
@@ -180,7 +160,7 @@ function agentPanel(a) {
   const del = el('button', { type: 'button', className: 'danger', textContent: '删除', disabled: used.length > 0, title: used.length ? `${used.join('、')} 还在用` : '' });
   del.onclick = () => { if (confirm(`删除 agent ${a.name}？可以从项目的 Git 历史里找回。`)) act(command('agent-delete', { project: p.name, name: a.name })).then(() => toast(`${a.name} 已删除`), () => {}); };
   const box = el('details', { className: 'panel' },
-    el('summary', {}, el('b', { textContent: a.name }), a.type ? ` · ${a.type}` : '', a.extends ? ` · extends ${a.extends}` : '', a.description ? ` — ${a.description}` : ''),
+    el('summary', {}, el('b', { textContent: a.title ? `${a.title} ${a.name}` : a.name }), a.type ? ` · ${a.type}` : '', a.extends ? ` · extends ${a.extends}` : '', a.description ? ` — ${a.description}` : ''),
     el('p', { className: 'muted', textContent: used.length ? `用在：${used.join('、')}` : '还没有 DAG 用它' }),
     chart, save, el('div', { className: 'row' }, del));
   box.dataset.agent = a.name;
