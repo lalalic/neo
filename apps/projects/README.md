@@ -21,10 +21,10 @@ One page for every Neo Project under `NEO_ROOT`, at `https://my.neo.qili2.com/pr
   draws it. Errors block a save; warnings do not. A DAG used by a `sources` entry cannot be removed.
 - An agent still used in a DAG cannot be deleted.
 - **Workflow:** the first tab (there is no separate DAG tab) draws the chosen DAG (the picker names
-  each DAG by its first comment when that starts `%% Name:`, e.g. `%% 开通: …`) with each agent's own flowchart (the
-  `## Flow` mermaid block in its agent.md) inside its node, using `web/owner/project-chart.js`. A
-  flowchart is optional: an agent without one is one box with its description. “只看 DAG” collapses
-  the agent charts; a click on a stage opens its agent, where the agent's chart redraws as you type.
+  each DAG by its first comment when that starts `%% Name:`, e.g. `%% 开通: …`), at first as the DAG alone;
+  “展开 agent 流程图” draws each agent's own flowchart (the `## Flow` mermaid block in its agent.md)
+  inside its node, and “只看 DAG” goes back, using `web/owner/project-chart.js`. A flowchart is
+  optional: an agent without one is one box with its description; a click on a stage opens its agent, where the agent's chart redraws as you type.
   Node types (`action:`, `script:`, `model:`, `skill:`, `gate:`, `guard:`, `choice:`) follow the
   neo-project chart contract. `project-chart.js` and `.css` are byte-identical copies of the Agents
   Relay dashboard's, so the Relay console draws a Job the same way; change both together.
