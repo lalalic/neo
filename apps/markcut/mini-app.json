@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "markcut",
+  "title": "Markcut",
+  "detail": "收集项目里的 Markcut 视频稿，看轨道并验证",
+  "mark": "剪",
+  "color": "violet",
+  "order": 65,
+  "server": "server/main.mjs",
+  "files": [
+    {
+      "ext": ".mc.md",
+      "type": "markcut",
+      "label": "Markcut 视频稿"
+    }
+  ]
+}

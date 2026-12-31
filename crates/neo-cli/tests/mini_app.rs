@@ -317,3 +317,90 @@ fn packages_shared_code_and_checked_libraries() {
         f.err(&["install", "demo-app", "--apply"]);
     }
 }
+
+#[test]
+fn each_app_owns_its_kinds_of_file_and_no_two_share_one() {
+    let f = Fixture::new();
+    let write = |id: &str, files: &str| {
+        let app = f.path("harness/apps").join(id);
+        for dir in ["web/owner", "server"] {
+            fs::create_dir_all(app.join(dir)).unwrap();
+        }
+        let text = format!(
+            r#"{{"schema":1,"id":"{id}","title":"T {id}","detail":"d","mark":"T","color":"mint","server":"server/main.mjs","files":{files}}}"#
+        );
+        fs::write(app.join("mini-app.json"), text).unwrap();
+        fs::write(app.join("web/owner/index.html"), "x").unwrap();
+        fs::write(app.join("server/main.mjs"), SERVER).unwrap();
+    };
+    write("plan-app", r#"[{"ext":".rp.json","type":"record-plan","label":"Plan"}]"#);
+    let installed = f.ok(&["install", "plan-app", "--apply"]);
+    assert_eq!(installed["server"], "running");
+
+    // A second app may not claim the same extension, installed or not.
+    write("copy-app", r#"[{"ext":".rp.json","type":"other"}]"#);
+    assert!(f
+        .err(&["install", "copy-app", "--apply"])
+        .contains(".rp.json is already claimed by the mini app plan-app"));
+    assert!(!f
+        .path("home/.neo/data/mini-apps/copy-app/install.json")
+        .exists());
+    let clash = f.ok(&["files"]);
+    assert_eq!(clash["conflicts"][0]["ext"], ".rp.json");
+
+    write("copy-app", r#"[{"ext":".mc.md","type":"markcut"}]"#);
+    let registry = f.ok(&["files"]);
+    assert_eq!(registry["conflicts"], serde_json::json!([]));
+    let kinds = registry["kinds"].as_array().unwrap();
+    assert_eq!(kinds.len(), 2);
+    assert_eq!(
+        (&kinds[1]["app"], &kinds[1]["label"], &kinds[1]["path"]),
+        (&"plan-app".into(), &"Plan".into(), &"/apps/plan-app/".into())
+    );
+
+    // Which app opens a file, and where, inside the Neo Projects folder.
+    let root = f.path("projects");
+    fs::create_dir_all(root.join("demo/a b")).unwrap();
+    let file = root.join("demo/a b/Shot.RP.json");
+    fs::write(&file, "{}").unwrap();
+    let call = |path: &Path| {
+        Command::new(env!("CARGO_BIN_EXE_neo-rs"))
+            .args(["app", "files"])
+            .arg(path)
+            .env_remove("NEO_HOME")
+            .env("HOME", f.path("home"))
+            .env("NEO_HARNESS_ROOT", f.path("harness"))
+            .env("NEO_ROOT", &root)
+            .output()
+            .unwrap()
+    };
+    let opened: Value = serde_json::from_slice(&call(&file).stdout).unwrap();
+    assert_eq!(
+        (&opened["app"], &opened["open"]),
+        (
+            &"plan-app".into(),
+            &"/apps/plan-app/?file=demo/a%20b/Shot.RP.json".into()
+        )
+    );
+    let elsewhere = f.path("else.rp.json");
+    fs::write(&elsewhere, "{}").unwrap();
+    let outside: Value = serde_json::from_slice(&call(&elsewhere).stdout).unwrap();
+    assert!(outside["open"].is_null() && outside["note"].is_string());
+    assert!(!call(&f.path("plain.json")).status.success());
+
+    for bad in [
+        r#"[{"ext":".json","type":"x"}]"#,
+        r#"[{"ext":"rp.json","type":"x"}]"#,
+        r#"[{"ext":".RP.json","type":"x"}]"#,
+        r#"[{"ext":".rp.json","type":"Bad Type"}]"#,
+        r#"[{"ext":".a.json","type":"x"},{"ext":".a.json","type":"y"}]"#,
+    ] {
+        write("copy-app", bad);
+        assert!(
+            f.err(&["install", "copy-app", "--apply"])
+                .contains("files"),
+            "{bad}"
+        );
+    }
+    let _ = f.call(&["stop", "plan-app", "--apply"]);
+}

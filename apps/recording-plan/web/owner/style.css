@@ -16,7 +16,7 @@ button:disabled { opacity: .45; cursor: default; }
 button.record { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
 button.use { background: var(--teal); border-color: var(--teal); color: #fff; font-weight: 600; }
 button.link { border: none; background: none; color: var(--teal); padding: 2px 4px; }
-#top { display: grid; grid-template-columns: 1fr auto auto; gap: 6px 10px; align-items: center; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+#top { display: grid; grid-template-columns: 1fr auto auto auto; gap: 6px 10px; align-items: center; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
 #title { font-size: 18px; font-weight: 700; border: none; background: none; padding: 2px 0; min-width: 0; }
 #title:focus { outline: 2px solid var(--line); border-radius: 4px; }
 #plans { max-width: 180px; }
@@ -56,3 +56,17 @@ textarea { min-height: 72px; resize: vertical; }
   main { grid-template-columns: 1fr; grid-template-rows: 34vh 1fr; }
   #shots { border-right: none; border-bottom: 1px solid var(--line); }
 }
+
+/* plan files (.rp.json) collected from the Neo Projects folder */
+#files { flex: 1; display: grid; grid-template-columns: minmax(240px, 36%) 1fr; min-height: 0; }
+#files[hidden], main[hidden] { display: none; }
+#file-list { overflow: auto; border-right: 1px solid var(--line); padding: 6px; }
+#file-list h4 { margin: 10px 8px 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
+.file { display: block; width: 100%; text-align: left; border: none; background: none; padding: 7px 8px; border-radius: 8px; }
+.file.selected { background: rgba(24,143,147,.14); }
+.file .name { font-weight: 500; display: block; }
+.file .meta { color: var(--muted); font-size: 12px; display: flex; gap: 6px; flex-wrap: wrap; }
+#file-detail { overflow: auto; padding: 14px 18px; }
+#file-detail ol { padding-left: 22px; }
+#file-detail li { margin: 4px 0; }
+#files-toggle[aria-expanded="true"] { background: var(--soft); font-weight: 600; }

@@ -34,6 +34,7 @@ Optional manifest fields. Everything stays closed until listed:
 | `native` | Abilities the service asks of Neo.app with `native(ability, operation, input)`: `recording-plan`, `desktop-sprite`, `paired-node` |
 | `vendor` | `[{file, url, sha256}]`: public libraries fetched at install and checked, so large files stay out of the repository |
 | `was` | The app's former address; Neo.app redirects it |
+| `files` | `[{ext, type, label}]`: the kinds of file the app owns, each by a compound extension (`.rp.json`, `.mc.md`). Needs a `server`. |
 
 | Owner | Responsibility |
 | --- | --- |
@@ -44,6 +45,30 @@ Optional manifest fields. Everything stays closed until listed:
 Neo.app holds no app code. Add to it only a small ability in
 `NeoMiniAppNative.swift` for screen, camera, microphone, desktop or node access
 that a page and a Node service cannot have.
+
+## Files an app owns
+
+An app that works on files claims their compound extension in `files`, for
+example the recording plan `.rp.json` and Markcut `.mc.md`. Its service
+collects them from the Neo Projects folder (NEO_ROOT) only, never from Finder
+or the rest of the disk, so no list of files is kept anywhere else.
+
+- **One owner per extension.** `neo app install` refuses an extension another
+  app already claims, installed or in the Harness. `neo app files` lists every
+  claim and any clash; `neo app files /abs/file.rp.json` names the app that
+  opens a file and its page address, `/apps/<id>/?file=<path in NEO_ROOT>`.
+- **A type inside each file** is a light check against a rename: `"type":
+  "record-plan"` in JSON, `type: markcut` in Markdown front matter. A file
+  without it is still listed, marked `no_type`; one with another type is marked
+  `wrong_type`.
+- **Shared code.** `import { fileRoutes, collect, readFile, neoRoot } from
+  '#files'`. Spread `fileRoutes({ summarize })` into `serve()` for
+  `GET api/files` (the list, newest first) and `POST api/file` (`{path}`, one
+  file with its text and parsed data). `readFile` only opens the app's own kind
+  of file, inside NEO_ROOT, without following links. Scans skip `.git`,
+  `node_modules`, build output and `.evals`.
+- **Parity.** The page lists the files and opens `?file=`; WebMCP has
+  `<app>_list_files`, `<app>_read_file` and `<app>_show_file`.
 
 The home page (`/apps/`) collects its cards from these manifests. A folder with
 only `mini-app.json` and `opens: "/its-path/"` is a card for a page that another

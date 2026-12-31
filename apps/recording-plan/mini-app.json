@@ -13,5 +13,12 @@
   ],
   "allows": [
     "files"
+  ],
+  "files": [
+    {
+      "ext": ".rp.json",
+      "type": "record-plan",
+      "label": "录制计划"
+    }
   ]
 }
