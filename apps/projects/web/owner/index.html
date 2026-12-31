@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Neo 项目</title>
 <link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./project-chart.css">
+<script src="./project-chart.js"></script>
 <script type="module" src="./app.mjs"></script>
 </head>
 <body>
@@ -41,12 +43,23 @@
     <h1 id="p-title"></h1>
     <p class="intro" id="p-meta"></p>
     <nav class="tabs" id="tabs" aria-label="项目内容">
-      <button data-tab="dags" aria-pressed="true">DAG</button>
+      <button data-tab="chart" aria-pressed="true">全图</button>
+      <button data-tab="dags">DAG</button>
       <button data-tab="agents">Agents</button>
       <button data-tab="readme">README</button>
       <button data-tab="danger">删除</button>
     </nav>
-    <div data-pane="dags" id="dags"></div>
+    <div data-pane="chart">
+      <div class="row chart-tools">
+        <label>DAG<select id="chart-dag"></select></label>
+        <button type="button" id="chart-expand" aria-pressed="true">展开 agent 流程图</button>
+        <span class="muted" id="chart-note"></span>
+      </div>
+      <p class="project-chart-legend" aria-label="图例"><span class="l-action">action</span><span class="l-script">script</span><span class="l-model">model</span><span class="l-skill">skill</span><span class="l-gate">gate 你来决定</span><span class="l-guard">guard 条件</span><span class="l-choice">choice 你选路径</span></p>
+      <div class="project-chart-scroll" id="chart"></div>
+      <div id="chart-problems"></div>
+    </div>
+    <div data-pane="dags" id="dags" hidden></div>
     <div data-pane="agents" hidden>
       <div id="agents"></div>
       <form id="agent-add" class="panel row">

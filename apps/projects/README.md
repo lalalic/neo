@@ -19,8 +19,15 @@ One page for every Neo Project under `NEO_ROOT`, at `https://my.neo.qili2.com/pr
   checks the Mermaid text (header, cycles, agent-bound nodes, agents not in `agents/`) and the page
   draws it. Errors block a save; warnings do not. A DAG used by a `sources` entry cannot be removed.
 - An agent still used in a DAG cannot be deleted.
+- **Whole chart (全图):** the first tab draws the chosen DAG with each agent's own flowchart (the
+  `## Flow` mermaid block in its agent.md) inside its node, using `web/owner/project-chart.js`. A
+  flowchart is optional: an agent without one is one box with its description. “只看 DAG” collapses
+  the agent charts; a click on a stage opens its agent, where the agent's chart redraws as you type.
+  Node types (`action:`, `script:`, `model:`, `skill:`, `gate:`, `guard:`, `choice:`) follow the
+  neo-project chart contract. `project-chart.js` and `.css` are byte-identical copies of the Agents
+  Relay dashboard's, so the Relay console draws a Job the same way; change both together.
 - WebMCP tools: `projects_list`, `_get`, `_create`, `_delete`, `_readme_save`, `_agent_save`,
-  `_agent_delete`, `_dag_check`, `_dag_save`, `_dag_add`, `_dag_remove`, `_dag_default`. A tool never
+  `_agent_delete`, `_dag_check`, `_chart_get`, `_agent_chart_check`, `_dag_save`, `_dag_add`, `_dag_remove`, `_dag_default`. A tool never
   changes the page address (Chrome would drop its answer); it shows its result in place.
 
 Test: `node --test apps/projects/test/*.test.mjs`

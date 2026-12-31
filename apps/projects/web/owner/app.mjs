@@ -1,7 +1,8 @@
 // Neo 项目: every Neo Project under NEO_ROOT, and its agents, README and DAGs.
 // Every page action is also a WebMCP tool (projects_<verb>) with the same effect.
 const API = './api/', HEADERS = { 'x-neo-app': '1' };
-let list = null, current = null, tab = 'dags';
+let list = null, current = null, tab = 'chart', chartDag = null, chartExpanded = true;
+const PC = globalThis.ProjectChart;
 
 const $ = s => document.querySelector(s);
 const el = (tag, props = {}, ...children) => {
@@ -167,6 +168,11 @@ function dagAdder() {
 function agentPanel(a) {
   const p = current, area = el('textarea', { name: 'text', rows: Math.min(28, Math.max(8, a.text.split('\n').length + 1)), spellcheck: false, value: a.text });
   const used = p.dags.filter(d => d.graph.nodes.some(n => n.agent === a.name)).map(d => d.names.join('/') || d.file);
+  const chart = el('div', { className: 'agent-chart' });
+  const drawAgent = text => chart.replaceChildren(...agentChart(text));
+  drawAgent(a.text);
+  let timer;
+  area.oninput = () => { clearTimeout(timer); timer = setTimeout(() => drawAgent(area.value), 250); };
   const save = el('form', { className: 'stack' }, area, el('div', { className: 'row' }, el('button', { className: 'primary', textContent: '保存' })));
   save.onsubmit = e => { e.preventDefault(); act(command('agent', { project: p.name, name: a.name, text: area.value, version: a.version })).then(() => toast(`${a.name} 已保存`), () => {}); };
   const del = el('button', { type: 'button', className: 'danger', textContent: '删除', disabled: used.length > 0, title: used.length ? `${used.join('、')} 还在用` : '' });
@@ -174,10 +180,57 @@ function agentPanel(a) {
   const box = el('details', { className: 'panel' },
     el('summary', {}, el('b', { textContent: a.name }), a.type ? ` · ${a.type}` : '', a.extends ? ` · extends ${a.extends}` : '', a.description ? ` — ${a.description}` : ''),
     el('p', { className: 'muted', textContent: used.length ? `用在：${used.join('、')}` : '还没有 DAG 用它' }),
-    save, el('div', { className: 'row' }, del));
+    chart, save, el('div', { className: 'row' }, del));
   box.dataset.agent = a.name;
   return box;
 }
+// ---------- whole chart: the DAG with each agent's own flowchart inside ----------
+
+const agentTexts = p => Object.fromEntries(p.agents.map(a => [a.name, a.text]));
+const problemList = items => items.length ? problems(items) : null;
+function agentChart(text) {
+  const flow = PC.extractFlow(text);
+  if (!flow) return [el('p', { className: 'muted', textContent: '没有流程图（可选）。要画的话，在 ## Flow 下面加一段 mermaid flowchart。' })];
+  const parsed = PC.parseFlow(flow, 'agent');
+  return [el('div', { className: 'project-chart-scroll' }, PC.toDom(PC.renderFlow(parsed), document)), problemList(parsed.problems)];
+}
+function chartModel(p, file) {
+  const d = p.dags.find(x => x.file === file) || p.dags.find(x => x.default) || p.dags[0];
+  return d && { dag: d, model: PC.compose(d.text, agentTexts(p)) };
+}
+function renderChart() {
+  const p = current; if (!p || !PC) return;
+  const pick = $('#chart-dag');
+  if (!p.dags.some(d => d.file === chartDag)) chartDag = (p.dags.find(d => d.default) || p.dags[0])?.file ?? null;
+  pick.replaceChildren(...p.dags.map(d => el('option', { value: d.file, textContent: d.names.length ? `${d.names.join(' / ')} · ${d.file}` : d.file, selected: d.file === chartDag })));
+  const c = chartModel(p, chartDag);
+  if (!c) { $('#chart').replaceChildren(el('p', { className: 'muted', textContent: '这个项目还没有 DAG' })); return; }
+  const { model } = c;
+  const charted = Object.values(model.flows).filter(f => f.flow).length;
+  const collapsed = chartExpanded ? new Set() : new Set(model.dag.nodes.map(n => n.id));
+  const svgNode = PC.toDom(PC.render(model, { collapsed }), document);
+  // A click on a stage opens its agent.
+  svgNode.addEventListener('click', e => {
+    const g = e.target.closest('[data-agent]'); if (!g) return;
+    openAgent(g.getAttribute('data-agent'));
+  });
+  $('#chart').replaceChildren(svgNode);
+  $('#chart-expand').setAttribute('aria-pressed', String(chartExpanded));
+  $('#chart-expand').textContent = chartExpanded ? '只看 DAG' : '展开 agent 流程图';
+  $('#chart-note').textContent = `${model.dag.nodes.length} 个阶段，${charted} 个 agent 有自己的流程图。点一个阶段去改它的 agent。`;
+  const issues = [...model.dag.problems, ...Object.entries(model.flows).flatMap(([id, f]) => [
+    ...(f.missing ? [{ level: 'warn', line: null, text: `${id}：找不到 agents/${f.agent}.agent.md` }] : []),
+    ...(f.flow ? f.flow.problems.map(x => ({ ...x, line: null, text: `${f.agent}：${x.text}` })) : [])])];
+  $('#chart-problems').replaceChildren(problems(issues));
+}
+function openAgent(name) {
+  tab = 'agents'; renderProject();
+  const box = document.querySelector(`[data-agent="${CSS.escape(name)}"]:not(g)`);
+  if (box) { box.open = true; box.scrollIntoView({ block: 'start' }); }
+}
+$('#chart-dag').onchange = e => { chartDag = e.target.value; renderChart(); };
+$('#chart-expand').onclick = () => { chartExpanded = !chartExpanded; renderChart(); };
+
 function renderProject() {
   const p = current; if (!p) return;
   $('#p-title').textContent = p.title;
@@ -186,6 +239,7 @@ function renderProject() {
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
   for (const pane of document.querySelectorAll('[data-pane]')) pane.hidden = pane.dataset.pane !== tab;
   $('#dags').replaceChildren(...p.dags.map(dagPanel), dagAdder());
+  renderChart();
   $('#agents').replaceChildren(...(p.agents.length ? p.agents.map(agentPanel) : [el('p', { className: 'muted', textContent: '还没有 agent' })]));
   const readme = $('#readme').elements.text; if (document.activeElement !== readme) readme.value = p.readme.text;
   $('#delete-note').textContent = `要删除的是 ${p.dir}${p.runs ? `，里面有 ${p.runs} 次运行记录` : ''}。`;
@@ -242,6 +296,10 @@ const TOOLS = [
   ['agent_delete', '删除一个没有被任何 DAG 用到的 agent', obj({ project, name: text }, ['project', 'name']), DESTROY,
     async args => { await show(args.project, 'agents'); const r = await command('agent-delete', args); return { committed: r.committed, agents: r.project.agents.map(a => a.name) }; }],
   ['dag_check', '检查一段 Mermaid DAG，不保存：节点、边、问题', obj({ text }, ['text']), READ, args => call('check', args)],
+  ['chart_get', '取项目的全图：DAG 的每个阶段、它的 agent，以及该 agent 自己的流程图（步骤、类型、出口、问题）。没有流程图的 agent chart 为 null。可选 file 选 DAG', obj({ project, file: text }, ['project']), READ,
+    async ({ project: name, file }) => { await show(name, 'chart'); if (file) { chartDag = file; renderChart(); } const c = chartModel(current, file || chartDag); return c ? { file: c.dag.file, ...PC.summary(c.model) } : { stages: [], problems: [] }; }],
+  ['agent_chart_check', '检查一个 agent.md 全文里的流程图（## Flow 下的 mermaid），不保存：步骤、类型、出口、问题。没有流程图也可以（chart 为 null）', obj({ text }, ['text']), READ,
+    ({ text: md }) => { const f = PC.extractFlow(md); if (!f) return { chart: null }; const g = PC.parseFlow(f, 'agent'); return { chart: { steps: g.nodes.map(n => ({ id: n.id, type: n.type, text: n.detail })), exits: g.edges, problems: g.problems } }; }],
   ['dag_save', '保存一个 DAG 文件（graph.mmd 或 graph-*.mmd）全文，要带 version；有错误（如有环）会拒绝', obj({ project, file: text, text, version: text }, ['project', 'file', 'text', 'version']), CHANGE,
     async args => { await show(args.project, 'dags'); const r = await command('dag', args); const d = r.project.dags.find(x => x.file === args.file); return { committed: r.committed, version: d.version, problems: d.graph.problems }; }],
   ['dag_add', '加一个具名 DAG：新建 graph-<name>.mmd（可给 text），或用 file 登记一个已有但没登记的图。需要 project.run.json', obj({ project, name: text, file: text, text }, ['project', 'name']), CHANGE,
