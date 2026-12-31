@@ -43,7 +43,8 @@ function route() {
   const [view, name, pane] = location.hash.replace(/^#/, '').split('/').map(decodeURIComponent);
   $('#home').hidden = !!view; $('#new').hidden = view !== 'new'; $('#project').hidden = view !== 'p';
   if (view === 'p' && name) {
-    if (pane) tab = pane;
+    // The DAG tab is gone; old #…/dags links open Workflow.
+    if (pane) tab = pane === 'dags' ? 'chart' : pane;
     if (current?.name !== name) { $('#p-title').textContent = name; $('#p-meta').textContent = '正在打开…'; act(open(name)).catch(() => { $('#p-meta').textContent = '打不开这个项目'; }); }
     else renderProject();
   }
@@ -92,60 +93,6 @@ function renderHome() {
 function problems(list) {
   if (!list.length) return el('p', { className: 'ok', textContent: '检查通过' });
   return el('ul', { className: 'problems' }, list.map(p => el('li', { className: p.level, textContent: `${p.level === 'error' ? '错误' : '提醒'}：${p.line ? `第 ${p.line} 行 ` : ''}${p.text}` })));
-}
-// The DAG tab draws the same chart as 全图, stages only (agent charts folded).
-const RELAY_AGENT_TEXT = { 'dag-coordinator': '---\nname: dag-coordinator\ntitle: Relay 协调 agent\ndescription: 按主 DAG 一个阶段一个阶段地做，可以从上次停下的地方继续\n---\n' };
-function diagram(text) {
-  if (!PC) return el('p', { className: 'muted', textContent: '图表没有加载' });
-  const model = PC.compose(text, { ...RELAY_AGENT_TEXT, ...agentTexts(current) });
-  const svgNode = PC.toDom(PC.render(model, { collapsed: new Set(model.dag.nodes.map(n => n.id)) }), document);
-  svgNode.addEventListener('click', e => {
-    const g = e.target.closest('[data-agent]'); const name = g && g.getAttribute('data-agent');
-    if (name && !RELAY_AGENTS.has(name)) openAgent(name);
-  });
-  return el('div', { className: 'project-chart-scroll' }, svgNode);
-}
-
-function dagPanel(d) {
-  const p = current, name = d.names.length ? d.names.join(' / ') : (d.file === 'graph.mmd' ? '默认' : '未登记');
-  const area = el('textarea', { name: 'text', rows: Math.min(24, Math.max(6, d.text.split('\n').length + 1)), spellcheck: false, value: d.text });
-  const view = el('div', {}, diagram(d.text), problems(d.graph.problems));
-  let timer;
-  area.oninput = () => { clearTimeout(timer); timer = setTimeout(() => call('check', { text: area.value }).then(g => view.replaceChildren(diagram(area.value), problems(g.problems)), () => {}), 300); };
-  const form = el('form', { className: 'stack' }, area, el('div', { className: 'row' }, el('button', { className: 'primary', textContent: '保存 DAG' })));
-  form.onsubmit = e => { e.preventDefault(); act(command('dag', { project: p.name, file: d.file, text: area.value, version: d.version })).then(() => toast(`${d.file} 已保存`), () => {}); };
-  const tools = [];
-  if (d.names.length && !d.default && p.run.declared) {
-    const b = el('button', { type: 'button', textContent: '设为默认' });
-    b.onclick = () => act(command('dag-default', { project: p.name, name: d.names[0] })).then(() => toast(`默认 DAG 改成 ${d.names[0]}`), () => {});
-    tools.push(b);
-  }
-  if (!d.declared && p.run.declared) {
-    const b = el('button', { type: 'button', textContent: '登记到 project.run.json' });
-    b.onclick = () => { const n = prompt('给这个 DAG 起个名字', d.file.replace(/^graph-|\.mmd$/g, '')); if (n) act(command('dag-add', { project: p.name, name: n, file: d.file })).then(() => toast('已登记'), () => {}); };
-    tools.push(b);
-  }
-  if (d.file !== 'graph.mmd') {
-    const b = el('button', { type: 'button', className: 'danger', textContent: '删除' });
-    b.onclick = () => { if (confirm(`删除 ${d.file}${d.names.length ? `（${d.names.join('、')}）` : ''}？可以从项目的 Git 历史里找回。`)) act(command('dag-remove', { project: p.name, file: d.file })).then(() => toast(`${d.file} 已删除`), () => {}); };
-    tools.push(b);
-  }
-  const section = el('section', { className: 'panel' },
-    el('div', { className: 'head' }, el('h2', { textContent: name }), el('span', { className: 'tag', textContent: d.file }),
-      d.default ? el('span', { className: 'tag on', textContent: '默认' }) : null,
-      d.declared ? null : el('span', { className: 'tag warn', textContent: '没登记，跑不到' }),
-      el('span', { className: 'spacer' }), ...tools),
-    view, form);
-  section.dataset.dag = d.file;
-  return section;
-}
-function dagAdder() {
-  const p = current;
-  if (!p.run.declared) return el('p', { className: 'muted', textContent: '这个项目没有 project.run.json，所以只有 graph.mmd 这一个 DAG。要加具名 DAG，先给它加上 project.run.json（见 neo-project skill 的 Run contract）。' });
-  const input = el('input', { name: 'name', required: true, pattern: '[a-z][a-z0-9\\-]*', placeholder: '例如 growth', autocomplete: 'off' });
-  const form = el('form', { className: 'panel row', id: 'dag-add' }, el('label', {}, '加一个具名 DAG（新建 graph-名字.mmd）', input), el('button', { textContent: '加' }));
-  form.onsubmit = e => { e.preventDefault(); act(command('dag-add', { project: p.name, name: input.value.trim() })).then(() => toast(`已加 DAG ${input.value.trim()}`), () => {}); };
-  return form;
 }
 function agentPanel(a) {
   const p = current, area = el('textarea', { name: 'text', rows: Math.min(28, Math.max(8, a.text.split('\n').length + 1)), spellcheck: false, value: a.text });
@@ -227,7 +174,6 @@ function renderProject() {
     p.git.changes && `${p.git.changes} 处未提交`, p.runEnabled ? `${p.runs} 次运行` : '没有 project.run.json'].filter(Boolean).join(' · ');
   for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
   for (const pane of document.querySelectorAll('[data-pane]')) pane.hidden = pane.dataset.pane !== tab;
-  $('#dags').replaceChildren(...p.dags.map(dagPanel), dagAdder());
   renderChart();
   $('#agents').replaceChildren(...(p.agents.length ? p.agents.map(agentPanel) : [el('p', { className: 'muted', textContent: '还没有 agent' })]));
   const readme = $('#readme').elements.text; if (document.activeElement !== readme) readme.value = p.readme.text;
@@ -241,7 +187,7 @@ for (const b of document.querySelectorAll('#tabs button')) b.onclick = () => { t
 $('#create').onsubmit = e => {
   e.preventDefault();
   const args = Object.fromEntries(new FormData(e.target));
-  act(command('create', args)).then(r => { e.target.reset(); toast(`${r.project.name} 建好了`); tab = 'dags'; go(`#p/${encodeURIComponent(r.project.name)}`); }, () => {});
+  act(command('create', args)).then(r => { e.target.reset(); toast(`${r.project.name} 建好了`); tab = 'chart'; go(`#p/${encodeURIComponent(r.project.name)}`); }, () => {});
 };
 $('#readme').onsubmit = e => { e.preventDefault(); act(command('readme', { project: current.name, text: e.target.elements.text.value, version: current.readme.version })).then(() => toast('README 已保存'), () => {}); };
 $('#agent-add').onsubmit = e => {
@@ -275,7 +221,7 @@ const TOOLS = [
   ['get', '打开一个项目，返回 README、agents、DAG 的全文和 version（保存时要带 version）', obj({ name: project }, ['name']), READ,
     async ({ name }) => { current = await call('project', { name }); reveal(name); return brief(current); }],
   ['create', '新建一个 Neo 项目（文件夹、README、AGENTS.md、graph.mmd、第一个 agent、git init 并提交）', obj({ name: project, title: text, description: text, agent: { type: 'string', description: '第一个 agent 的名字，默认 main' } }, ['name']), CHANGE,
-    async args => { const r = await command('create', args); tab = 'dags'; reveal(r.project.name); return brief(r.project); }],
+    async args => { const r = await command('create', args); tab = 'chart'; reveal(r.project.name); return brief(r.project); }],
   ['delete', '把整个项目文件夹移到废纸篓。confirm 必须等于项目名', obj({ name: project, confirm: text }, ['name', 'confirm']), DESTROY,
     async args => { const r = await command('delete', args); current = null; list = r; reveal(null); return { removed: r.removed, trash: r.trash }; }],
   ['readme_save', '保存 README.md 全文', obj({ project, text, version: text }, ['project', 'text', 'version']), CHANGE,
@@ -290,13 +236,13 @@ const TOOLS = [
   ['agent_chart_check', '检查一个 agent.md 全文里的流程图（## Flow 下的 mermaid），不保存：步骤、类型、出口、问题。没有流程图也可以（chart 为 null）', obj({ text }, ['text']), READ,
     ({ text: md }) => { const f = PC.extractFlow(md); if (!f) return { chart: null }; const g = PC.parseFlow(f, 'agent'); return { chart: { steps: g.nodes.map(n => ({ id: n.id, type: n.type, text: n.detail })), exits: g.edges, problems: g.problems } }; }],
   ['dag_save', '保存一个 DAG 文件（graph.mmd 或 graph-*.mmd）全文，要带 version；有错误（如有环）会拒绝', obj({ project, file: text, text, version: text }, ['project', 'file', 'text', 'version']), CHANGE,
-    async args => { await show(args.project, 'dags'); const r = await command('dag', args); const d = r.project.dags.find(x => x.file === args.file); return { committed: r.committed, version: d.version, problems: d.graph.problems }; }],
+    async args => { await show(args.project, 'chart'); const r = await command('dag', args); const d = r.project.dags.find(x => x.file === args.file); return { committed: r.committed, version: d.version, problems: d.graph.problems }; }],
   ['dag_add', '加一个具名 DAG：新建 graph-<name>.mmd（可给 text），或用 file 登记一个已有但没登记的图。需要 project.run.json', obj({ project, name: text, file: text, text }, ['project', 'name']), CHANGE,
-    async args => { await show(args.project, 'dags'); const r = await command('dag-add', args); return { committed: r.committed, dags: r.project.dags.map(d => ({ file: d.file, names: d.names, default: d.default })) }; }],
+    async args => { await show(args.project, 'chart'); const r = await command('dag-add', args); return { committed: r.committed, dags: r.project.dags.map(d => ({ file: d.file, names: d.names, default: d.default })) }; }],
   ['dag_remove', '删除一个 DAG 文件和指向它的名字（graph.mmd 和默认 DAG 不能删）', obj({ project, file: text }, ['project', 'file']), DESTROY,
-    async args => { await show(args.project, 'dags'); const r = await command('dag-remove', args); return { committed: r.committed, dags: r.project.dags.map(d => ({ file: d.file, names: d.names })) }; }],
+    async args => { await show(args.project, 'chart'); const r = await command('dag-remove', args); return { committed: r.committed, dags: r.project.dags.map(d => ({ file: d.file, names: d.names })) }; }],
   ['dag_default', '设定项目的默认 DAG（project.run.json 的 defaultDag）', obj({ project, name: text }, ['project', 'name']), CHANGE,
-    async args => { await show(args.project, 'dags'); const r = await command('dag-default', args); return { committed: r.committed, defaultDag: r.project.run.defaultDag }; }],
+    async args => { await show(args.project, 'chart'); const r = await command('dag-default', args); return { committed: r.committed, defaultDag: r.project.run.defaultDag }; }],
 ];
 function registerWebMCP() {
   const mc = document.modelContext || navigator.modelContext;
