@@ -24,7 +24,7 @@ export function store(folder) {
   function status() {
     const state = load(), settings = settingsOf(state);
     const items = state.items.map(i => ({ decision: 'pending', flags: [], ...i, ...assess(i, settings), own_scores: i.scores ?? {} }))
-      .sort((a, b) => Boolean(a.stops.length) - Boolean(b.stops.length) || b.total - a.total);
+      .sort((a, b) => (a.decision === 'drop') - (b.decision === 'drop') || Boolean(a.stops.length) - Boolean(b.stops.length) || b.total - a.total);
     const counts = Object.fromEntries(DECISIONS.map(d => [d, items.filter(i => i.decision === d).length]));
     return { settings, dimensions: DIMENSIONS, flags: FLAGS, items, counts };
   }
