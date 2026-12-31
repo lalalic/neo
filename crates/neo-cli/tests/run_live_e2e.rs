@@ -30,6 +30,10 @@ if cmd=='job:create':
     task={'id':'17','input':pathlib.Path(val('--coordinator-input-file')).read_text(),
       'agentGraph':pathlib.Path(val('--coordinator-graph-file')).read_text(),
       'output':{'kind':'file','path':val('--coordinator-output-path')}}
+    if '--coordinator-engine' in args and val('--coordinator-engine')=='agent':
+        main=os.path.realpath(val('--coordinator-graph-file'))
+        task['agentGraph']='flowchart TD\n  %% Agent Coordinator walks '+main+'\n  run[agent:dag-coordinator]\n'
+        task['input']=task['input'].rstrip()+'\n\nMain DAG: '+main+'\n'
     state['jobs'][jid]={'id':jid,'repository':project,'projectRoot':val('--project-root'),
        'state':'DRAFT','task':task,'interactiveReviewEnabled':'--interactive-review' in args,
        'reviewEnabled':'--no-review' not in args,
@@ -1120,6 +1124,30 @@ fn project_run_passes_all_soft_routing_preferences_before_activation() {
     let mut other = base.to_vec();
     other.push("--prefer-profile=zai");
     assert!(!f.call(&other).status.success());
+    assert_eq!(f.state()["creates"], 1);
+}
+
+#[test]
+fn agent_coordinator_is_a_run_option_and_resumes_without_repeating_it() {
+    let f = Fixture::new();
+    let base = ["--project", "sample", "--path", f.run.to_str().unwrap()];
+    let mut bad = base.to_vec();
+    bad.extend(["--coordinator", "robot"]);
+    assert!(!f.call(&bad).status.success());
+    let mut agent = base.to_vec();
+    agent.extend(["--coordinator", "agent"]);
+    let created = f.assert_success(&f.call(&agent));
+    let state = f.state();
+    let argv = state["create_args"].as_array().unwrap();
+    let at = argv.iter().position(|v| v == "--coordinator-engine").expect("engine passed to Relay");
+    assert_eq!(argv[at + 1], "agent");
+    assert!(state["jobs"]["101"]["task"]["agentGraph"].as_str().unwrap().contains("run[agent:dag-coordinator]"));
+    // Resume binds the same Job with or without repeating the option, never with another engine.
+    assert_eq!(f.assert_success(&f.call(&base))["jobId"], created["jobId"]);
+    assert_eq!(f.assert_success(&f.call(&agent))["jobId"], created["jobId"]);
+    let mut code = base.to_vec();
+    code.extend(["--coordinator", "code"]);
+    assert!(!f.call(&code).status.success());
     assert_eq!(f.state()["creates"], 1);
 }
 

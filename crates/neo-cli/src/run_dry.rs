@@ -19,6 +19,8 @@ pub struct Options {
     pub path: Option<String>,
     pub title: Option<String>,
     pub dag: Option<String>,
+    /// `agent` runs Relay's built-in dag-coordinator Agent over the DAG; default `code`.
+    pub coordinator: Option<String>,
     pub source: Option<String>,
     pub routing_preferences: Vec<(String, String)>,
     pub dry_run: bool,
@@ -73,6 +75,7 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
                 | "--project"
                 | "--title"
                 | "--dag"
+                | "--coordinator"
                 | "--source"
                 | "--prefer-adapter"
                 | "--prefer-provider"
@@ -100,6 +103,12 @@ pub(crate) fn parse(args: &[String]) -> Result<Options, String> {
             "--project" => opt.project = Some(val),
             "--title" => opt.title = Some(val),
             "--dag" => opt.dag = Some(val),
+            "--coordinator" => {
+                if val != "code" && val != "agent" {
+                    return Err("--coordinator must be code or agent".into());
+                }
+                opt.coordinator = Some(val)
+            }
             "--source" => opt.source = Some(val),
             "--prefer-adapter" | "--prefer-provider" | "--prefer-model" | "--prefer-profile"
             | "--prefer-reasoning" => {
@@ -581,6 +590,9 @@ pub fn prepare(args: &[String]) -> Result<Prepared, String> {
     });
     if let Some(name) = &dag {
         result["dag"] = json!(name);
+    }
+    if let Some(engine) = &options.coordinator {
+        result["coordinator"] = json!(engine);
     }
     if let Some((name, _, run_file)) = &source {
         result["source"] = json!(name);
