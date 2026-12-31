@@ -1,4 +1,5 @@
 import {createTracker,measurements} from './tracking.mjs';
+import {createFaceFusion} from './facefusion-live.mjs';
 import {createScanner} from './scan.mjs';
 import {createHeadCompositor} from './head-composite.mjs';
 import {faceRenderer,builtins,loadLocalAvatar,AvatarImportError} from './avatar.mjs';
@@ -189,6 +190,7 @@ function cycle(s,now,metadata){
   }
 }
 async function request(){
+  if(effect==='facefusion')throw Error('请先切换到 3D 数字人');
   if(live)return;
   if(!isSecureContext||!navigator.mediaDevices?.getUserMedia||!ctx){set('error','请用支持摄像头的浏览器打开');return;}
   const id=++epoch;
@@ -220,10 +222,22 @@ async function request(){
     if(epoch===id)halt('error',error?.name==='NotAllowedError'?'摄像头权限未开启':failure);
   }
 }
-start.addEventListener('click',request);
-stop.addEventListener('click',()=>halt());
-window.addEventListener('pagehide',()=>halt());
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&live)halt();});
+const fusion=createFaceFusion({frame,backdrop,canvasContext:ctx,set,fps});
+let effect='avatar';
+function stopAll(){fusion.stop();halt();}
+for(const button of document.querySelectorAll('[data-effect-choice]')){
+  button.addEventListener('click',()=>{
+    const next=button.dataset.effectChoice;if(effect===next)return;
+    stopAll();effect=next;frame.dataset.effect=next;
+    for(const b of document.querySelectorAll('[data-effect-choice]'))b.setAttribute('aria-pressed',String(b===button));
+    $('avatar-settings').hidden=effect!=='avatar';$('fusion-settings').hidden=effect!=='facefusion';
+    $('scanner').hidden=effect==='facefusion';fusion.mode(effect==='facefusion');
+  });
+}
+start.addEventListener('click',()=>effect==='facefusion'?fusion.start():request());
+stop.addEventListener('click',stopAll);
+window.addEventListener('pagehide',stopAll);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAll();});
 overlay.addEventListener('webglcontextlost',event=>{event.preventDefault();if(live)halt('error','3D 渲染已暂停，请重试');});
 chooser.disabled=false;
 importBtn.disabled=false;

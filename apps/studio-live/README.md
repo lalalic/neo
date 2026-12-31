@@ -75,19 +75,34 @@ The upper torso has a small face-pose-driven lean, not independent body or
 hand tracking. Switching modes preserves the current camera track; losing
 face tracking hides the entire output. No webcam frames are sent to a server.
 
-## FaceFusion live research (not implemented)
+## FaceFusion (experimental live face swap)
 
-FaceFusion's official webcam layout exposes inline, UDP and Linux V4L2 output
-([documentation](https://docs.facefusion.io/usage/deepfake-webcam)).
-Its face swapper is not a full-head replacement: the target's hair and head
-silhouette generally remain. For a consented live face swap, evaluate a
-pinned local FaceFusion worker with the CoreML execution provider on Neo Master,
-or a CUDA worker on already-authorized hardware. First benchmark synthetic
-clips, including expression fidelity and end-to-end latency. Prefer a bounded
-latest-frame stream (no accumulation) through an owner-only adapter, preserving
-the existing browser camera and stopping inference on disconnect. Do not
-send frames to a remote provider without explicit authorization. No new
-runtime, webcam transfer or model downloads are enabled by this research.
+FaceFusion 3.5.4 (upstream commit a498f3d6182e318fdb0d9ec0f597f1a15b7a559d)
+runs on the owner’s Neo Master using its local CoreML/CPU runtime. It is a
+separate face-swap mode: the camera subject’s hair, head profile, clothing,
+and background remain, so this is not full-head replacement. HyperSwap 1a
+256 uses ResearchRAIL weights; evaluate the applicable license before
+commercial deployment. The original avatar and GNM modes remain browser-local.
+
+The private runtime lives at ~/.neo/data/app/studio-live-facefusion/v3.5.4.
+Install the pinned upstream tag in upstream/ and its exact requirements in
+.venv/ using Python 3.12. Run server/facefusion_worker.py --prepare with
+PYTHONPATH set to upstream/ and working directory upstream/. This uses the
+official model prechecks and content analyser integrity check. Only after
+successful model download write the pinned upstream commit to models-ready.
+Only write ready after genuine fixture inference succeeds. The app blocks
+startup when free storage is below 8 GiB, or models are unverified. No automatic runtime downloads occur in
+the live session.
+
+The user selects a local authorized source portrait and checks the explicit
+consent field before starting the camera. A single owner-only worker receives
+a bounded 640-pixel JPEG per request and returns the result. There is one
+outstanding frame at a time, so stale frames do not queue. Source identity and
+frames stay in worker memory; there is no media persistence, microphone or
+third-party media transfer. The worker rejects multiple faces, preserves
+upstream content checks, and is terminated on Stop or a 25-second idle
+timeout. Frame rate reflects local inference plus the HTTPS round trip, not a
+guaranteed 30 fps.
 
 ## Replaceable head
 

@@ -70,3 +70,28 @@ footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.4rem 
 .scan-play-controls { display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin-top:.4rem; }
 .scan-play-controls label { display:grid;gap:.2rem; }
 .scan-play-controls input { width:100%;accent-color:#b994ee; }
+
+/* Live stage takes precedence, controls stay beside it on wide screens. */
+.studio {width:min(100% - 32px,1180px);}
+.heading {padding:20px 0 14px;}
+h1 {font-size:clamp(1.8rem,4vw,2.7rem);}
+.effects {display:flex;gap:.5rem;margin-bottom:.8rem;}
+.effects button[aria-pressed=true] {background:#f9c58e;color:#2e1c36;border-color:#fbd49f;}
+.workspace {display:grid;grid-template-columns:minmax(0,1.8fr) minmax(240px,1fr);align-items:start;gap:.9rem;margin-bottom:.9rem;}
+.stage {min-width:0;}
+.settings {min-width:0;}
+.avatars {grid-template-columns:1fr;justify-items:stretch;padding:.85rem;gap:.75rem;}
+#avatar-preview {width:128px;height:128px;justify-self:center;}
+.avatar-picker select {width:100%;}
+.avatar-import {justify-items:stretch;}
+.avatar-import details p {position:static;width:auto;max-width:100%;}
+.fusion-settings {display:grid;gap:.65rem;padding:.85rem;border:1px solid #544567;border-radius:13px;background:#211930;}
+.fusion-settings h2 {font-size:1.15rem;margin:0;}
+.fusion-settings p {font-size:.85rem;margin:0;}
+.fusion-settings input[type=file] {max-width:100%;color:#e0cfe9;font-size:.85rem;}
+#fusion-preview {width:100%;max-height:180px;object-fit:contain;border-radius:8px;background:#332546;}
+#fusion-message[data-error=true] {color:#ffb9bb;}
+.frame[data-effect=facefusion] .picture {width:100%!important;height:100%!important;}
+.frame[data-effect=facefusion] #head {display:none;}
+[hidden]{display:none!important;}
+@media(max-width:740px){.workspace{grid-template-columns:1fr;}.avatars{grid-template-columns:auto minmax(0,1fr);align-items:center;}.avatar-import{grid-column:1/-1;}#avatar-preview{width:96px;height:96px;}.effects button{flex:1;white-space:normal;}}

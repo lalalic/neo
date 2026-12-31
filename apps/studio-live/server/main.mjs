@@ -4,6 +4,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {serve,fail,FileReply,neoHome,dataFolder} from '#service';
+import {faceFusionRoutes} from './facefusion.mjs';
 
 const root=path.join(dataFolder(),'scans');
 const runtime=path.join(neoHome(),'data/app/sprite-studio-gnm/runtime-gnm-v4');
@@ -63,6 +64,7 @@ function validate(samples){
   });
 }
 serve({
+ ...faceFusionRoutes,
  'GET api/status':({who})=>{owner(who);return state();},
  'POST api/generate':({who,body})=>{
    owner(who);if(child||job?.status==='running')fail('模型正在生成。',409);
