@@ -11,7 +11,8 @@ One page for every Neo Project under `NEO_ROOT`, at `https://my.neo.qili2.com/pr
   `.gitignore` for `runs/`, `git init -b main` and one commit.
 - **Delete:** the whole folder, private `runs/` and Git history included, is moved to `~/.Trash`; the
   name must be typed back.
-- **Edit:** README, `agents/*.agent.md` and DAG files are edited as text. Each save carries the version
+- **Edit:** README and `agents/*.agent.md` are edited as text on the page; DAG files are edited
+  through the WebMCP DAG tools below (the page shows them on the Workflow tab). Each save carries the version
   the page read, so a stale page never overwrites another edit, and is committed in that project's own
   Git, limited to the files it touched. Writes run one at a time; reads use `--no-optional-locks`.
 - **DAGs:** `graph.mmd` is always there and is the fallback. Named DAGs live in `project.run.json`
@@ -19,7 +20,7 @@ One page for every Neo Project under `NEO_ROOT`, at `https://my.neo.qili2.com/pr
   checks the Mermaid text (header, cycles, agent-bound nodes, agents not in `agents/`) and the page
   draws it. Errors block a save; warnings do not. A DAG used by a `sources` entry cannot be removed.
 - An agent still used in a DAG cannot be deleted.
-- **Whole chart (全图):** the first tab draws the chosen DAG with each agent's own flowchart (the
+- **Workflow:** the first tab (there is no separate DAG tab) draws the chosen DAG with each agent's own flowchart (the
   `## Flow` mermaid block in its agent.md) inside its node, using `web/owner/project-chart.js`. A
   flowchart is optional: an agent without one is one box with its description. “只看 DAG” collapses
   the agent charts; a click on a stage opens its agent, where the agent's chart redraws as you type.
