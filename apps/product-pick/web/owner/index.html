@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>选品台 · Neo</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<header>
+  <h1>选品台</h1>
+  <p id="summary">正在打开…</p>
+</header>
+<details id="strategy">
+  <summary>我们的策略：<span id="rule"></span></summary>
+  <p>先淘汰：需认证、过季、品牌仿款、带电或液体、超重、毛利不足。再按五项打分（0–5），乘权重得满分 100。测 10–20 个款、14 天，没单就下架。权重和门槛是起点，随时改。</p>
+  <form id="settings"></form>
+</details>
+<nav id="filters" aria-label="筛选"></nav>
+<main id="list"></main>
+<details id="adder">
+  <summary>加一个候选商品</summary>
+  <form id="add">
+    <input name="name" placeholder="商品名" required>
+    <input name="sales_day" type="number" min="0" placeholder="日销">
+    <input name="price_php" type="number" min="0" step="any" placeholder="售价 ₱">
+    <input name="cost_cny" type="number" min="0" step="any" placeholder="进价 ¥（含到仓）">
+    <input name="weight_g" type="number" min="0" placeholder="重量 g">
+    <input name="source_url" type="url" placeholder="来源链接 https://">
+    <button class="primary">加入</button>
+  </form>
+</details>
+<footer id="bar">
+  <span id="picked">没有勾选</span>
+  <input id="reason" placeholder="理由（可选）">
+  <button data-decide="test" class="primary">测</button>
+  <button data-decide="backup">备选</button>
+  <button data-decide="drop" class="danger">淘汰</button>
+  <button data-decide="pending">撤回</button>
+</footer>
+<p id="toast" role="status" hidden></p>
+</body>
+</html>

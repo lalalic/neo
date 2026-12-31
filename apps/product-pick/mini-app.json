@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "id": "product-pick",
+  "title": "选品台",
+  "detail": "按我们的策略给候选商品打分、做决定",
+  "mark": "选",
+  "color": "peach",
+  "order": 25,
+  "server": "server/main.mjs"
+}
