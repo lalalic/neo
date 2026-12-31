@@ -36,14 +36,16 @@ text. `/projects/` shows the whole chart: the DAG with each agent's chart
 inside its stage.
 
 To run a project before its agents are all Shortcuts or well-tested model
-stages, declare a second DAG with one node, `run[agent:dag-coordinator]`, in
-`project.run.json` (for example `graphs.agent-coordinator`). Relay's built-in
-`dag-coordinator` agent then walks the main DAG node by node, doing each
+stages, run it with `neo project run --project NAME --coordinator agent` (add
+`--dag NAME` for a named DAG). The coordinator is Relay's own, so a project
+never declares a coordinator DAG. Relay's built-in `dag-coordinator` agent
+then walks the chosen DAG node by node, doing each
 agent's work from its Shortcut, else its chart, else its text, and keeps
 `<run>/coordinator-progress.json` through `agents-relay dag status|mark`.
 Running it again with the same `--path` resumes where it stopped. The code
-Coordinator (one Relay Task per stage) stays the default once stages are
-stable; both read the same `graph.mmd`.
+Coordinator (one Relay Task per stage, `--coordinator code`, the default)
+stays the default once stages are stable; both read the same DAG file. The
+coordinator of a Run is fixed when it starts.
 
 ## 2. Make the Agent faster with scripts, without changing ownership
 

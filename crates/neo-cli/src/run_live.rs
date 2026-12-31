@@ -347,8 +347,22 @@ fn bound(
             })
         })
         .ok_or("Atomic Coordinator Task missing from Relay Job")?;
-    if found["input"] != file_text(&files.task_input)?
-        || found["agentGraph"] != file_text(&prepared.graph)?
+    // A Run on Relay's Agent Coordinator stores the one-node graph Relay wrote
+    // and the input with the walked DAG named; compare against those.
+    let (agent_graph, agent_input) = agent_coordinator_task(&prepared.graph, &file_text(&files.task_input)?)?;
+    let agent_engine = found["agentGraph"] == agent_graph.as_str();
+    if let Some(engine) = &prepared.options.coordinator {
+        if (engine == "agent") != agent_engine {
+            return Err("bound Run uses a different coordinator; the coordinator of an existing Run cannot be changed on resume".into());
+        }
+    }
+    let (want_graph, want_input) = if agent_engine {
+        (agent_graph, agent_input)
+    } else {
+        (file_text(&prepared.graph)?, file_text(&files.task_input)?)
+    };
+    if found["input"] != want_input.as_str()
+        || found["agentGraph"] != want_graph.as_str()
         || found["output"]["kind"] != "file"
         || found["output"]["path"] != files.output.to_string_lossy().as_ref()
     {
@@ -481,6 +495,16 @@ fn validate_saved_source(run: &Path, files: &RunFiles) -> Result<(), String> {
     Ok(())
 }
 
+/// The graph and input Relay stores for `job create --coordinator-engine agent`
+/// (agents-relay `cli::agent_coordinator_graph` and `AGENT_COORDINATOR_MAIN`).
+fn agent_coordinator_task(graph: &Path, input: &str) -> Result<(String, String), String> {
+    let main = std::fs::canonicalize(graph).map_err(|e| format!("Project DAG graph is unavailable: {e}"))?;
+    Ok((
+        format!("flowchart TD\n  %% Agent Coordinator walks {}\n  run[agent:dag-coordinator]\n", main.display()),
+        format!("{}\n\nMain DAG: {}\n", input.trim_end(), main.display()),
+    ))
+}
+
 fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunAction, String> {
     let project = prepared
         .options
@@ -534,6 +558,9 @@ fn new_job(prepared: &Prepared, run: &Path, files: &RunFiles) -> Result<RunActio
     }
     for (flag, value) in &prepared.options.routing_preferences {
         values.extend([flag.clone(), value.clone()]);
+    }
+    if prepared.options.coordinator.as_deref() == Some("agent") {
+        values.extend(["--coordinator-engine".into(), "agent".into()]);
     }
     if !prepared.review_enabled {
         values.push("--no-review".into());
