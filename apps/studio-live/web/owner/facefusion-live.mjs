@@ -1,4 +1,5 @@
 // Silent, bounded browser -> owner Neo node face-swap loop.
+import {createHairTransfer} from "./fusion-hair.mjs";
 const $=id=>document.getElementById(id);
 const headers={'x-neo-app':'1','content-type':'application/json'};
 async function api(name,body){
@@ -13,9 +14,9 @@ function sized(canvas,w,h,max=640){
   const W=Math.round(w*scale),H=Math.round(h*scale);if(canvas.width!==W||canvas.height!==H){canvas.width=W;canvas.height=H;}
 }
 export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
-  const video=$('fusion-input'),file=$('fusion-file'),consent=$('fusion-consent'),message=$('fusion-message'),portrait=$('fusion-preview'),node=$('fusion-node');
+  const video=$('fusion-input'),file=$('fusion-file'),consent=$('fusion-consent'),message=$('fusion-message'),portrait=$('fusion-preview'),node=$('fusion-node'),hair=$('fusion-hair');
   const scratch=document.createElement('canvas'),sc=scratch.getContext('2d');
-  let source=null,state=null,session=null,generation=0,sourceGeneration=0,enabled=false;
+  let source=null,sourceCanvas=null,state=null,session=null,generation=0,sourceGeneration=0,enabled=false;
   function say(text,error=false){message.textContent=text;message.dataset.error=String(error);}
   async function status(){
     try{const result=await api('status');state=result.nodes?.[node.value];say(state?.available?'FaceFusion '+state.version+' · 本地推理':state?.reason==='offline'?'Worknode 离线，请选择 Neo Master':state?.reason==='disk'?'推理节点磁盘空间不足（至少需要 8 GiB）':state?.reason==='verification'?'模型已下载，等待推理验证':'FaceFusion 模型尚未就绪');}
@@ -23,17 +24,18 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
   }
   node.addEventListener('change',()=>{consent.checked=false;state=null;void status();});
   file.addEventListener('change',async()=>{
-    const chosen=file.files?.[0],token=++sourceGeneration;source=null;consent.checked=false;portrait.hidden=true;
+    const chosen=file.files?.[0],token=++sourceGeneration;source=null;sourceCanvas=null;consent.checked=false;portrait.hidden=true;
     if(!chosen)return;
     if(chosen.size>10*1024*1024||!['image/jpeg','image/png','image/webp'].includes(chosen.type)){say('请选择 10 MB 以内的 JPEG、PNG 或 WebP 照片。',true);return;}
     try{
       const bitmap=await createImageBitmap(chosen);
       const c=document.createElement('canvas');sized(c,bitmap.width,bitmap.height);c.getContext('2d').drawImage(bitmap,0,0,c.width,c.height);bitmap.close();
-      if(token!==sourceGeneration)return;source=jpeg(c);portrait.src='data:image/jpeg;base64,'+source;portrait.hidden=false;say('源照片已选定 · 尚未发送');
+      if(token!==sourceGeneration)return;sourceCanvas=c;source=jpeg(c);portrait.src='data:image/jpeg;base64,'+source;portrait.hidden=false;say('源照片已选定 · 尚未发送');
     }catch{say('无法读取这张照片',true);}
   });
   function stop(){
     ++generation;const s=session;session=null;
+    try{s?.hair?.close();}catch{}
     s?.stream?.getTracks().forEach(t=>t.stop());video.pause();video.srcObject=null;
     if(s?.id)void api('stop',{id:s.id,node:s.node}).catch(()=>{});
     frame.dataset.show='false';frame.style.removeProperty('aspect-ratio');fps.textContent='';
@@ -42,10 +44,18 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
   async function start(){
     if(session||!enabled)return;
     if(!state?.available){await status();if(!state?.available)return;}
+    if(session||!enabled)return;
     if(!source||!consent.checked){say('选择授权照片，并确认实时处理后再开启。',true);return;}
-    const gen=++generation,s={stream:null,id:crypto.randomUUID(),node:node.value};session=s;file.disabled=true;consent.disabled=true;node.disabled=true;
+    const gen=++generation,s={stream:null,id:crypto.randomUUID(),node:node.value};session=s;file.disabled=true;consent.disabled=true;node.disabled=true;hair.disabled=true;
     set('loading','正在初始化 FaceFusion');
     try{
+      if(hair.checked){
+        set('loading','正在本地提取源照片发型');
+        const transfer=await createHairTransfer(sourceCanvas);
+        if(gen!==generation){transfer.close();return;}
+        s.hair=transfer;
+      }
+      set('loading','正在初始化 FaceFusion');
       const opened=await api('start',{id:s.id,jpeg:source,consent:true,node:s.node});
       if(gen!==generation){void api('stop',{id:opened.id,node:s.node}).catch(()=>{});return;}
       s.id=opened.id;
@@ -58,7 +68,12 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
       while(gen===generation&&enabled){
         if(!video.videoWidth||video.readyState<2){await new Promise(r=>setTimeout(r,50));continue;}
         sized(scratch,video.videoWidth,video.videoHeight);sc.drawImage(video,0,0,scratch.width,scratch.height);
-        const began=performance.now(),out=await api('frame',{id:s.id,jpeg:jpeg(scratch),node:s.node});
+        const began=performance.now();
+        const pending=api('frame',{id:s.id,jpeg:jpeg(scratch),node:s.node});
+        // Overlap browser-local landmark detection with the network/model work.
+        let hairPose=null;
+        try{hairPose=s.hair?.locate(scratch);}catch{}
+        const out=await pending;
         if(gen!==generation)break;
         if(!out.found){frame.dataset.show='false';set('looking','请确保画面中只有一张清晰人脸');}
         else{
@@ -66,14 +81,15 @@ export function createFaceFusion({frame,backdrop,canvasContext,set,fps}){
           if(backdrop.width!==image.naturalWidth||backdrop.height!==image.naturalHeight){backdrop.width=image.naturalWidth;backdrop.height=image.naturalHeight;}
           frame.style.aspectRatio=backdrop.width+'/'+backdrop.height;
           canvasContext.drawImage(image,0,0);
+          const hairDrawn=s.hair?.draw(canvasContext,hairPose);
           frame.dataset.show='true';frame.dataset.avatar='facefusion';frame.dataset.projection='facefusion';
-          set('live','FaceFusion · 实时换脸');
+          set('live',hairDrawn?'FaceFusion · 换脸 + 发型':s.hair?'FaceFusion · 请保持正脸以叠加发型':'FaceFusion · 实时换脸');
           const now=performance.now();fps.textContent=(1000/Math.max(1,now-last)).toFixed(1)+' fps · '+Math.round(now-began)+' ms';last=now;
         }
-        await new Promise(r=>setTimeout(r,30));
+        // No extra fixed inter-frame delay; there is still only one outstanding request.
       }
     }catch(error){if(gen===generation){stop();set('error','FaceFusion 已停止');say(error.message||'本地推理失败',true);}}
-    finally{if(!session||session===s){file.disabled=false;consent.disabled=false;node.disabled=false;}}
+    finally{if(!session||session===s){file.disabled=false;consent.disabled=false;node.disabled=false;hair.disabled=false;}}
   }
-  return {start,stop(){stop();file.disabled=false;consent.disabled=false;node.disabled=false;},mode,status};
+  return {start,stop(){stop();file.disabled=false;consent.disabled=false;node.disabled=false;hair.disabled=false;},mode,status};
 }

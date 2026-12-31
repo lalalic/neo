@@ -246,3 +246,21 @@ and com.neo.studio-live.facefusion.tunnel supervise the processes separately
 from Neo Cluster. To disable, bootout both from the Worknode GUI user domain
 and remove their plist files. The app reports an offline node and lets the
 owner explicitly select Master. Only the selected node handles media.
+
+### Optional source hairstyle (experimental)
+
+Select **叠加源照片发型（实验）** before starting FaceFusion. The browser
+uses the existing local MediaPipe Face Landmarker and Selfie Multiclass
+checkpoints to extract hair from the source photo. A single 2D layer is
+aligned to the exact submitted camera frame's eye anchors, including
+translation, scale and roll. Large yaw differences disable the overlay.
+The source portrait should show the entire hairstyle and a frontal face.
+The overlay is feathered at cropped photo edges; it does not reconstruct
+the back of the head or reliably erase hair outside the source silhouette.
+Original hair may still show; this is not a 3D full-head replacement.
+
+Hair extraction is performed in the browser; there are no new remote
+services, downloaded checkpoints, or media uploads beyond the already
+authorized FaceFusion requests. Landmark processing overlaps the request,
+and the fixed 30 ms wait between frames was removed. The one-in-flight
+frame limit and original FaceFusion safety checks remain unchanged.
