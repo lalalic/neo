@@ -264,25 +264,3 @@ services, downloaded checkpoints, or media uploads beyond the already
 authorized FaceFusion requests. Landmark processing overlaps the request,
 and the fixed 30 ms wait between frames was removed. The one-in-flight
 frame limit and original FaceFusion safety checks remain unchanged.
-
-### Native CoreML portrait animation (experimental)
-
-Select the CoreML portrait engine and a node with `portraitAvailable: true`.
-The 512×512 output animates the source portrait (including hair and its
-cropped background) with the camera's expressions and head orientation.
-It is **not** a full-head composite onto the camera body/background.
-FaceFusion remains the default. When switching to CoreML, the UI selects a
-ready node if needed, visibly identifies it, and resets authorization before
-any source image or camera frame is sent. No active session changes nodes.
-The separate optional FaceFusion 2D hair overlay does not run in this mode.
-
-Runtime: `~/.neo/data/app/studio-live-liveportrait-coreml/v1`. FP16 compiled
-models from `rooster-cam/liveportrait-coreml` revision
-`313d70b7273f5227cf08b00909e9577d786c66c5` (MIT, LivePortrait by Kuaishou).
-Python 3.12 environment: coremltools 9.0, numpy 1.26.4, torch 2.7.1,
-opencv-python-headless 4.11.0.86. CPU_AND_NE CoreML with CPU grid sampling;
-the local FaceFusion runtime supplies existing content analysis and single-face
-detection. Verify downloaded LFS SHA256 and Git blob SHA1 against the pinned
-manifest before use; write the revision to `ready` only after real source and
-multi-frame inference passes. No image is sent to the model host. The same
-owner consent, one-session and one-in-flight-frame limits apply.

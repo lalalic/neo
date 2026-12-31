@@ -21,14 +21,9 @@ async function remote(op,body){
   return data;
 }
 async function call(op,ctx){
-  owner(ctx.who);if(op==='start'&&!['facefusion','portrait'].includes(ctx.body?.engine??'facefusion'))fail('未知推理引擎',422);const node=ctx.body?.node??'master';
+  owner(ctx.who);if(op==='start'&&ctx.body?.engine!==undefined&&ctx.body.engine!=='facefusion')fail('仅支持 FaceFusion 换脸',422);const node=ctx.body?.node??'master';
   if(node==='master')return local[route(op)](ctx);
-  if(node==='work'){
-    if(op==='start'&&ctx.body?.engine==='portrait'){
-      const state=await remote('status');if(!state.portraitAvailable)fail('Worknode CoreML 肖像引擎尚未部署',503);
-    }
-    return remote(op,ctx.body);
-  }
+  if(node==='work')return remote(op,ctx.body);
   fail('未知推理节点',422);
 }
 export const faceFusionRoutes={
