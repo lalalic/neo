@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Markcut · Neo</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<header id="top">
+  <h1>Markcut 视频稿</h1>
+  <button id="refresh">重新收集</button>
+  <p id="summary">正在收集…</p>
+</header>
+<main>
+  <nav id="list" aria-label="视频稿列表"></nav>
+  <section id="detail" aria-live="polite"><p class="muted">在左边选一份视频稿</p></section>
+</main>
+<footer id="toast" role="status" hidden></footer>
+</body>
+</html>

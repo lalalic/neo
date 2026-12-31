@@ -24,7 +24,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-const USAGE: &str = "usage: neo app list | status ID | install ID|ABSOLUTE_DIR --apply | rollback ID --apply | start|stop|restart ID --apply | remove ID --apply";
+const USAGE: &str = "usage: neo app list | files [ABSOLUTE_FILE] | status ID | install ID|ABSOLUTE_DIR --apply | rollback ID --apply | start|stop|restart ID --apply | remove ID --apply";
 
 #[derive(Serialize, Deserialize, Clone)]
 struct Install {
@@ -161,6 +161,134 @@ fn harness_apps() -> Result<PathBuf, String> {
     Ok(crate::workspace::harness_root()?.join("apps"))
 }
 
+/// Every app's manifest as it stands now: the installed version, else the
+/// folder in the Harness. Folders with a mistake are left out.
+fn manifests(paths: &NeoPaths) -> Vec<(String, Manifest)> {
+    let mut rows = Vec::new();
+    for name in names(paths) {
+        let installed = App::new(paths, &name)
+            .and_then(|app| app.installed().map(|i| app.package_dir(&i.active)))
+            .and_then(|dir| Manifest::read(&dir));
+        let found = installed
+            .or_else(|_| harness_apps().and_then(|apps| Manifest::read(&apps.join(&name))));
+        if let Ok(m) = found.and_then(|m| {
+            if m.id == name {
+                Ok(m)
+            } else {
+                Err(String::new())
+            }
+        }) {
+            rows.push((name, m));
+        }
+    }
+    rows
+}
+
+/// An extension the new manifest shares with any other app, installed or in the Harness.
+fn claimed_elsewhere(paths: &NeoPaths, manifest: &Manifest) -> Result<(), String> {
+    let others: Vec<(String, Manifest)> = manifests(paths)
+        .into_iter()
+        .chain(harness_apps().ok().into_iter().flat_map(|apps| {
+            names(paths)
+                .into_iter()
+                .filter_map(move |n| Manifest::read(&apps.join(&n)).ok().map(|m| (n, m)))
+        }))
+        .filter(|(name, _)| *name != manifest.id)
+        .collect();
+    for kind in &manifest.files {
+        if let Some((other, _)) = others
+            .iter()
+            .find(|(_, m)| m.files.iter().any(|f| f.ext == kind.ext))
+        {
+            return Err(format!(
+                "{} is already claimed by the mini app {other}",
+                kind.ext
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `neo app files`: which app owns which kind of file, and any clash.
+/// `neo app files FILE`: the app that opens FILE and its page address.
+fn files(paths: &NeoPaths, file: Option<&str>) -> Result<Value, String> {
+    let mut kinds = Vec::new();
+    let mut owners: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for (id, m) in manifests(paths) {
+        for kind in &m.files {
+            owners.entry(kind.ext.clone()).or_default().push(id.clone());
+            kinds.push(json!({"ext": kind.ext, "type": kind.kind, "label": kind.label.clone().unwrap_or_else(|| m.title.clone()),
+                "app": id, "title": m.title, "path": format!("/apps/{id}/")}));
+        }
+    }
+    let conflicts: Vec<Value> = owners
+        .iter()
+        .filter(|(_, apps)| apps.len() > 1)
+        .map(|(ext, apps)| json!({"ext": ext, "apps": apps}))
+        .collect();
+    let root = crate::workspace::load().ok().map(|w| w.neo_root);
+    let Some(file) = file else {
+        return Ok(json!({"root": root, "kinds": kinds, "conflicts": conflicts}));
+    };
+    let path = PathBuf::from(file);
+    if !path.is_absolute() {
+        return Err("files needs an absolute file path".into());
+    }
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
+    // The longest extension wins, so .a.b.md is not taken for .b.md.
+    let found = kinds
+        .iter()
+        .filter(|k| {
+            name.len() > k["ext"].as_str().unwrap_or("").len()
+                && name.ends_with(k["ext"].as_str().unwrap_or("\0"))
+        })
+        .max_by_key(|k| k["ext"].as_str().unwrap_or("").len())
+        .ok_or("no mini app opens this kind of file")?;
+    let ext = found["ext"].as_str().unwrap_or_default();
+    if owners.get(ext).is_some_and(|apps| apps.len() > 1) {
+        return Err(format!("{ext} is claimed by more than one mini app"));
+    }
+    let mut answer = found.clone();
+    answer["file"] = json!(file);
+    let canonical = path.canonicalize().ok();
+    let relative = root
+        .as_ref()
+        .and_then(|r| r.canonicalize().ok())
+        .zip(canonical)
+        .and_then(|(r, p)| {
+            p.strip_prefix(&r)
+                .ok()
+                .map(|x| x.to_string_lossy().to_string())
+        });
+    match relative {
+        Some(rel) => {
+            let query: String = rel
+                .bytes()
+                .map(|b| {
+                    if b.is_ascii_alphanumeric() || b"-_./~".contains(&b) {
+                        (b as char).to_string()
+                    } else {
+                        format!("%{b:02X}")
+                    }
+                })
+                .collect();
+            answer["open"] = json!(format!(
+                "/apps/{}/?file={query}",
+                found["app"].as_str().unwrap_or_default()
+            ));
+            answer["relative"] = json!(rel);
+        }
+        None => {
+            answer["note"] =
+                json!("the file is not in the Neo Projects folder, so its app does not list it")
+        }
+    }
+    Ok(answer)
+}
+
 fn install(paths: &NeoPaths, source: &str) -> Result<Value, String> {
     let in_harness = package::valid_id(source);
     let folder = if in_harness {
@@ -176,6 +304,7 @@ fn install(paths: &NeoPaths, source: &str) -> Result<Value, String> {
         return Err("the app folder name and its id differ".into());
     }
     let (manifest, files) = package::collect(&folder, Some(&app.versions))?;
+    claimed_elsewhere(paths, &manifest)?;
     private_dir(&app.data.join("files"))?;
     private_dir(&app.versions)?;
     let _lock = app.lock()?;
@@ -222,7 +351,7 @@ fn in_harness(name: &str) -> Value {
     }
 }
 
-fn list(paths: &NeoPaths) -> Result<Value, String> {
+fn names(paths: &NeoPaths) -> Vec<String> {
     let folders = [Some(paths.home.join("data/mini-apps")), harness_apps().ok()];
     let mut names: Vec<String> = folders
         .iter()
@@ -235,8 +364,12 @@ fn list(paths: &NeoPaths) -> Result<Value, String> {
         .collect();
     names.sort();
     names.dedup();
+    names
+}
+
+fn list(paths: &NeoPaths) -> Result<Value, String> {
     let mut rows = Vec::new();
-    for name in names {
+    for name in names(paths) {
         let app = App::new(paths, &name)?;
         rows.push(if app.install_file().exists() {
             app.describe()
@@ -253,6 +386,8 @@ pub fn run(args: &[String]) -> Result<Value, String> {
     // Refuse malformed or unconfirmed changes before touching anything.
     let (action, target) = match words.as_slice() {
         ["list"] => return list(&NeoPaths::resolve()?),
+        ["files"] => return files(&NeoPaths::resolve()?, None),
+        ["files", file] => return files(&NeoPaths::resolve()?, Some(file)),
         ["status", id] => return App::new(&NeoPaths::resolve()?, id)?.describe(),
         [action @ ("install" | "rollback" | "start" | "stop" | "restart" | "remove"), target, "--apply"] => {
             (*action, *target)

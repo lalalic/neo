@@ -23,6 +23,8 @@ extensions/
 # Nested project repositories managed independently
 mac-developer-bridge/
 markcut/
+# ...but the Markcut 小程序 is part of this Harness.
+!apps/markcut/
 neox/
 wechat-bro/
 team-mate/

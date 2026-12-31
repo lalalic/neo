@@ -65,6 +65,7 @@ function apply(next) {
   const shot = currentShot();
   const editing = document.activeElement && $('detail').contains(document.activeElement) &&
     ['TEXTAREA', 'INPUT', 'SELECT'].includes(document.activeElement.tagName);
+  if (first && files) renderFiles();
   if (first || renderedShot !== shot?.id) renderDetail(true);
   else if (!editing) renderDetail(false);
 }
@@ -254,6 +255,71 @@ async function poll() {
 }
 poll();
 
+// ---------- plan files (.rp.json) in the Neo Projects folder ----------
+// The service collects them; the page lists them and shows one. `?file=` picks one.
+
+let files = null, chosenFile = null, fileView = null;
+async function loadFiles() {
+  const r = await fetch(API + 'files', { headers: HEADERS, credentials: 'same-origin', cache: 'no-store' });
+  if (!r.ok) throw Error((await r.json().catch(() => ({}))).error || `files ${r.status}`);
+  files = await r.json();
+  renderFiles();
+  return files;
+}
+async function readPlanFile(path) {
+  const r = await fetch(API + 'file', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { ...HEADERS, 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(body.error || `file ${r.status}`);
+  return body;
+}
+const CHECK = { ok: null, no_type: '文件里没写 type', wrong_type: 'type 不是 record-plan', unreadable: '不是有效的 JSON', too_large: '文件太大' };
+const knownTour = id => (state?.plans || []).some(p => p.tour_id === id);
+function showFiles(open) {
+  $('files').hidden = !open; $('workshop').hidden = open;
+  $('files-toggle').setAttribute('aria-expanded', String(open));
+  if (open) loadFiles().catch(e => $('file-list').replaceChildren(h('p', { class: 'muted', text: '收不到文件：' + e.message })));
+}
+function renderFiles() {
+  const list = $('file-list');
+  if (!files.files.length) {
+    list.replaceChildren(h('p', { class: 'muted', text: `${files.root} 里还没有 .rp.json 文件。` }));
+  } else {
+    const groups = new Map();
+    for (const f of files.files) { const k = f.project || '（根目录）'; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(f); }
+    list.replaceChildren(...[...groups].flatMap(([project, rows]) => [h('h4', { text: project }), ...rows.map(f => h('button', {
+      class: `file${f.path === chosenFile ? ' selected' : ''}`, 'data-path': f.path, onclick: () => chooseFile(f.path) },
+      h('span', { class: 'name', text: f.summary?.title || f.name }),
+      h('span', { class: 'meta' }, h('span', { text: f.name }), f.summary && h('span', { text: `${f.summary.shots} 条` }),
+        CHECK[f.check] && h('span', { class: 'badge warn', text: CHECK[f.check] }),
+        f.summary?.tour_id && knownTour(f.summary.tour_id) && h('span', { class: 'badge ok', text: '已在录制器里' }))))]));
+  }
+  if (files.truncated) list.append(h('p', { class: 'note', text: '文件太多，只列出了一部分。' }));
+  if (chosenFile && fileView?.path !== chosenFile) chooseFile(chosenFile);
+}
+async function chooseFile(path) {
+  chosenFile = path;
+  for (const b of $('file-list').querySelectorAll('.file')) b.classList.toggle('selected', b.dataset.path === path);
+  try { fileView = await readPlanFile(path); } catch (e) { fileView = null; $('file-detail').replaceChildren(h('p', { class: 'muted', text: e.message })); throw e; }
+  const plan = fileView.data || {}, tour = plan.tour_id;
+  $('file-detail').replaceChildren(
+    h('h3', { text: plan.title || fileView.name }),
+    h('p', { class: 'note', text: `${fileView.path} · ${(fileView.size / 1024).toFixed(1)} KB · ${new Date(fileView.modified).toLocaleString()}` }),
+    CHECK[fileView.check] ? h('p', { class: 'badge warn', text: CHECK[fileView.check] }) : null,
+    tour && knownTour(tour)
+      ? h('div', { class: 'row' }, h('button', { class: 'use', text: '在录制器里打开', onclick: () => run('open_plan', { tour_id: tour }).then(() => showFiles(false)).catch(() => {}) }))
+      : h('p', { class: 'note', text: '这份计划还没在 Neo.app 的录制器里。' }),
+    h('ol', {}, ...(Array.isArray(plan.shots) ? plan.shots : []).map(s => h('li', {},
+      h('strong', { text: s.title || s.id }), ' ', h('span', { class: 'note', text: KIND[s.kind] || s.kind || '' }),
+      s.script ? h('div', { class: 'note', text: String(s.script).split('\n')[0] }) : null))));
+  return fileView;
+}
+$('files-toggle').addEventListener('click', () => showFiles($('files').hidden));
+{
+  const wanted = new URLSearchParams(location.search).get('file');
+  if (wanted) { chosenFile = wanted; showFiles(true); }
+}
+
 // ---------- agent tools (WebMCP + window.neoRecordingPlan) ----------
 
 function brief(s) {
@@ -313,6 +379,9 @@ const api = Object.freeze({
   skip_shot: async args => { const id = shotArg(args); await command('skip', { shot_id: id }); return brief(shotOf(id)); },
   reopen_shot: async args => { const id = shotArg(args); await command('reopen', { shot_id: id }); return brief(shotOf(id)); },
   record_shot: async args => { const id = shotArg(args); await command('record', { shot_id: id }); return { started: true, shot_id: id, note: 'Neo.app shows the prompt panel; the owner presses start there.' }; },
+  list_files: async () => (files && !$('files').hidden ? files : await loadFiles()),
+  read_file: async args => { const f = await readPlanFile(need(args, 'path')); return { path: f.path, check: f.check, size: f.size, modified: f.modified, in_recorder: Boolean(f.data?.tour_id && knownTour(f.data.tour_id)), plan: f.data }; },
+  show_file: async args => { const path = need(args, 'path'); showFiles(true); await chooseFile(path); return { shown: path }; },
   reevaluate_take: async args => { const id = shotArg(args); await command('reevaluate', { shot_id: id, take: Number(need(args, 'take')) }); return context().selected_shot?.takes?.find(t => t.take === Number(args.take)) ?? null; },
 });
 window.neoRecordingPlan = api;
@@ -336,6 +405,9 @@ const TOOLS = [
   ['skip_shot', 'Skip a shot.', obj({ shot_id: str('Shot ID') }, ['shot_id']), act],
   ['reopen_shot', 'Undo the decision on a shot (kept, skipped or existing).', obj({ shot_id: str('Shot ID') }, ['shot_id']), act],
   ['record_shot', 'Ask Neo.app to prepare a new owner take of a shot: it opens the native prompt panel, and the owner starts and stops the take there. Screen shots record the whole display and the microphone.', obj({ shot_id: str('Shot ID') }, ['shot_id']), { readOnlyHint: false, consequentialHint: true }],
+  ['list_files', 'List the recording plan files (.rp.json) in the Neo Projects folder, newest first, with project, path, title, tour_id, shot count and whether the type check passed.', obj(), read],
+  ['read_file', 'Read one recording plan file (.rp.json) by its path inside the Neo Projects folder, as list_files gives it.', obj({ path: str('Path inside the Neo Projects folder') }, ['path']), read],
+  ['show_file', 'Show one recording plan file in the page, in the project files view.', obj({ path: str('Path inside the Neo Projects folder') }, ['path']), act],
   ['reevaluate_take', 'Transcribe an owner take again from its file and re-judge it.', obj({ shot_id: str('Shot ID'), take: num('Take number') }, ['shot_id', 'take']), act],
 ];
 

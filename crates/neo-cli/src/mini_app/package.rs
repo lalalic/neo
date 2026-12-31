@@ -46,6 +46,23 @@ pub(super) struct Manifest {
     /// large third-party files stay out of the repository.
     #[serde(default)]
     pub vendor: Vec<Vendor>,
+    /// The kinds of file this app owns in the Neo Projects folder, each by a
+    /// compound extension such as `.rp.json`. The app collects and opens them;
+    /// no two apps may claim one extension.
+    #[serde(default)]
+    pub files: Vec<FileKind>,
+}
+#[derive(Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub(super) struct FileKind {
+    /// `.<kind>.<format>`, for example `.rp.json` or `.mc.md`.
+    pub ext: String,
+    /// The `type` written inside each file, a light check against renames.
+    #[serde(rename = "type")]
+    pub kind: String,
+    /// What a person calls one such file, for example 录制计划.
+    #[serde(default)]
+    pub label: Option<String>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -63,6 +80,21 @@ pub(super) fn valid_id(id: &str) -> bool {
         && id
             .bytes()
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+}
+/// A compound extension: a dot, then two to three lowercase parts, the last
+/// one the format. A plain `.json` or `.md` belongs to no single app.
+pub(super) fn valid_ext(ext: &str) -> bool {
+    let Some(rest) = ext.strip_prefix('.') else {
+        return false;
+    };
+    let parts: Vec<&str> = rest.split('.').collect();
+    (2..=3).contains(&parts.len())
+        && parts.iter().all(|p| {
+            (1..=12).contains(&p.len())
+                && p.starts_with(|c: char| c.is_ascii_lowercase())
+                && p.bytes()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit())
+        })
 }
 pub(super) fn valid_digest(value: &str) -> bool {
     value.len() == 64
@@ -140,6 +172,23 @@ impl Manifest {
                 && valid_digest(&v.sha256)
         }) {
             return Err("mini-app.json vendor needs a web/ file, an https url and a sha256".into());
+        }
+        if m.files.len() > 4
+            || !m.files.iter().all(|f| {
+                valid_ext(&f.ext)
+                    && valid_id(&f.kind)
+                    && f.label.as_deref().is_none_or(|l| short(l, 20))
+            })
+        {
+            return Err("mini-app.json files needs up to 4 entries, each a compound ext such as .rp.json, a type and an optional short label".into());
+        }
+        let mut exts: Vec<&str> = m.files.iter().map(|f| f.ext.as_str()).collect();
+        exts.sort();
+        if exts.windows(2).any(|w| w[0] == w[1]) {
+            return Err("mini-app.json files lists one ext twice".into());
+        }
+        if !m.files.is_empty() && m.server.is_none() {
+            return Err("mini-app.json files needs a server, which collects them".into());
         }
         if let Some(server) = &m.server {
             if !server.starts_with("server/")

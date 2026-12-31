@@ -6,7 +6,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { fail, neoHome } from '#service';
+import { neoRoot } from '#files';
+import { fail } from '#service';
 import { parseGraph } from './graph.mjs';
 
 const REQUIRED = ['README.md', 'AGENTS.md', 'graph.mmd'];
@@ -16,21 +17,8 @@ const DAG_NAME = /^[a-z][a-z0-9-]{0,38}$/;
 const GRAPH_FILE = /^graph(-[a-z0-9][a-z0-9-]*)?\.mmd$/;
 const MAX_TEXT = 256_000;
 
-/** NEO_ROOT in the documented order: the variable, `workspace.neoRoot` in config.toml, the legacy file, ~/Workspace. */
-export function neoRoot() {
-  if (process.env.NEO_ROOT) return path.resolve(process.env.NEO_ROOT);
-  try {
-    const toml = fs.readFileSync(path.join(neoHome(), 'config.toml'), 'utf8');
-    const section = /^\[workspace\]\s*$([\s\S]*?)(?=^\[|(?![\s\S]))/m.exec(toml)?.[1] ?? '';
-    const value = /^\s*neoRoot\s*=\s*"((?:[^"\\]|\\.)*)"/m.exec(section)?.[1];
-    if (value) return path.resolve(value.replace(/\\(.)/g, '$1'));
-  } catch { /* not configured */ }
-  try {
-    const legacy = JSON.parse(fs.readFileSync(process.env.NEO_WORKSPACE_CONFIG || path.join(os.homedir(), '.config/neo/workspace.json'), 'utf8'));
-    if (typeof legacy.neoRoot === 'string' && legacy.neoRoot) return path.resolve(legacy.neoRoot);
-  } catch { /* none */ }
-  return path.join(os.homedir(), 'Workspace');
-}
+/** NEO_ROOT, by the rule every app shares. */
+export { neoRoot };
 
 const version = text => text === null ? null : createHash('sha256').update(text).digest('hex').slice(0, 16);
 const readText = file => { try { return fs.readFileSync(file, 'utf8'); } catch { return null; } };
