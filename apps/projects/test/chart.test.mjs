@@ -62,3 +62,22 @@ test('a stage shows its agent title (for example a Chinese name)', () => {
   assert.match(svg, /class="pc-agent"[^>]*>content</);
   assert.deepEqual(P.summary(m).stages.map(x => x.title), ['需求与路线', '选品', null, null]);
 });
+
+test('draws Relay workflow graphs and the JEL: frontmatter, classes, links, dotted edges', () => {
+  const src = '---\ntitle: Main\ndescription: entry\n---\nflowchart LR\n  %% comment\n  a["state: queued"] --> b{"guard: ready"}\n  b -->|yes| c["graph: task-lifecycle"]:::exception\n  b -.-> d["action: notify"]\n  click c href "task-lifecycle.mmd" "Task lifecycle"\n  class a,d normal\n  classDef normal fill:#fff\n  linkStyle 0 stroke:#000\n';
+  const f = P.parseFlow(src, 'graph');
+  assert.equal(f.kind, 'graph');
+  assert.equal(f.direction, 'LR');
+  assert.deepEqual(f.problems, []);
+  assert.deepEqual(f.nodes.map(n => [n.id, n.type, n.detail]), [['a', 'state', 'queued'], ['b', 'guard', 'ready'], ['c', 'graph', 'task-lifecycle'], ['d', 'action', 'notify']]);
+  assert.equal(f.nodes.find(n => n.id === 'c').link, 'task-lifecycle.mmd');
+  assert.deepEqual(f.nodes.find(n => n.id === 'c').classes, ['exception']);
+  assert.deepEqual(f.nodes.find(n => n.id === 'a').classes, ['normal']);
+  assert.deepEqual(f.edges.map(e => e.dotted), [false, false, true]);
+  const svg = P.toString(P.renderFlow(f));
+  assert.match(svg, /pc-node pc-t-graph pc-c-exception pc-link/);
+  assert.match(svg, /pc-edge dotted/);
+  assert.doesNotMatch(svg, /style=/);
+  // Untyped JEL boxes are plain, not dashed "step" placeholders.
+  assert.match(P.toString(P.renderFlow(P.parseFlow('flowchart LR\n  t["Build (1m)"] --> u["Done"]\n', 'graph'))), /pc-t-plain/);
+});
