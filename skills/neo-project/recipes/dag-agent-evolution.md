@@ -26,6 +26,25 @@ Do not optimize or replace an undefined role: first make its responsibility, bou
 
 The same user-facing outcome/presentation contract survives **LLM → script → Shortcut** replacement. Compare actual player output and required question/review behavior before promotion, not just the underlying data transformation. Capture repeated user confusion and excessive review rounds in JEL and use them to improve the presentation and Agent Evals.
 
+## Draw the agent's workflow, then let a coordinator agent walk the DAG
+
+The order is **main DAG → agents → agent workflow → Shortcut**. Once the DAG
+and each agent's responsibility exist, give an agent an optional `## Flow`
+chart (see the [project contract](../references/project-contract.md#optional-agent-flowchart-flow))
+when its steps are worth seeing; an agent whose steps are simple stays in
+text. `/projects/` shows the whole chart: the DAG with each agent's chart
+inside its stage.
+
+To run a project before its agents are all Shortcuts or well-tested model
+stages, declare a second DAG with one node, `run[agent:dag-coordinator]`, in
+`project.run.json` (for example `graphs.agent-coordinator`). Relay's built-in
+`dag-coordinator` agent then walks the main DAG node by node, doing each
+agent's work from its Shortcut, else its chart, else its text, and keeps
+`<run>/coordinator-progress.json` through `agents-relay dag status|mark`.
+Running it again with the same `--path` resumes where it stopped. The code
+Coordinator (one Relay Task per stage) stays the default once stages are
+stable; both read the same `graph.mmd`.
+
 ## 2. Make the Agent faster with scripts, without changing ownership
 
 Begin with an Agent making the genuinely semantic decisions. Observe its recurring steps and use **project-local scripts** for bounded, repeatable actions (input normalization, media inspection, deterministic generation/transforms, validation, reporting, transport). Keep the Agent accountable for decisions and the Exit Gate while scripts are partial helpers.

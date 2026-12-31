@@ -1,5 +1,7 @@
 // Neo 项目: every Neo Project under NEO_ROOT, and its agents, README and DAGs.
 // Every page action is also a WebMCP tool (projects_<verb>) with the same effect.
+// Agents built into Agents Relay rather than the project.
+const RELAY_AGENTS = new Set(['dag-coordinator']);
 const API = './api/', HEADERS = { 'x-neo-app': '1' };
 let list = null, current = null, tab = 'chart', chartDag = null, chartExpanded = true;
 const PC = globalThis.ProjectChart;
@@ -116,7 +118,7 @@ function diagram(graph, agents) {
   }
   for (const n of graph.nodes) {
     const { x, y } = place.get(n.id), cut = t => t.length > 20 ? t.slice(0, 19) + '…' : t;
-    const kind = n.agent ? (known.has(n.agent) ? 'local' : 'missing') : 'missing';
+    const kind = n.agent ? ((known.has(n.agent) || RELAY_AGENTS.has(n.agent)) ? 'local' : 'missing') : 'missing';
     parts.push(svg('g', {}, svg('title', {}, n.agent ? `${n.id} → agent:${n.agent}` : n.id),
       svg('rect', { x, y, width: W, height: H, rx: 9, class: kind }),
       svg('text', { x: x + 10, y: y + 17 }, cut(n.agent ?? n.label)), svg('text', { x: x + 10, y: y + 31, class: 'sub' }, cut(n.id))));
@@ -196,7 +198,13 @@ function agentChart(text) {
 }
 function chartModel(p, file) {
   const d = p.dags.find(x => x.file === file) || p.dags.find(x => x.default) || p.dags[0];
-  return d && { dag: d, model: PC.compose(d.text, agentTexts(p)) };
+  if (!d) return null;
+  const model = PC.compose(d.text, agentTexts(p));
+  // A one-stage DAG run by Relay's agent coordinator walks the project's main DAG: draw that.
+  const walker = model.dag.nodes.length === 1 && RELAY_AGENTS.has(model.dag.nodes[0].detail);
+  const main = walker && (p.dags.find(x => x.default && x !== d) || p.dags.find(x => x !== d));
+  if (main) return { dag: d, walker: true, model: PC.compose(main.text, agentTexts(p)), main };
+  return { dag: d, model };
 }
 function renderChart() {
   const p = current; if (!p || !PC) return;
@@ -217,9 +225,10 @@ function renderChart() {
   $('#chart').replaceChildren(svgNode);
   $('#chart-expand').setAttribute('aria-pressed', String(chartExpanded));
   $('#chart-expand').textContent = chartExpanded ? '只看 DAG' : '展开 agent 流程图';
-  $('#chart-note').textContent = `${model.dag.nodes.length} 个阶段，${charted} 个 agent 有自己的流程图。点一个阶段去改它的 agent。`;
+  $('#chart-note').textContent = (c.walker ? `这个 DAG 由 Agents Relay 的 dag-coordinator agent 按 ${c.main.file} 一个阶段一个阶段地做，用同一个运行目录再跑一次会从上次停下的地方继续。` : '')
+    + `${model.dag.nodes.length} 个阶段，${charted} 个 agent 有自己的流程图。点一个阶段去改它的 agent。`;
   const issues = [...model.dag.problems, ...Object.entries(model.flows).flatMap(([id, f]) => [
-    ...(f.missing ? [{ level: 'warn', line: null, text: `${id}：找不到 agents/${f.agent}.agent.md` }] : []),
+    ...(f.missing && !RELAY_AGENTS.has(f.agent) ? [{ level: 'warn', line: null, text: `${id}：找不到 agents/${f.agent}.agent.md` }] : []),
     ...(f.flow ? f.flow.problems.map(x => ({ ...x, line: null, text: `${f.agent}：${x.text}` })) : [])])];
   $('#chart-problems').replaceChildren(problems(issues));
 }

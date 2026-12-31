@@ -98,6 +98,23 @@ Create `agents/<name>.agent.md` for a project-specific stage. Name it exactly as
 
 DAG Stage Agents must not declare or inherit developer `AGENTS.md` as runtime Context. Omit `contexts` when the parent has none; use `contexts: []` to clear inherited directory Context for a DAG role. Verify the **effective** manifest, not just the local file. This does not change Relay Implementation and Planner's explicit development Context. `contexts` is not a general Markdown include list. Relay `contracts` entries are on-demand references, not startup injection; use only supported reference syntax. For project-domain Markdown, instruct the Agent in its role body to read the exact project-relative file before acting. Where a rule must be enforced, validate it in the project handoff/Shortcut or reviewer gate rather than relying on a prompt alone. Required Skills go in `required_skills` by installed name, not file path.
 
+### Optional agent flowchart (`## Flow`)
+
+An agent may draw its own steps as a Mermaid `flowchart` under a `## Flow`
+heading in its manifest; prose stays for rules and the Exit Gate. It is
+optional: an agent without one keeps its steps in text (`## Steps`). Node
+labels say how each step runs: `action:` (a tool or page action), `script:`
+(a project script), `model:` (model judgement), `skill:` (an installed Skill),
+`gate: approval|handoff <reason>|wait <event>` (the person approves, does the
+step themselves, or an outside event arrives), `guard: <condition>` and
+`choice: <question>` (branches; every outgoing edge carries the exit's label).
+Keep `graph.mmd` in Relay's runnable subset (`id[agent:name]` and plain
+`-->`); branches, waits and choices live inside agent charts until Relay
+accepts them in a DAG. Agents record each node they pass in
+`<run>/steps/<agent>.jsonl` (`{at,node,state,exit?,note?}`) so `/projects/`
+and the Agents Relay console draw the path taken. A chart that has no
+`model:` node left is ready to become the agent's Shortcut.
+
 ### Minimal authoring example
 
 Example from a Market-style project; its paths and artifacts are project-specific, not universal Neo directories:

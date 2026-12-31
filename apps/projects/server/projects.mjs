@@ -124,7 +124,8 @@ export async function detail(name) {
   });
   const dags = dagFiles(f.dir, run).map(d => {
     const text = readText(path.join(f.dir, d.file)), graph = parseGraph(text ?? '');
-    for (const n of graph.nodes) if (n.agent && !known.has(n.agent))
+    // dag-coordinator is built into Agents Relay: it walks the project's main DAG.
+    for (const n of graph.nodes) if (n.agent && !known.has(n.agent) && n.agent !== 'dag-coordinator')
       graph.problems.push({ level: 'warn', line: null, text: `agent:${n.agent} 不在 agents/ 里（如果是共享 Agent 可以忽略）` });
     return { ...d, text: text ?? '', version: version(text), graph };
   });
