@@ -2,7 +2,8 @@
 // folder, collected by this app's service. The page lists them, shows one with
 // its tracks (measured by `markcut inspect --tracks`) and verifies it. Every
 // action is also a WebMCP tool (markcut_*), and window.neoMarkcut offers the
-// same calls to browsers without native WebMCP. `?file=` opens one file.
+// same calls to browsers without native WebMCP. `#file=<path>` opens one
+// file (the site takes no query on pages).
 
 const API = './api/';
 const HEADERS = { 'x-neo-app': '1' };
@@ -87,7 +88,8 @@ function render() {
 }
 
 $('refresh').addEventListener('click', () => load().then(() => toast('已重新收集')).catch(e => toast(e.message)));
-chosen = new URLSearchParams(location.search).get('file');
+chosen = new URLSearchParams(location.hash.slice(1)).get('file');
+window.addEventListener('hashchange', () => { const p = new URLSearchParams(location.hash.slice(1)).get('file'); if (p && p !== view?.file?.path) choose(p).catch(e => toast(e.message)); });
 load().catch(e => { $('summary').textContent = '收集不了：' + e.message; });
 
 // ---------- agent tools (WebMCP + window.neoMarkcut) ----------

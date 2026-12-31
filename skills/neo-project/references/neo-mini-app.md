@@ -56,7 +56,7 @@ or the rest of the disk, so no list of files is kept anywhere else.
 - **One owner per extension.** `neo app install` refuses an extension another
   app already claims, installed or in the Harness. `neo app files` lists every
   claim and any clash; `neo app files /abs/file.rp.json` names the app that
-  opens a file and its page address, `/apps/<id>/?file=<path in NEO_ROOT>`.
+  opens a file and its page address, `/apps/<id>/#file=<path in NEO_ROOT>` (pages take no query string).
 - **A type inside each file** is a light check against a rename: `"type":
   "record-plan"` in JSON, `type: markcut` in Markdown front matter. A file
   without it is still listed, marked `no_type`; one with another type is marked
@@ -67,7 +67,7 @@ or the rest of the disk, so no list of files is kept anywhere else.
   file with its text and parsed data). `readFile` only opens the app's own kind
   of file, inside NEO_ROOT, without following links. Scans skip `.git`,
   `node_modules`, build output and `.evals`.
-- **Parity.** The page lists the files and opens `?file=`; WebMCP has
+- **Parity.** The page lists the files and opens `#file=`; WebMCP has
   `<app>_list_files`, `<app>_read_file` and `<app>_show_file`.
 
 The home page (`/apps/`) collects its cards from these manifests. A folder with
