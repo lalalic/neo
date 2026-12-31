@@ -73,7 +73,7 @@ function card(item) {
   const stats = known ? el('div', { className: 'stats' },
     stat(`投入（${s.test_qty} 件）`, `¥${m.invest_cny}`, `约 ${peso(m.invest_php)}`),
     stat('单件利润（估）', peso(m.profit_php), `利润率 ${m.margin_pct}%`, tone),
-    stat(`卖完 ${s.test_qty} 件`, peso(m.batch_profit_php), `约 ¥${Math.round(m.batch_profit_php / s.fx_php_per_cny)}`, tone))
+    stat(`卖完 ${s.test_qty} 件`, peso(m.batch_profit_php), `约 ${m.batch_profit_php < 0 ? '−' : ''}¥${Math.abs(Math.round(m.batch_profit_php / s.fx_php_per_cny))}`, tone))
     : el('p', { className: 'warn', textContent: `算不了利润：缺${m.missing.join('、')}` });
   const facts = known && [`成交均价 ${peso(item.price_php)}`, item.sales_day != null && `日销 ${item.sales_day.toLocaleString()}`,
     m.price_needed_php != null && `要赚到 ${s.min_margin_pct}% 需卖 ${peso(m.price_needed_php)}`,
@@ -139,7 +139,7 @@ const schema = (properties, required = []) => ({ type: 'object', properties, req
 const TOOLS = [
   ['status', '读取候选商品、投入和利润、数据来源和决定', schema({}), { readOnlyHint: true }, () => load()],
   ['add', '加一个候选商品（只填查到的真实数据）', schema(item, ['name']), {}, a => run('add', a)],
-  ['update', '改一个商品的数据或打分', schema({ id: text, ...item }, ['id']), {}, a => run('update', a)],
+  ['update', '改一个商品的数据', schema({ id: text, ...item }, ['id']), {}, a => run('update', a)],
   ['decide', '给商品做决定：test 测、backup 备选、drop 淘汰、pending 撤回', schema({ ids: { type: 'array', items: text }, decision: { enum: Object.keys(NAMES) }, reason: text }, ['ids', 'decision']), {}, a => run('decide', a)],
   ['settings', '改计算用的费率、运费、试销件数和门槛', schema(Object.fromEntries(['fx_php_per_cny', 'first_10g_php', 'extra_10g_php', 'commission_pct', 'transaction_pct', 'order_fee_php', 'reserve_pct', 'packing_g', 'domestic_cny', 'test_qty', 'min_margin_pct', 'max_weight_g'].map(k => [k, number]))), {}, a => run('settings', a)],
 ];

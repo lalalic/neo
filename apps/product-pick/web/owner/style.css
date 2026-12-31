@@ -51,6 +51,6 @@ td { padding: 1px 14px 1px 0; }
 td + td { text-align: right; font-variant-numeric: tabular-nums; }
 .edit label { font-size: 12px; }
 #sources { padding-left: 18px; }
-#sources a, form a { color: var(--teal); }
+.muted a, #sources a, form a { color: var(--teal); }
 #bar { position: fixed; left: 0; right: 0; bottom: 0; display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px; padding: 10px; background: var(--panel); border-top: 1px solid var(--line); }
 #toast { position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); margin: 0; padding: 8px 14px; border-radius: 8px; background: var(--text); color: var(--bg); }
