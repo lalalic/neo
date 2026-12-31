@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Neo 项目</title>
+<link rel="stylesheet" href="./style.css">
+<script type="module" src="./app.mjs"></script>
+</head>
+<body>
+<main>
+  <header class="brand"><span class="logo" aria-hidden="true">N</span> Neo Personal</header>
+
+  <section id="home">
+    <h1>Neo 项目</h1>
+    <p class="intro" id="intro">正在找项目…</p>
+    <ul class="grid" id="grid" aria-label="Neo 项目"></ul>
+    <details id="others" hidden>
+      <summary id="others-title"></summary>
+      <p class="muted">这些文件夹有自己的 Git，但缺 Neo 项目必须的文件，所以 <code>neo project list</code> 不会列出它们。</p>
+      <ul id="others-list" class="plain"></ul>
+    </details>
+  </section>
+
+  <section id="new" hidden>
+    <p><a href="#" class="back">← 所有项目</a></p>
+    <h1>新建项目</h1>
+    <p class="intro" id="new-where"></p>
+    <form id="create" class="panel stack">
+      <label>项目名（文件夹名）<input name="name" required pattern="[a-z][a-z0-9\-]{0,38}[a-z0-9]" placeholder="例如 tiktok-shop" autocomplete="off"></label>
+      <label>标题<input name="title" placeholder="README 的标题，可以用中文"></label>
+      <label>做什么<textarea name="description" rows="3" placeholder="一两句话：这个项目做什么、交付什么"></textarea></label>
+      <label>第一个 agent<input name="agent" value="main" pattern="[a-z][a-z0-9\-]*" autocomplete="off"></label>
+      <p class="muted">会建好 README.md、AGENTS.md、graph.mmd、agents/&lt;agent&gt;.agent.md 和 .gitignore（忽略 runs/），并 <code>git init</code> 提交一次。</p>
+      <div><button class="primary">建项目</button></div>
+    </form>
+  </section>
+
+  <section id="project" hidden>
+    <p><a href="#" class="back">← 所有项目</a></p>
+    <h1 id="p-title"></h1>
+    <p class="intro" id="p-meta"></p>
+    <nav class="tabs" id="tabs" aria-label="项目内容">
+      <button data-tab="dags" aria-pressed="true">DAG</button>
+      <button data-tab="agents">Agents</button>
+      <button data-tab="readme">README</button>
+      <button data-tab="danger">删除</button>
+    </nav>
+    <div data-pane="dags" id="dags"></div>
+    <div data-pane="agents" hidden>
+      <div id="agents"></div>
+      <form id="agent-add" class="panel row">
+        <label>加一个 agent<input name="name" required pattern="[a-z][a-z0-9\-]*" placeholder="例如 researcher" autocomplete="off"></label>
+        <button>加</button>
+      </form>
+    </div>
+    <div data-pane="readme" hidden>
+      <form id="readme" class="panel stack">
+        <textarea name="text" rows="24" spellcheck="false"></textarea>
+        <div><button class="primary">保存 README</button></div>
+      </form>
+    </div>
+    <div data-pane="danger" hidden>
+      <form id="delete" class="panel stack danger-zone">
+        <p>删除会把整个项目文件夹（包括 Git 历史和 runs/ 里的私有运行记录）移到废纸篓，不会直接抹掉。</p>
+        <p id="delete-note" class="muted"></p>
+        <label>输入项目名确认<input name="confirm" autocomplete="off"></label>
+        <div><button class="danger">移到废纸篓</button></div>
+      </form>
+    </div>
+  </section>
+
+  <footer>Neo Personal · 每次保存都会在该项目自己的 Git 里提交一次，只提交改到的文件。</footer>
+</main>
+<p id="toast" role="status" hidden></p>
+</body>
+</html>

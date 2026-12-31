@@ -1,0 +1,26 @@
+# Neo 项目
+
+One page for every Neo Project under `NEO_ROOT`, at `https://my.neo.qili2.com/projects/`
+(the manifest's `was` makes Neo.app redirect that address to `/apps/projects/`; Neo.app is unchanged).
+
+- **Collected, never listed:** each request reads the direct children of `NEO_ROOT` (the variable,
+  then `workspace.neoRoot` in `$NEO_HOME/config.toml`, then the legacy file, then `~/Workspace`) by the
+  Neo Project discovery rule: own `.git`, `README.md`, `AGENTS.md`, `graph.mmd`. Git folders missing
+  any of these are shown apart, with what they lack. Same set as `neo project list`.
+- **Create:** folder, README, AGENTS.md, `graph.mmd` bound to a first agent, `agents/<agent>.agent.md`,
+  `.gitignore` for `runs/`, `git init -b main` and one commit.
+- **Delete:** the whole folder, private `runs/` and Git history included, is moved to `~/.Trash`; the
+  name must be typed back.
+- **Edit:** README, `agents/*.agent.md` and DAG files are edited as text. Each save carries the version
+  the page read, so a stale page never overwrites another edit, and is committed in that project's own
+  Git, limited to the files it touched. Writes run one at a time; reads use `--no-optional-locks`.
+- **DAGs:** `graph.mmd` is always there and is the fallback. Named DAGs live in `project.run.json`
+  (`graphs`, `defaultDag`); add, register, remove and make default need that file. `server/graph.mjs`
+  checks the Mermaid text (header, cycles, agent-bound nodes, agents not in `agents/`) and the page
+  draws it. Errors block a save; warnings do not. A DAG used by a `sources` entry cannot be removed.
+- An agent still used in a DAG cannot be deleted.
+- WebMCP tools: `projects_list`, `_get`, `_create`, `_delete`, `_readme_save`, `_agent_save`,
+  `_agent_delete`, `_dag_check`, `_dag_save`, `_dag_add`, `_dag_remove`, `_dag_default`. A tool never
+  changes the page address (Chrome would drop its answer); it shows its result in place.
+
+Test: `node --test apps/projects/test/*.test.mjs`

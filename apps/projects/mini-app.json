@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "id": "projects",
+  "title": "Neo 项目",
+  "detail": "所有 Neo 项目：建、删、改 agents、README 和 DAG",
+  "mark": "项",
+  "color": "blue",
+  "order": 60,
+  "server": "server/main.mjs",
+  "was": "/projects/"
+}
