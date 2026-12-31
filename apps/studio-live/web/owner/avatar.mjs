@@ -1,4 +1,5 @@
 import * as T from './three.mjs';
+import {anchorPositions,chinAnchor,fitPinhole,isGnmHead} from './gnm-projection.mjs';
 
 // Original "soft vinyl" sculpt. This is a closed, profiled head surface,
 // not a pile of spheres, a screen sticker or a copy of anyone's face.
@@ -297,13 +298,15 @@ export const builtins={
 
 export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
   const render=new T.WebGLRenderer({canvas,alpha:true,antialias:true,preserveDrawingBuffer:preview});
-  render.setClearColor(0x000000,0);
+  render.setClearColor(0x000000,0);render.localClippingEnabled=true;
   render.outputColorSpace=T.SRGBColorSpace;
   render.toneMapping=T.ACESFilmicToneMapping;
   render.toneMappingExposure=1.05;
   const scene=new T.Scene();
   const cam=new T.OrthographicCamera(0,1,0,-1,.1,3000);
   cam.position.z=1200;
+  const gnmCamera=new T.PerspectiveCamera(50,1,.01,2000);
+  let placement=null;
   scene.add(new T.HemisphereLight(0xfff1ec,0x83708e,1.57));
   const key=new T.DirectionalLight(0xffead1,2.05);
   key.position.set(-450,665,1050);scene.add(key);
@@ -317,7 +320,7 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
     const next=descriptor.create();
     rig.add(next.head);
     const last=active;
-    active=next;label=descriptor.key;
+    active=next;label=descriptor.key;placement=null;
     if(last){rig.remove(last.head);last.dispose();}
   }
   try{setModel(selected);}catch(error){render.dispose();if(preview)render.forceContextLoss();throw error;}
@@ -330,7 +333,7 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
     'wideL','wideR','gazeXL','gazeXR','gazeYL','gazeYR','pucker','funnel','frownL','frownR','puff'];
   let state=null, w=0,h=0, last=0;
   function draw(f,W,H,now){
-    if(w!==W||h!==H){w=W;h=H;cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();render.setSize(w,h,false);state=null;}
+    if(w!==W||h!==H){w=W;h=H;cam.right=W;cam.bottom=-H;cam.updateProjectionMatrix();gnmCamera.aspect=W/H;gnmCamera.updateProjectionMatrix();render.setSize(w,h,false);state=null;placement=null;}
     const m=f.matrix;
     // MediaPipe publishes a column-major metric head transform. Normalise the
     // rotation separately from its translation and constrain extreme profiles.
@@ -340,8 +343,9 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
     if(a.lengthSq()<.01||b.lengthSq()<.01)return null;
     turn.extractRotation(turn);pose.setFromRotationMatrix(turn);
     Euler.setFromQuaternion(pose,'YXZ');
-    Euler.x=clamp(Euler.x,-.64,.64);
-    Euler.y=clamp(Euler.y,-.90,.90);
+    const gnmLive=!!active.gnmAnchors&&!preview;
+    Euler.x=clamp(Euler.x,gnmLive?-.95:-.64,gnmLive?.95:.64);
+    Euler.y=clamp(Euler.y,gnmLive?-1.40:-.90,gnmLive?1.40:.90);
     Euler.z=clamp(Euler.z,-.82,.82);
     pose.setFromEuler(Euler);
     const y=f.y*H-f.height*H*.03;
@@ -362,6 +366,25 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
       qSmooth.slerp(pose,blend);
     }
     rig.position.set(state.x,-state.y,0);
+    if(active.gnmAnchors&&!preview){
+      // Use the actual GNM skull/face geometry, not the neck-inclusive bounding box.
+      // Perspective camera and GNM landmark fit preserve the head's proportions.
+      const focal=H/(2*Math.tan(gnmCamera.fov*Math.PI/360));
+      const points=active.gnmAnchors.map(({id,point})=>({id,point:new T.Vector3(...point).applyQuaternion(qSmooth).toArray()}));
+      const fitted=fitPinhole(points,f.landmarks,W,H,focal);
+      if(!fitted||fitted.error>Math.max(12,f.width*W*.16)){placement=null;render.clear();return null;}
+      if(!placement)placement=fitted;
+      else for(const k of ['x','y','depth'])placement[k]=lerp(placement[k],fitted[k],blend);
+      rig.position.set(placement.x,placement.y,-placement.depth);
+      rig.scale.setScalar(1);
+      active.head.quaternion.copy(qSmooth);
+      const rigState=active.apply(state);
+      rig.updateMatrixWorld(true);active.clipNeck();
+      render.render(scene,gnmCamera);
+      return {yaw:Euler.y,pitch:Euler.x,roll:Euler.z,x:state.x,y:state.y,
+        jaw:state.jaw,smile:state.smile,blinkL:state.blinkL,blinkR:state.blinkR,
+        model:label,projection:'gnm-pinhole',reprojectionError:fitted.error,...rigState};
+    }
     if(active.halfWidth&&!preview){
       // An imported character keeps its own proportions and must hide the whole
       // real head: hair above the tracked face and both ears. Its chin sits just
@@ -381,7 +404,7 @@ export function faceRenderer(canvas,selected=builtins.pip,{preview=false}={}){
       jaw:state.jaw,smile:state.smile,blinkL:state.blinkL,blinkR:state.blinkR,
       model:label,...rigState};
   }
-  return {draw,setModel,clear(){state=null;render.clear();},dispose(){
+  return {draw,setModel,clear(){state=null;placement=null;render.clear();},dispose(){
     active?.dispose();render.dispose();if(preview)render.forceContextLoss();
   }};
 }
@@ -600,7 +623,7 @@ async function importImages(source){
     return {out,decoded};
   }catch(error){for(const image of decoded)image?.close();throw error;}
 }
-function localModel(source,materials){
+function localModel(source,materials,gnmHead=false){
   const head=new T.Group(), group=new T.Group();head.add(group);
   const meshes=[],geometries=new Set(),mats=new Map(),maps=new Set();
   function mat(index,colors,uv){
@@ -657,7 +680,19 @@ function localModel(source,materials){
       }
     }
     if(crown-chin<1){chin=-1.165;crown=1.165;}
-    return {head,chin,crown,halfWidth:clamp(size.x/size.y*2.33/2,.7,2.2),apply(v){
+    const gnmAnchors=gnmHead?anchorPositions(source.trees[0].primitives[0].attr.position.result)
+      .map(({id,point})=>({id,point:new T.Vector3(...point).multiplyScalar(group.scale.x).add(group.position).toArray()})):null;
+    // The GNM head mesh includes a chest/neck bib. In Live cut that bib below
+    // the anatomical chin, not at the minimum-Y vertex, leaving clothing intact.
+    const cut=gnmHead?anchorPositions(source.trees[0].primitives[0].attr.position.result,[chinAnchor])[0].point:null;
+    const cutY=cut?cut[1]*group.scale.x+group.position.y-.20:0;
+    const plane=new T.Plane(new T.Vector3(0,1,0),-cutY);
+    let clipping=false;
+    const clipNeck=()=>{
+      plane.set(new T.Vector3(0,1,0),-cutY).applyMatrix4(head.matrixWorld);
+      if(!clipping){for(const m of mats.values()){m.clippingPlanes=[plane];m.needsUpdate=true;}clipping=true;}
+    };
+    return {head,chin,crown,gnmAnchors,clipNeck,halfWidth:clamp(size.x/size.y*2.33/2,.7,2.2),apply(v){
       const applied={};
       for(const {mesh,morph} of meshes)for(let i=0;i<morph.length;i++){
         const k=morph[i].key,w=k?strength(k,channelWeight(k,v)):0;
@@ -765,9 +800,10 @@ export async function loadLocalAvatar(file,{previewOnly=false}={}){
   if(character)buffer=headOf(buffer,character);
   const {root,bin}=unpackGLB(buffer);
   const source=schema(root,bin,!previewOnly),{out,decoded}=await importImages(source);
+  const gnmHead=isGnmHead(root,source);
   const name=Array.from(file.name.replace(/\.glb$/i,'').replace(/[\p{Cc}\p{Cf}]/gu,'')).slice(0,52).join('').trim()||'本地 GLB';
   let closed=false;
-  const descriptor={key:'local',name,create(){check(!closed,'模型不可用');return localModel(source,out);},
+  const descriptor={key:'local',name,gnmHead,create(){check(!closed,'模型不可用');return localModel(source,out,gnmHead);},
     dispose(){if(closed)return;closed=true;for(const image of decoded)image?.close();}};
   try{
     const model=descriptor.create();model.dispose();

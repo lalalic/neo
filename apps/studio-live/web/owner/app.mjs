@@ -1,5 +1,6 @@
 import {createTracker,measurements} from './tracking.mjs';
 import {createScanner} from './scan.mjs';
+import {createHeadCompositor} from './head-composite.mjs';
 import {faceRenderer,builtins,loadLocalAvatar,AvatarImportError} from './avatar.mjs';
 
 const $=id=>document.getElementById(id);
@@ -117,6 +118,7 @@ function halt(statusMode='idle',label='摄像头已关闭'){
   video.pause();video.srcObject=null;
   try{s?.engine?.close();}catch{}
   try{s?.avatar?.dispose();}catch{}
+  try{s?.compositor?.close();}catch{}
   frame.dataset.show='false';
   frame.style.removeProperty('aspect-ratio');
   fps.textContent='';
@@ -151,8 +153,18 @@ function cycle(s,now,metadata){
       ctx.drawImage(video,0,0,w,h);
       const pose=s.avatar.draw(result,w,h,now);
       if(!pose){frame.dataset.show='false';s.avatar.clear();set('looking','请正对摄像头');}
-      else {
-        frame.dataset.show='true';frame.dataset.avatar=pose.model;set('live','正在追踪');
+      else if(pose.projection==='gnm-pinhole'&&!s.compositor){
+        frame.dataset.show='false';
+        set('loading','正在加载完整头部遮罩');
+        if(!s.compositorPending){
+          s.compositorPending=true;
+          createHeadCompositor().then(c=>{if(live===s)s.compositor=c;else c.close();})
+            .catch(()=>{if(live===s)halt('error','完整头部遮罩加载失败，请重试');});
+        }
+      }else if(pose.projection==='gnm-pinhole'&&!s.compositor.draw(video,ctx,w,h,result,now)){
+        frame.dataset.show='false';set('looking','正在获取完整头部轮廓');
+      }else {
+        frame.dataset.show='true';frame.dataset.avatar=pose.model;frame.dataset.projection=pose.projection||'generic';set('live','正在追踪');
         const ms=performance.now()-begin;
         if(!s.fpsStart)s.fpsStart=now;
         s.count++;s.cost.push(ms);

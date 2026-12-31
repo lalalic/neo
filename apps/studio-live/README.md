@@ -38,6 +38,33 @@ per-page Agent-control checkbox, and generating requires explicit local-transfer
 confirmation. Status only returns metadata, never image bytes. The window
 neoStudioLive API is the fallback for browsers without native WebMCP.
 
+## GNM full-head live composition
+
+For a generated GNM v4 GLB, Live aligns the anatomical mesh using the official
+sparse-68 landmark correspondence and a browser-side perspective camera.
+The tracked MediaPipe rotation and a camera-space translation fit drive the
+existing full head, preserving the personal model's geometry. This avoids the
+neck-inclusive bounding-box scale used for generic avatars. The GNM neck bib
+is clipped below the anatomical chin during Live (not during standalone
+preview), preserving the original clothes.
+
+The same-origin MediaPipe Selfie Multiclass model estimates hair, facial skin
+and accessories around the selected head. A conservative local edge expansion
+and neighboring-background fill remove residual source head pixels outside the
+projected mesh. The fill approximates occluded background; it is not true
+background recovery, hair reconstruction, or anonymization. Complex backgrounds,
+long hair beyond the tracked region, accessories, and extreme poses can leave
+artifacts. A bounded mask refresh with tracked translation/scale keeps the
+browser responsive; no webcam frames are transferred to a service for Live.
+This is a real-time approximation to the official GNM camera-space overlay,
+not the full per-frame GMR/JAX Fitter or 383-dimensional expression pipeline.
+The original GLB and three calibrated expression channels remain compatible.
+
+The GNM sparse-68 landmark data is from the upstream Apache-2.0 repository
+(commit 786bc242b0c37c40009c585baf5de4a3ee1c4539); see GNM.LICENSE.
+The pinned multiclass segmentation checkpoint is served with the app, not from
+a third-party CDN at runtime.
+
 ## Replaceable head
 
 Choose **栗子少年** or **薄荷旅人**, or import a local **GLB 2.0**. The

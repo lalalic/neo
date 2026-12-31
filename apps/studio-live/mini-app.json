@@ -2,8 +2,8 @@
   "schema": 1,
   "id": "studio-live",
   "title": "Studio Live",
-  "detail": "摄像头扫描个人 GNM 模型，实时驱动角色与表情",
-  "mark": "动",
+  "detail": "\u6444\u50cf\u5934\u626b\u63cf\u4e2a\u4eba GNM \u6a21\u578b\uff0c\u5b9e\u65f6\u9a71\u52a8\u89d2\u8272\u4e0e\u8868\u60c5",
+  "mark": "\u52a8",
   "color": "blue",
   "order": 50,
   "was": "/sprite-studio/live/",
@@ -56,6 +56,11 @@
       "file": "web/owner/face.task",
       "url": "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
       "sha256": "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff"
+    },
+    {
+      "file": "web/owner/selfie.task",
+      "url": "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/1/selfie_multiclass_256x256.tflite",
+      "sha256": "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
     }
   ],
   "server": "server/main.mjs"

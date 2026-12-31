@@ -24,7 +24,7 @@ export function measurements(result){
   const scores=Object.fromEntries((result.faceBlendshapes?.[0]?.categories??[]).map(c=>[c.categoryName,c.score]));
   const score=k=>limit(Number(scores[k])||0,0,1);
   const smileL=score('mouthSmileLeft'),smileR=score('mouthSmileRight');
-  return {x:(xmin+xmax)/2,y:(ymin+ymax)/2-height*.025,width,height,matrix:m.data,
+  return {x:(xmin+xmax)/2,y:(ymin+ymax)/2-height*.025,width,height,matrix:m.data,landmarks:lm,
     blinkL:score('eyeBlinkLeft'),blinkR:score('eyeBlinkRight'),jaw:score('jawOpen'),
     smile:(smileL+smileR)/2,smileL,smileR,
     browInner:score('browInnerUp'),browOuterL:score('browOuterUpLeft'),browOuterR:score('browOuterUpRight'),
