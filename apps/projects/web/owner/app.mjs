@@ -122,6 +122,8 @@ function agentChart(text) {
   const parsed = PC.parseFlow(flow, 'agent');
   return [el('div', { className: 'project-chart-scroll' }, PC.toDom(PC.renderFlow(parsed), document)), problemList(parsed.problems)];
 }
+// A DAG's display name: its first comment line, when that starts with a short name and a colon ("%% 开通: …").
+const dagTitle = text => /^\s*%%\s*([^:：\n]{1,16})[:：]/m.exec(String(text).split('\n').find(l => l.trim().startsWith('%%')) || '')?.[1].trim() || '';
 function chartModel(p, file) {
   const d = p.dags.find(x => x.file === file) || p.dags.find(x => x.default) || p.dags[0];
   if (!d) return null;
@@ -131,7 +133,7 @@ function renderChart() {
   const p = current; if (!p || !PC) return;
   const pick = $('#chart-dag');
   if (!p.dags.some(d => d.file === chartDag)) chartDag = (p.dags.find(d => d.default) || p.dags[0])?.file ?? null;
-  pick.replaceChildren(...p.dags.map(d => el('option', { value: d.file, textContent: d.names.length ? `${d.names.join(' / ')} · ${d.file}` : d.file, selected: d.file === chartDag })));
+  pick.replaceChildren(...p.dags.map(d => el('option', { value: d.file, textContent: [dagTitle(d.text), d.names.join(' / '), d.file].filter(Boolean).join(' · '), selected: d.file === chartDag })));
   const c = chartModel(p, chartDag);
   if (!c) { $('#chart').replaceChildren(el('p', { className: 'muted', textContent: '这个项目还没有 DAG' })); return; }
   const { model } = c;
