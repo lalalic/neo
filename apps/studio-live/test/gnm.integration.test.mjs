@@ -28,14 +28,16 @@ test('real local GNM: four official synthetic samples to self-contained rigged G
  assert.equal(ready.report.rigged,true); // Nonzero deltas only; semantics require actual owner calibration.
  const media=await s.get('media/'+id+'/head.glb');
  assert.equal(media.status,200);
- const binary=fs.readFileSync(media.file),length=binary.readUInt32LE(12);
+ assert.equal(media.file,path.join('scans',id,'head.glb'));
+ const file=path.join(s.files,media.file);
+ const binary=fs.readFileSync(file),length=binary.readUInt32LE(12);
  assert.equal(binary.toString('ascii',0,4),'glTF');assert.equal(binary.readUInt32LE(8),binary.length);
  const doc=JSON.parse(binary.subarray(20,20+length).toString('utf8'));
  assert.deepEqual(doc.meshes[0].extras.targetNames,['blink','jawOpen','smile']);
  assert.equal(doc.meshes[0].primitives[0].targets.length,3);
  assert.equal(doc.accessors[0].count,17821);
  assert.ok(doc.buffers.every(b=>!b.uri));
- const folder=path.dirname(media.file);
+ const folder=path.dirname(file);
  assert.deepEqual(fs.readdirSync(folder).sort(),['head.glb','identity.npz','result.json']);
  assert.equal((await s.ask('GET','guest/media/'+id+'/head.glb')).status,404);
  assert.equal((await s.post('api/forget',{})).body.job,null);

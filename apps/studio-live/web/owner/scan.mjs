@@ -16,16 +16,34 @@ const download=(blob,name)=>{
 export function createScanner({video,request,halt,getMode,getAvatar,select,adopt,save}){
   const panel=$('scanner'),raw=$('scan-camera'),modelCanvas=$('scan-model-preview'),message=$('scan-status'),agent=$('scan-agent');
   const samples=[];
-  let recorder=null,recordTimer=null,sampleTimer=null,clip=null,recordedChunks=[],server=null,submitting=false,visibleModel=null,previewId=null;
+  let recorder=null,recordTimer=null,sampleTimer=null,clip=null,recordedChunks=[],server=null,submitting=false,visibleModel=null,previewId=null,previewRenderer=null,previewDescriptor=null,previewCanvas=null;
   const active=()=>video.readyState>=2&&video.videoWidth>0&&video.srcObject?.getVideoTracks().some(t=>t.readyState==='live');
   const gated=()=>{if(!agent.checked)throw Error('请先在本页勾选允许 Agent 控制。');};
   function say(text,error=false){message.textContent=text;message.dataset.error=String(error);}
+  function releasePreview(){
+    previewRenderer?.dispose();previewDescriptor?.dispose();
+    previewRenderer=previewDescriptor=previewCanvas=null;visibleModel=false;
+  }
+  function drawPreview(){
+    if(!previewRenderer)return;
+    const yaw=Number($('scan-yaw').value)*Math.PI/180,c=Math.cos(yaw),s=Math.sin(yaw);
+    const value=id=>Number($(id).value)/100,blink=value('scan-blink');
+    previewRenderer.clear();
+    previewRenderer.draw({x:.5,y:.55,height:.67,width:.57,blinkL:blink,blinkR:blink,smile:value('scan-smile'),jaw:value('scan-jaw'),matrix:[c,0,-s,0,0,1,0,0,s,0,c,0,0,0,0,1]},228,228,performance.now());
+    const ctx=modelCanvas.getContext('2d');ctx.clearRect(0,0,228,228);ctx.drawImage(previewCanvas,0,0);
+  }
+  const playIds=['scan-yaw','scan-jaw','scan-smile','scan-blink'];
+  for(const id of playIds)$(id).addEventListener('input',drawPreview);
+  $('scan-reset').addEventListener('click',()=>{for(const id of playIds)$(id).value=0;drawPreview();});
+  window.addEventListener('pagehide',releasePreview,{once:true});
   function show(){
     const on=active(),recording=!!recorder,job=server?.job;
     if(on && raw.srcObject!==video.srcObject){raw.srcObject=video.srcObject;raw.play().catch(()=>{});}
     if(!on && raw.srcObject){raw.pause();raw.srcObject=null;}
     raw.hidden=!on||!panel.open;modelCanvas.hidden=!(visibleModel&&!on);
     $('scan-placeholder').hidden=on||!!visibleModel;
+    $('scan-play').hidden=on||!visibleModel;
+    for(const id of playIds.slice(1))$(id).disabled=!job?.report?.rigged;
     $('scan-photo').disabled=!on||submitting;
     $('scan-save-photo').disabled=!samples.length;
     $('scan-record').disabled=!on||recording||submitting||!window.MediaRecorder;
@@ -99,14 +117,13 @@ export function createScanner({video,request,halt,getMode,getAvatar,select,adopt
         previewId=job.id;
         try{
           const file=await modelFile();
-          const descriptor=await loadLocalAvatar(file,{previewOnly:true});
-          const canvas=document.createElement('canvas'),renderer=faceRenderer(canvas,descriptor,{preview:true});
-          try{
-            renderer.draw({x:.5,y:.55,height:.67,width:.57,blinkL:0,blinkR:0,smile:0,jaw:0,matrix:[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]},228,228,1);
-            const ctx=modelCanvas.getContext('2d');ctx.clearRect(0,0,228,228);ctx.drawImage(canvas,0,0);
-            visibleModel=true;
-          }finally{renderer.dispose();descriptor.dispose();}
-        }catch{previewId=null;}
+          releasePreview();
+          previewDescriptor=await loadLocalAvatar(file,{previewOnly:true});
+          previewCanvas=document.createElement('canvas');
+          previewRenderer=faceRenderer(previewCanvas,previewDescriptor,{preview:true});
+          for(const id of playIds)$(id).value=0;
+          drawPreview();visibleModel=true;
+        }catch(e){releasePreview();previewId=null;say('模型已生成，但预览加载失败：'+e.message,true);}
         show();
       }
     }else if(job&&(old!==job.status||old===undefined))say(job.error||'生成未完成。',true);
@@ -124,7 +141,7 @@ export function createScanner({video,request,halt,getMode,getAvatar,select,adopt
   async function modelFile(){
     const job=server?.job;if(job?.status!=='ready')throw Error('模型尚未生成');
     const result=await fetch('./media/'+job.id+'/head.glb',{headers});
-    if(!result.ok)throw Error('模型下载失败');
+    if(!result.ok)throw Error('模型下载失败（HTTP '+result.status+'）');
     return new File([await result.blob()],'我的 GNM 头部.glb',{type:'model/gltf-binary'});
   }
   async function use(){
@@ -142,7 +159,7 @@ export function createScanner({video,request,halt,getMode,getAvatar,select,adopt
   };
   const downloadVideo=()=>{if(!clip)throw Error('尚未录制视频');download(clip,'webcam-scan.'+(clip.type.includes('mp4')?'mp4':'webm'));return status();};
   async function forget(){
-    server=await api('forget',{});visibleModel=false;previewId=null;show();say('已删除 Neo Master 上的生成模型；已保存的浏览器角色不变。');return status();
+    server=await api('forget',{});releasePreview();previewId=null;show();say('已删除 Neo Master 上的生成模型；已保存的浏览器角色不变。');return status();
   }
   const cancel=async()=>{server=await api('cancel',{});return status();};
   const bind=(id,fn)=>$(id).addEventListener('click',()=>Promise.resolve().then(fn).catch(e=>say(e.message,true)));

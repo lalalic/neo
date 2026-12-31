@@ -86,7 +86,7 @@ serve({
    }catch(e){fs.rmSync(dir,{recursive:true,force:true});if(job?.id===id){job=job.previous||{id,status:'failed',error:'无法开始生成。'};persist();}throw e;}
  },
  'POST api/cancel':({who})=>{owner(who);if(child){cancelled=true;child.kill('SIGKILL');}return state();},
- 'GET media':({who,id})=>{owner(who);if(job?.status!=='ready'||id!==job.id+'/head.glb')return null;return new FileReply(path.join(root,job.id,'head.glb'));},
+ 'GET media':({who,id})=>{owner(who);if(job?.status!=='ready'||id!==job.id+'/head.glb')return null;return new FileReply(path.join('scans',job.id,'head.glb'));},
  'POST api/forget':({who})=>{
    owner(who);if(job?.status==='running')fail('请先停止生成。',409);
    if(job)fs.rmSync(path.join(root,job.id),{recursive:true,force:true});

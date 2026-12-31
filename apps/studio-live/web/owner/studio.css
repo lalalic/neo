@@ -65,3 +65,8 @@ footer { display:flex; justify-content:space-between; flex-wrap:wrap; gap:.4rem 
 .scan-privacy { margin:.4rem 0 .7rem; }
 #scan-status[data-error=true] { color:#ffb9bb; }
 @media(max-width:450px){.scan-work{grid-template-columns:1fr;}.scan-view{max-height:180px;aspect-ratio:4/3;}}
+
+#scan-play { margin:.7rem 0; }
+.scan-play-controls { display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.6rem;margin-top:.4rem; }
+.scan-play-controls label { display:grid;gap:.2rem; }
+.scan-play-controls input { width:100%;accent-color:#b994ee; }

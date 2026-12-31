@@ -26,7 +26,9 @@ restart. A successful new model replaces the previous server model; failure
 preserves the previous completed model. The private model and its GNM identity
 parameters are stored under the mini app data directory, until deleted.
 Download the GLB or use the calibrated result as a persistent browser avatar.
-A static result is preview/download only.
+A static result is preview/download only. With the camera stopped, the model
+preview offers a turn slider and, for calibrated models, jaw, smile and blink
+sliders; these do not request camera access.
 
 WebMCP uses the studio_live_ prefix (status, start_camera, stop_camera,
 capture_photo, record_video, stop_video, save_photo, save_video, clear_captures,

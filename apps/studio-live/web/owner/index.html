@@ -52,6 +52,16 @@
           <p id="scan-samples" aria-live="polite">尚未采集</p>
         </div>
       </div>
+      <div id="scan-play" hidden>
+        <strong>模型试玩</strong>
+        <div class="scan-play-controls">
+          <label>转头 <input id="scan-yaw" type="range" min="-50" max="50" value="0"></label>
+          <label>张嘴 <input id="scan-jaw" type="range" min="0" max="100" value="0"></label>
+          <label>微笑 <input id="scan-smile" type="range" min="0" max="100" value="0"></label>
+          <label>闭眼 <input id="scan-blink" type="range" min="0" max="100" value="0"></label>
+          <button id="scan-reset" class="secondary" type="button">恢复自然表情</button>
+        </div>
+      </div>
       <label class="agent-consent"><input id="scan-agent" type="checkbox"> 允许本页 Agent 控制摄像头、拍照、录制和生成（关闭页面自动撤销）</label>
       <p class="scan-privacy">照片和视频先留在本浏览器。点击生成后仅选定照片会发送至你自己的 Neo Master 本地 GNM 推理；原始照片处理后清除，视频不会上传。模型不含头发、衣服或照片纹理；成功生成的新模型会替换上一次生成结果。</p>
       <div class="scan-buttons">

@@ -33,7 +33,7 @@ test('owner-only scan job, result, privacy, rejection and deletion',async t=>{
  assert.equal(ready.status,'ready');
  assert.equal(fs.existsSync(path.join(dir,'0.jpg')),false);
  assert.equal(fs.existsSync(path.join(dir,'samples.json')),false);
- assert.equal((await s.get('media/'+id+'/head.glb')).file,path.join(dir,'head.glb'));
+ assert.equal((await s.get('media/'+id+'/head.glb')).file,path.join('scans',id,'head.glb'));
  assert.equal((await s.ask('GET','guest/media/'+id+'/head.glb')).status,404);
  assert.equal((await s.get('media/other/head.glb')).status,404);
  assert.equal((await s.post('api/forget',{})).body.job,null);
