@@ -36,7 +36,7 @@ test('a flowchart is optional: plain agents draw as one box', () => {
 test('marks Relay Task states, the path taken and the current step', () => {
   const m = P.compose(dag, { intake: '', 'product-scout': scout, content: plain, operations: '' });
   const st = P.jobStatus(m.dag, [
-    { dagNode: 'intake', state: 'SUCCEEDED' }, { dagNode: 'scout', state: 'FAILED' }, { dagNode: 'scout', state: 'AWAITING_DECISION' },
+    { dagNode: { parentTaskId: '1', nodeId: 'intake', graphHash: 'x', executor: 'model' }, state: 'SUCCEEDED' }, { dagNode: 'scout', state: 'FAILED' }, { dagNode: 'scout', state: 'AWAITING_DECISION' },
     { dagNode: 'plain', state: 'RUNNING' }, { agentName: 'troubleshooter', state: 'RUNNING' },
   ], { 'product-scout': [{ node: 'start', state: 'done' }, { node: 'note', state: 'done' }, { node: 'pick', state: 'done' }, { node: 'ok', state: 'done', exit: 'changes' }, { node: 'pick', state: 'done' }, { node: 'ok', state: 'waiting' }] });
   assert.deepEqual(st.nodes, { intake: 'done', scout: 'waiting', plain: 'running' });
