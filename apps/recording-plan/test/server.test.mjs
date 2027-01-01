@@ -26,8 +26,9 @@ test('collects the plan files (.rp.json) in the Neo Projects folder', async t =>
   write('market/runs/webhelm/demo.rp.json', JSON.stringify({ type: 'record-plan', version: 2, tour_id: 'webhelm-market', title: 'WebHelm 演示', language: 'zh', shots: [{ id: 'a' }, { id: 'b' }] }));
   write('market/broken.rp.json', '{ not json');
   write('market/plan.json', '{}');
-  const plan = await app('recording-plan', { env: { NEO_ROOT: root } });
-  t.after(async () => { await plan.stop(); plan.remove(); fs.rmSync(root, { recursive: true, force: true }); });
+  const neo = await fake(({ body }) => ({ data: { ok: true, status: { tour_id: 'webhelm-market', received: body } } }));
+  const plan = await app('recording-plan', { env: { NEO_ROOT: root, NEO_APP_HOST_PORT: neo.port } });
+  t.after(async () => { await plan.stop(); plan.remove(); neo.close(); fs.rmSync(root, { recursive: true, force: true }); });
   const { files } = (await plan.get('api/files')).body;
   assert.deepEqual(files.map(f => [f.path, f.check]).sort(), [['market/broken.rp.json', 'unreadable'], ['market/runs/webhelm/demo.rp.json', 'ok']]);
   assert.deepEqual(files.find(f => f.check === 'ok').summary, { title: 'WebHelm 演示', tour_id: 'webhelm-market', language: 'zh', shots: 2 });
@@ -35,4 +36,11 @@ test('collects the plan files (.rp.json) in the Neo Projects folder', async t =>
   assert.equal(one.data.shots.length, 2);
   assert.equal(one.text, undefined); assert.equal(one.absolute, undefined);
   assert.equal((await plan.post('api/file', { path: 'market/plan.json' })).status, 403);
+  // Opening asks the recorder for the file where it is; a broken file never reaches it.
+  const opened = (await plan.post('api/open', { path: 'market/runs/webhelm/demo.rp.json' })).body;
+  assert.deepEqual(opened.status.received, { command: 'open_plan', args: { plan_path: `${root}/market/runs/webhelm/demo.rp.json` } });
+  assert.equal(neo.calls.at(-1).path, '/_neo/native/recording-plan/recording-plan/command');
+  assert.equal((await plan.post('api/open', { path: 'market/broken.rp.json' })).status, 422);
+  assert.equal((await plan.post('api/open', { path: 'market/plan.json' })).status, 403);
+  assert.equal(neo.calls.length, 1);
 });
