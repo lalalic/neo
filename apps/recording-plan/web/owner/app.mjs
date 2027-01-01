@@ -297,6 +297,15 @@ function renderFiles() {
   if (files.truncated) list.append(h('p', { class: 'note', text: '文件太多，只列出了一部分。' }));
   if (chosenFile && fileView?.path !== chosenFile) chooseFile(chosenFile);
 }
+async function openPlanFile(path) {
+  const r = await fetch(API + 'open', { method: 'POST', credentials: 'same-origin', cache: 'no-store',
+    headers: { ...HEADERS, 'content-type': 'application/json' }, body: JSON.stringify({ path }) });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw Error(body.error || `open ${r.status}`);
+  if (body.status) apply(body.status);
+  selected = null; showFiles(false); renderDetail(true);
+  return body.status;
+}
 async function chooseFile(path) {
   chosenFile = path;
   for (const b of $('file-list').querySelectorAll('.file')) b.classList.toggle('selected', b.dataset.path === path);
@@ -306,9 +315,11 @@ async function chooseFile(path) {
     h('h3', { text: plan.title || fileView.name }),
     h('p', { class: 'note', text: `${fileView.path} · ${(fileView.size / 1024).toFixed(1)} KB · ${new Date(fileView.modified).toLocaleString()}` }),
     CHECK[fileView.check] ? h('p', { class: 'badge warn', text: CHECK[fileView.check] }) : null,
-    tour && knownTour(tour)
-      ? h('div', { class: 'row' }, h('button', { class: 'use', text: '在录制器里打开', onclick: () => run('open_plan', { tour_id: tour }).then(() => showFiles(false)).catch(() => {}) }))
-      : h('p', { class: 'note', text: '这份计划还没在 Neo.app 的录制器里。' }),
+    fileView.check === 'ok' || fileView.check === 'no_type'
+      ? h('div', { class: 'row' }, h('button', { class: 'use', text: state?.tour_id === tour && state?.plan_path?.endsWith(fileView.path) ? '回到录制' : '在录制器里打开',
+          onclick: () => openPlanFile(fileView.path).then(() => toast('已打开')).catch(e => toast(e.message)) }),
+        h('span', { class: 'note', text: '录的镜头保存在这个文件旁边' }))
+      : null,
     h('ol', {}, ...(Array.isArray(plan.shots) ? plan.shots : []).map(s => h('li', {},
       h('strong', { text: s.title || s.id }), ' ', h('span', { class: 'note', text: KIND[s.kind] || s.kind || '' }),
       s.script ? h('div', { class: 'note', text: String(s.script).split('\n')[0] }) : null)))].filter(Boolean));
@@ -383,6 +394,7 @@ const api = Object.freeze({
   record_shot: async args => { const id = shotArg(args); await command('record', { shot_id: id }); return { started: true, shot_id: id, note: 'Neo.app shows the prompt panel; the owner presses start there.' }; },
   list_files: async () => (files && !$('files').hidden ? files : await loadFiles()),
   read_file: async args => { const f = await readPlanFile(need(args, 'path')); return { path: f.path, check: f.check, size: f.size, modified: f.modified, in_recorder: Boolean(f.data?.tour_id && knownTour(f.data.tour_id)), plan: f.data }; },
+  open_file: async args => { const s = await openPlanFile(need(args, 'path')); return { opened: true, tour_id: s?.tour_id ?? null, plan_path: s?.plan_path ?? null, shots: s?.shots?.length ?? 0 }; },
   show_file: async args => { const path = need(args, 'path'); showFiles(true); await chooseFile(path); return { shown: path }; },
   reevaluate_take: async args => { const id = shotArg(args); await command('reevaluate', { shot_id: id, take: Number(need(args, 'take')) }); return context().selected_shot?.takes?.find(t => t.take === Number(args.take)) ?? null; },
 });
@@ -409,6 +421,7 @@ const TOOLS = [
   ['record_shot', 'Ask Neo.app to prepare a new owner take of a shot: it opens the native prompt panel, and the owner starts and stops the take there. Screen shots record the whole display and the microphone.', obj({ shot_id: str('Shot ID') }, ['shot_id']), { readOnlyHint: false, consequentialHint: true }],
   ['list_files', 'List the recording plan files (.rp.json) in the Neo Projects folder, newest first, with project, path, title, tour_id, shot count and whether the type check passed.', obj(), read],
   ['read_file', 'Read one recording plan file (.rp.json) by its path inside the Neo Projects folder, as list_files gives it.', obj({ path: str('Path inside the Neo Projects folder') }, ['path']), read],
+  ['open_file', 'Open a recording plan file (.rp.json) in the Neo.app recorder where it is; its progress and the owner takes are saved beside it (<name>.progress.json, <name>.takes/).', obj({ path: str('Path inside the Neo Projects folder') }, ['path']), act],
   ['show_file', 'Show one recording plan file in the page, in the project files view.', obj({ path: str('Path inside the Neo Projects folder') }, ['path']), act],
   ['reevaluate_take', 'Transcribe an owner take again from its file and re-judge it.', obj({ shot_id: str('Shot ID'), take: num('Take number') }, ['shot_id', 'take']), act],
 ];

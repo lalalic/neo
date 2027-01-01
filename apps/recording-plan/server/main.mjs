@@ -1,8 +1,8 @@
 // The plan and the takes belong to the native recorder in Neo.app (screen,
 // camera, microphone and the prompt panel). This service is the page's side,
 // and it collects the plan files (.rp.json) kept in the Neo Projects folder.
-import { fileRoutes } from '#files';
-import { FileReply, native, serve } from '#service';
+import { fileRoutes, readFile } from '#files';
+import { FileReply, fail, native, serve } from '#service';
 
 const plan = (operation, input, timeout) => native('recording-plan', operation, input, timeout);
 /** What the list shows of one plan file. */
@@ -18,4 +18,10 @@ serve({
   // Only footage and takes of the open plan have an id.
   'GET media': async ({ id }) => new FileReply((await plan('media', { id }, 120_000)).path),
   ...fileRoutes({ summarize }),
+  // Open a collected .rp.json in the recorder, where it is: takes go beside it.
+  'POST api/open': ({ body }) => {
+    const file = readFile(body.path);
+    if (file.check !== 'ok' && file.check !== 'no_type') return fail('这个文件不是录制计划', 422);
+    return plan('command', { command: 'open_plan', args: { plan_path: file.absolute } }, 120_000);
+  },
 }, { limit: 256_000 });
