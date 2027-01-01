@@ -153,3 +153,25 @@ is required. No task ID is shown for an unconfirmed submission. Check the
 Bailian task history before paying again. The signed-in Neo Personal gateway
 and existing Playground route stay unchanged; only the local runner and
 owner-intent resume command implement this lifecycle.
+
+### FaceFusion Lip Sync (owner-local)
+
+The optional `personal-facefusion-lipsync` method uses the official
+FaceFusion 3.5.4 headless `lip_syncer` processor with `edtalk_256` (model
+metadata: Apache-2.0; verify model/upstream licensing independently for
+commercial use). It is not Face Swapper and does not replace the scene or
+body. EDTalk redraws a face crop, so identity, fine details and mouth quality
+need visual comparison. Original reference frames are trimmed or looped to
+match the narration. FaceFusion itself handles model downloads and integrity
+checks, face selection, content validation and processing.
+
+Install the existing pinned Studio Live FaceFusion runtime on Worknode,
+then copy `server/runners/neo-dh-facefusion-lipsync.py` to the private
+`gnm-runtime-v1/owner-engines/personal-facefusion-lipsync/run.py` and register
+that ID as a free `worknode-personal` lip_sync method in the owner catalog.
+Do not bundle models or enable it on other owners' nodes. The adapter invokes
+the dedicated FaceFusion Python environment, uses per-run temp/jobs
+directories, validates both output streams and their duration, fully decodes
+the resulting MP4 and emits the existing result receipt. Existing Worknode
+transfer, normalization, cancellation, lock, and result verification remain
+unchanged. No paid service or external media upload is needed.
