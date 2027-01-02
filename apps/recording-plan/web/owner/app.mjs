@@ -5,6 +5,8 @@
 // (recording_plan_*), and window.neoRecordingPlan offers the same calls to
 // browsers without native WebMCP (WebHelm JS).
 
+import { insertShot } from './shot-insert.mjs';
+
 const API = './api/';
 const HEADERS = { 'x-neo-app': '1' };
 const KIND = { screen: '录屏', camera: '镜头', screen_camera: '录屏+镜头', voice: '旁白', talking_head: '镜头' };
@@ -18,6 +20,7 @@ let state = null;
 let selected = null;
 let source = null; // { kind: 'preview'|'video'|'take', take, url }
 let renderedShot = null;
+let inserting = false;
 const $ = id => document.getElementById(id);
 
 function h(tag, attrs = {}, ...children) {
@@ -97,7 +100,9 @@ function renderTop() {
 
 function renderList() {
   const list = $('shots');
-  list.replaceChildren(...(state?.shots || []).map(shot => {
+  const add = (offset, text) => h('button', { text, disabled: inserting || !state?.shots?.length || (state.recording?.phase && !['idle', 'review', 'failed'].includes(state.recording.phase)),
+    onclick: () => addShot({ index: Math.max(0, state.shots.findIndex(s => s.id === selected) + offset) }).catch(e => toast(e.message)) });
+  list.replaceChildren(h('div', { class: 'row' }, add(0, '前插镜头'), add(1, '后插镜头')), ...(state?.shots || []).map(shot => {
     const [label, dot, tone] = STATUS[shot.status] || STATUS.pending;
     const f = footageOf(shot);
     const latest = shot.takes?.[0];
@@ -366,7 +371,26 @@ const need = (args, key) => { if (args?.[key] === undefined || args[key] === nul
 const shotArg = args => { const id = need(args, 'shot_id'); if (!shotOf(id)) throw Error('Unknown shot_id'); return id; };
 async function playerReady() { const p = $('player'); if (!p) throw Error('Nothing to play for this shot'); return p; }
 
+async function addShot(args) {
+  if (inserting) throw Error('A shot is already being inserted');
+  inserting = true;
+  renderList();
+  try {
+    const current = await getStatus();
+    if (current.tour_id !== state?.tour_id || current.plan_path !== state?.plan_path) throw Error('Open plan changed; inspect before inserting');
+    const id = await insertShot(command, current, args);
+    selected = id; source = null;
+    await command('select', { shot_id: id });
+    renderDetail(true);
+    return brief(shotOf(id));
+  } finally {
+    inserting = false;
+    renderList();
+  }
+}
+
 const api = Object.freeze({
+  add_shot: addShot,
   get_context: async () => context(),
   list_shots: async () => ({ tour_id: state?.tour_id ?? null, shots: (state?.shots || []).map(brief) }),
   select_shot: async args => { const id = shotArg(args); choose(id); return context(); },
@@ -413,6 +437,7 @@ const TOOLS = [
   ['seek', 'Seek the page player to a time in seconds.', obj({ seconds: { type: 'number', minimum: 0 } }, ['seconds']), act],
   ['play', 'Play the page player.', obj(), act],
   ['pause', 'Pause the page player.', obj(), act],
+  ['add_shot', 'Insert a new shot at a zero-based index (default: append), without changing existing shots or takes. Optional fields configure the new shot.', obj({ index: { type: 'integer', minimum: 0 }, title: str('Title'), kind: { type: 'string', enum: ['screen', 'screen_camera', 'camera', 'voice'] }, script: { type: ['string', 'array'], items: { type: 'string' } }, actions: { type: ['string', 'array'], items: { type: 'string' } }, setup: str('Preparation'), target_duration_s: num('Target seconds') }), act],
   ['update_shot', 'Edit a shot: title, kind (screen, screen_camera, camera, voice), script (lines), actions (on-screen steps), setup, target_duration_s. Saved to plan.json.', obj({ shot_id: str('Shot ID'), title: str('Title'), kind: str('screen|screen_camera|camera|voice'), script: { type: ['string', 'array'], items: { type: 'string' } }, actions: { type: ['string', 'array'], items: { type: 'string' } }, setup: str('Preparation'), target_duration_s: num('Target seconds, 0 for none') }, ['shot_id']), act],
   ['use_existing', 'Mark that the existing automatic footage covers this shot, so no owner take is needed.', obj({ shot_id: str('Shot ID') }, ['shot_id']), act],
   ['keep_take', 'Choose one owner take as the take used for the shot.', obj({ shot_id: str('Shot ID'), take: num('Take number') }, ['shot_id', 'take']), act],
